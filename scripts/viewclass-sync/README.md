@@ -27,7 +27,7 @@ php artisan vc:sync-viewclass ~/vc-snapshot/<date> --school=416   # one school (
 
 A full-crawl snapshot (`<school>/table__*.json` + `data__*.json`) is detected automatically and also brings
 graduates, every staff role (job titles), the full class list, past years/terms, class periods, attendance history,
-virtual classes and announcements (`--skip-history` leaves the history out). It has no questions: import banks from a
+virtual classes and announcements (`--skip-history` leaves the history out, `--skip-attendance` only attendance). It has no questions: import banks from a
 pull.py snapshot.
 
 Rules (details: `.kiro/specs/my-viewclass-data-migration/design.md`): graduates are imported inactive with

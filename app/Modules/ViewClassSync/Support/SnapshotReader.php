@@ -31,6 +31,9 @@ final class SnapshotReader
         13 => 'admin_assistant', 23 => 'admissions_officer', 25 => 'coordinator', 7 => 'floor_supervisor',
     ];
 
+    /** قائد مدرسة, مدير نظام مدرسة, وكيل: the only staff roles that get the school-admin role. */
+    public const ADMIN_ROLE_IDS = [4, 16, 14];
+
     public const TEACHER_ROLE_ID = 8;
 
     public const PARENT_ROLE_ID = 11;
@@ -281,8 +284,11 @@ final class SnapshotReader
                 unset($p);
             }
             if ($staff) {
-                $p = &$this->person((int) $u['id'], 'school-admin', $attrs);
-                $p['admin_schools'] += array_fill_keys(array_keys($staff), true);
+                // Only manager/leader/vice become school-admins; other staff get a job title and no role.
+                $adminSchools = array_filter($staff, fn ($roles) => array_intersect_key($roles, array_flip(self::ADMIN_ROLE_IDS)));
+                $p = &$this->person((int) $u['id'], $adminSchools ? 'school-admin' : 'staff', $attrs);
+                $p['admin_schools'] += array_fill_keys(array_keys($adminSchools), true);
+                $p['staff_schools'] += array_fill_keys(array_keys($staff), true);
                 foreach ($staff as $school => $roles) {
                     $p['staff_roles'][$school] = ($p['staff_roles'][$school] ?? []) + $roles;
                 }
@@ -391,7 +397,7 @@ final class SnapshotReader
     {
         $this->people[$id] ??= [
             'id' => $id, 'roles' => [], 'weak' => true,
-            'teacher_schools' => [], 'admin_schools' => [], 'parent_schools' => [],
+            'teacher_schools' => [], 'admin_schools' => [], 'staff_schools' => [], 'parent_schools' => [],
             'enrolments' => [], 'children' => [], 'profile' => [], 'staff_roles' => [], 'graduated_at' => null,
             'name' => null, 'name_en' => null, 'first_name' => null, 'father_name' => null,
             'grandfather_name' => null, 'family_name' => null, 'national_id' => null, 'username' => null,
@@ -462,7 +468,7 @@ final class SnapshotReader
     /** Lowest source school a person belongs to, by role priority. */
     public static function homeSchool(array $p): ?int
     {
-        foreach (['enrolments', 'teacher_schools', 'admin_schools', 'parent_schools'] as $key) {
+        foreach (['enrolments', 'teacher_schools', 'admin_schools', 'staff_schools', 'parent_schools'] as $key) {
             if ($p[$key]) {
                 return min(array_keys($p[$key]));
             }

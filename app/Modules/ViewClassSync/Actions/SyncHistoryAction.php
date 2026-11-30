@@ -41,7 +41,7 @@ final class SyncHistoryAction
 
     public function __construct(private ViewClassSyncRepository $repo) {}
 
-    public function execute(SnapshotReader $src, SyncReport $report, bool $dryRun = false): void
+    public function execute(SnapshotReader $src, SyncReport $report, bool $dryRun = false, bool $withAttendance = true): void
     {
         if (! $src->fullLayout) {
             return;
@@ -52,7 +52,9 @@ final class SyncHistoryAction
                 continue;
             }
             $lectures = $this->classPeriods($src, $sid, $schoolId, $report);
-            $this->attendance($src, $sid, $schoolId, $lectures, $report, $dryRun);
+            if ($withAttendance) {
+                $this->attendance($src, $sid, $schoolId, $lectures, $report, $dryRun);
+            }
             DB::transaction(fn () => $this->virtualClasses($src, $sid, $schoolId, $report));
             DB::transaction(fn () => $this->announcements($src, $sid, $schoolId, $report));
         }
@@ -245,7 +247,7 @@ final class SyncHistoryAction
                 'scheduled_at' => $start, 'duration_minutes' => max(1, (int) ($v['class_period'] ?? 0) ?: 45),
                 'status' => ! ($v['is_active'] ?? true) ? 'cancelled' : ($start < now()->format('Y-m-d H:i:s') ? 'ended' : 'scheduled'),
                 'platform' => $platform,
-                'zoom_meeting_id' => $platform === 'zoom' ? mb_substr((string) ($v['zoom_meeting_id'] ?? ''), 0, 40) ?: null : null,
+                'zoom_meeting_id' => $platform === 'zoom' ? (mb_substr((string) ($v['zoom_meeting_id'] ?? ''), 0, 40) ?: null) : null,
                 'join_url' => $v['class_url'] ?? null,
                 'external_url' => $v['video_url'] ?? null,
                 'target_type' => 'students',

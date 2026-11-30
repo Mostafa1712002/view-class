@@ -26,6 +26,7 @@ class SyncViewClassCommand extends Command
         {--bank=* : only these source question bank ids}
         {--skip-questions : do not touch question banks}
         {--skip-history : full-crawl snapshot: skip attendance / class periods / virtual classes / announcements}
+        {--skip-attendance : full-crawl snapshot: import every history table except attendance}
         {--dry-run : count what would change, write nothing}';
 
     protected $description = 'Import/sync schools, users, subjects, question banks from a my.viewclass.com snapshot';
@@ -58,7 +59,7 @@ class SyncViewClassCommand extends Command
             }
             if ($src->fullLayout && ! $this->option('skip-history')) {
                 $this->line('· history (class periods, attendance, virtual classes, announcements)');
-                $history->execute($src, $report, $dryRun);
+                $history->execute($src, $report, $dryRun, ! $this->option('skip-attendance'));
             }
         };
 
@@ -103,7 +104,7 @@ class SyncViewClassCommand extends Command
         foreach ($report->counts['global'] ?? [] as $entity => $s) {
             $global[] = [$entity, json_encode($s)];
         }
-        foreach (['teacher', 'school-admin', 'student', 'graduate', 'parent', 'grade', 'class', 'academic_year', 'term',
+        foreach (['teacher', 'school-admin', 'staff', 'student', 'graduate', 'parent', 'grade', 'class', 'academic_year', 'term',
             'class_period', 'attendance', 'virtual_class', 'announcement'] as $e) {
             $global[] = ["{$e} (all)", json_encode($report->entityTotals($e))];
         }

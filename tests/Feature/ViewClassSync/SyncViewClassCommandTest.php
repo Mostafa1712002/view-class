@@ -70,7 +70,9 @@ class SyncViewClassCommandTest extends TestCase
         $this->assertNotNull($graduate->graduated_at);
         $this->assertFalse((bool) $graduate->is_active);
         $this->assertFalse(DB::table('class_student')->where('student_id', $graduate->id)->exists());
-        $this->assertSame('supervisor', User::where('username', 'supervisor1')->firstOrFail()->jobTitle?->slug);
+        $supervisor = User::where('username', 'supervisor1')->firstOrFail();
+        $this->assertSame('supervisor', $supervisor->jobTitle?->slug);
+        $this->assertSame(0, $supervisor->roles()->count()); // job title only, never school-admin
         $this->assertTrue(User::where('username', 'admin1')->firstOrFail()->roles()->where('slug', 'school-admin')->exists());
         $this->assertTrue(User::where('national_id', '2000000001')->firstOrFail()->roles()->where('slug', 'teacher')->exists());
 

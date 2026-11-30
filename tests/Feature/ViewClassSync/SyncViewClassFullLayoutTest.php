@@ -43,15 +43,18 @@ class SyncViewClassFullLayoutTest extends TestCase
         $this->assertNull($moved->graduated_at);
         $this->assertTrue(DB::table('class_student')->where('student_id', $moved->id)->exists());
 
-        // staff: counselor slug, the most senior title wins, unseeded title created, per-school rows, never super-admin
+        // staff: only manager/leader/vice get school-admin; others = job title, no role at all
         $counselor = User::where('username', 'counselor1')->firstOrFail();
         $this->assertSame('counselor', $counselor->jobTitle->slug);
-        $this->assertTrue($counselor->roles()->where('slug', 'school-admin')->exists());
-        $this->assertFalse($counselor->roles()->where('slug', 'super-admin')->exists());
-        $multi = User::where('username', 'multi1')->firstOrFail();
+        $this->assertSame(0, $counselor->roles()->count());
+        $this->assertFalse(DB::table('admin_school')->where('admin_id', $counselor->id)->exists());
+        $multi = User::where('username', 'multi1')->firstOrFail(); // supervisor in 900, vice in 901
         $this->assertSame('vice', $multi->jobTitle->slug); // power 50 > 10
-        $this->assertSame(2, DB::table('teacher_assignments')->where('user_id', $multi->id)->count());
-        $this->assertSame('admin_assistant', User::where('username', 'clerk1')->firstOrFail()->jobTitle->slug);
+        $this->assertTrue($multi->roles()->where('slug', 'school-admin')->exists());
+        $this->assertSame(1, DB::table('admin_school')->where('admin_id', $multi->id)->count());
+        $clerk = User::where('username', 'clerk1')->firstOrFail();
+        $this->assertSame('admin_assistant', $clerk->jobTitle->slug);
+        $this->assertSame(0, $clerk->roles()->count());
 
         // full class list: the empty class too
         $this->assertTrue(DB::table('classes')->where('name', 'فارغ')->exists());
@@ -76,6 +79,16 @@ class SyncViewClassFullLayoutTest extends TestCase
             ->assertSuccessful();
         $this->assertSame($users, User::count());
         $this->assertSame($rows, DB::table('attendances')->count());
+    }
+
+    public function test_skip_attendance_imports_the_rest_of_the_history(): void
+    {
+        $this->artisan('vc:sync-viewclass', ['dir' => $this->dir, '--skip-attendance' => true])->assertSuccessful();
+
+        $this->assertSame(0, DB::table('attendances')->count());
+        $this->assertSame(1, DB::table('class_periods')->count());
+        $this->assertSame(1, DB::table('virtual_classes')->count());
+        $this->assertSame(1, DB::table('announcements')->count());
     }
 
     private function writeSnapshot(): void
