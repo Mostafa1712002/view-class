@@ -7,7 +7,7 @@ next to the al_awwal question banks already there. Data belongs to the client (u
 
 ## Inventory (read-only, 2026-11-30)
 Source my.viewclass.com — LIVE and in daily use (students active today):
-- 25 schools · 124 grades · 212 classes · 4,071 students (schools table totals)
+- 25 schools · 124 grades · 212 classes · 4,071 students (first 25-row page of the schools table; full table: 32 schools, 30 in the picker, students_count total 5,046 for the 30)
 - Every list is scoped by the header's selected school + term (current term: الفصل الأول 2026-08-23 → 2027-01-07)
 - Lists use DataTables, «تصدير إلى» = Copy / Excel / CSV / PDF / Print of the VISIBLE columns only
   (students: name, national id, grade, class, gender, last activity — no username/phone/parent link)
@@ -28,7 +28,7 @@ Target rawaniedu.com (DB `rawani`) — nearly empty:
 ## NFR
 - Export files contain minors' national ids → kept outside the repo, never on Trello, deleted after import.
 - Backup the rawani DB before every import batch; pilot one small school first.
-- Check: imported students per school = source schools table count (total 4,071).
+- Check: imported students per school = source `students_count` (non-graduated students; 5,046 rows = 5,045 unique for the 30 schools).
 
 ## Decisions (user 2026-11-30)
 - Pull from the source UI/API ourselves (we are the client) — no vendor export request.

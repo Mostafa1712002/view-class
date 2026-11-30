@@ -205,6 +205,7 @@ class RepositoryServiceProvider extends ServiceProvider
         \App\Modules\RawaniHub\Repositories\Contracts\PaymentRepository::class => \App\Modules\RawaniHub\Repositories\EloquentPaymentRepository::class,
         \App\Modules\RawaniHub\Repositories\Contracts\PlatformRepository::class => \App\Modules\RawaniHub\Repositories\EloquentPlatformRepository::class,
         \App\Modules\RawaniHub\Repositories\Contracts\PlatformAccountRepository::class => \App\Modules\RawaniHub\Repositories\EloquentPlatformAccountRepository::class,
+        \App\Modules\ViewClassSync\Repositories\Contracts\ViewClassSyncRepository::class => \App\Modules\ViewClassSync\Repositories\EloquentViewClassSyncRepository::class,
     ];
 
     public function boot(): void

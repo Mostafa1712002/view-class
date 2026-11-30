@@ -26,7 +26,7 @@ Module: `app/Modules/ViewClassSync/` (Support, Actions, Repositories, DTOs). Com
 |---|---|
 | schools_groups 116 «شركة آفاق التعليمية» | `educational_companies` |
 | schools.all (30 in selector) | `schools` (code `VC-<id>`, gender male/female/both → boys/girls/mixed, level 1/2/3 → stage, 99 → track international) |
-| current season (selector) | per school: `academic_years` (current, reused if the school already has one) + current `academic_terms` |
+| current season (selector) | per school: `academic_years` (current, reused if the school already has one; the source has no dates → Aug 1 → Jun 30 of the season's years) + current `academic_terms` (season title without the years) |
 | grade name (students + subjects) | `sections` keyed by source school + grade name. Standard name → `grade_number` 1–12 (StandardGrades). «… دولي» N → grade_number N, name kept. KG1/2/3 → grade_number NULL |
 | class_id (students, subjects.teacherLecture) | `classes` (grade_level = ordinal; KG1 −2, KG2 −1, KG3 0 so the three KG grades stay distinct and ordered) |
 | subjects (per grade rows) | `subjects` 1:1, `grade_levels=["<grade_level>"]`, `source='viewclass'` |
@@ -56,6 +56,16 @@ All 2,381 are MCQ (4 options, one correct). The app renders `body_ar` escaped an
 image-only HTML → `is_full_image_question=1`, `question_content_type='image'`, image downloaded to the public disk
 `bank-questions/viewclass/…` (`data:` images decoded to files); text HTML → plain text. `question_code = VC-<id>`.
 Existing files are not downloaded again; failures are counted and retried on the next run.
+
+## Failures and privacy
+A person that fails is rolled back alone (own transaction) and reported as `entity source#id: ExceptionClass SQLSTATE at file:line` —
+exception messages are never printed (Laravel's QueryException embeds the bindings = names / national ids).
+Free-text person fields are cut to 255 chars (one source English name is 511 chars).
+
+## Tests
+`tests/Feature/ViewClassSync/SyncViewClassCommandTest.php`, synthetic fixture written to a temp dir.
+The migrations don't run on sqlite, so run against a scratch MySQL DB (RefreshDatabase wipes it):
+`DB_CONNECTION=mysql DB_DATABASE=<scratch> php artisan test --filter=SyncViewClassCommandTest`.
 
 ## Not imported
 Graduated students, staff roles other than the two admin roles, bank↔subject link (bank subjects are company-level and match no school subject), book files/covers (URL only), history (marks, attendance, …).
