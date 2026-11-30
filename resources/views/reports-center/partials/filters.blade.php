@@ -6,7 +6,7 @@
                     @include('reports-center.partials.filter-field')
                 @endunless
             @endforeach
-            <div class="col-md-3 mb-2">
+            <div class="col-12 col-sm-auto mb-2 rc-submit">
                 <button class="btn btn-primary" type="submit"><x-svg-icon name="search" :size="16" /> @lang('reports_center.run')</button>
             </div>
             @foreach($filters as $key => $field)

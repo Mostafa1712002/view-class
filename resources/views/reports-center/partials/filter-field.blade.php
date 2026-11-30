@@ -3,12 +3,13 @@
     $items = $field['options'] ?? $options[$key] ?? [];
     $id = 'rc-filter-'.$key;
     $today = today()->toDateString();
+    $col = 'col-12 col-sm-6 col-lg-4 col-xl-3 mb-2';
 @endphp
 @switch($field['kind'])
     @case('period')
-        <fieldset class="col-md-6 col-lg-4 mb-2 rc-segment-field">
+        <fieldset class="col-12 col-md-auto mb-2 rc-segment-field">
             <legend>{{ $label }}</legend>
-            <div class="btn-group btn-group-toggle rc-period-options">
+            <div class="btn-group-toggle rc-segments rc-period-options">
                 @foreach(['daily', 'weekly', 'monthly', 'custom'] as $period)
                     <label class="btn btn-outline-secondary {{ $period === 'daily' ? 'active' : '' }}">
                         <input type="radio" name="period" value="{{ $period }}" @checked($period === 'daily')>
@@ -18,22 +19,22 @@
             </div>
         </fieldset>
         @foreach(['date', 'from', 'to'] as $part)
-            <div class="col-md-3 mb-2" data-period-date="{{ $part }}" @if($part !== 'date') hidden @endif>
+            <div class="col-12 col-sm-6 col-lg mb-2 rc-date-col" data-period-date="{{ $part }}" @if($part !== 'date') hidden @endif>
                 <label for="rc-filter-{{ $part }}">{{ __('reports_center.'.$part) }}</label>
                 <input id="rc-filter-{{ $part }}" class="form-control" type="date" name="{{ $part }}" value="{{ $today }}" required @disabled($part !== 'date')>
             </div>
         @endforeach
         @break
     @case('date')
-        <div class="col-md-3 mb-2">
+        <div class="{{ $col }}">
             <label for="{{ $id }}">{{ $label }}</label>
             <input id="{{ $id }}" class="form-control" type="date" name="{{ $key }}" value="{{ $today }}" required>
         </div>
         @break
     @case('segments')
-        <fieldset class="col-md-3 mb-2 rc-segment-field">
+        <fieldset class="col-12 col-md-auto mb-2 rc-segment-field">
             <legend>{{ $label }}</legend>
-            <div class="btn-group btn-group-toggle flex-wrap">
+            <div class="btn-group-toggle rc-segments">
                 @foreach($items as $item)
                     @php($active = $item['value'] === ($field['default'] ?? $items[0]['value']))
                     <label class="btn btn-outline-secondary {{ $active ? 'active' : '' }}">
@@ -45,7 +46,7 @@
         </fieldset>
         @break
     @case('select')
-        <div class="col-md-3 mb-2">
+        <div class="{{ $key === 'school_ids' ? 'col-12 col-md-6 col-xl-4 mb-2' : $col }}">
             <label for="{{ $id }}">{{ $label }}</label>
             <select id="{{ $id }}" class="form-control" name="{{ $key }}{{ ($field['single'] ?? false) && $key === 'school_ids' ? '[]' : '' }}" @required($field['single'] ?? false) data-depends="{{ $field['depends'] ?? '' }}">
                 @if(isset($field['all']))<option value="">{{ __('reports_center.'.$field['all']) }}</option>@endif
@@ -75,12 +76,12 @@
         @endif
         @break
     @case('checkbox')
-        <div class="col-md-3 mb-2">
-            <label class="d-flex align-items-center rc-gap mb-0"><input type="checkbox" name="{{ $key }}" value="1"> {{ $label }}</label>
+        <div class="col-12 mb-2">
+            <label class="d-inline-flex align-items-center rc-gap mb-0"><input type="checkbox" name="{{ $key }}" value="1"> {{ $label }}</label>
         </div>
         @break
     @case('search')
-        <div class="col-md-3 mb-2">
+        <div class="{{ $col }}">
             <label for="{{ $id }}">{{ $label }}</label>
             <input id="{{ $id }}" class="form-control" type="search" name="{{ $key }}" maxlength="255">
         </div>

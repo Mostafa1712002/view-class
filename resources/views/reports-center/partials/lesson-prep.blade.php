@@ -23,7 +23,7 @@
         <div class="card-body">
             <div class="form-row align-items-end">
                 @include('reports-center.partials.filter-field', ['key' => 'period', 'field' => $filters['period']])
-                <div class="col-md-3 mb-2">
+                <div class="col-12 col-sm-auto mb-2 rc-submit">
                     <button class="btn btn-primary" type="submit"><x-svg-icon name="search" :size="16" /> @lang('reports_center.run')</button>
                 </div>
             </div>

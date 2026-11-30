@@ -200,6 +200,7 @@ return [
     'default_late_subject' => 'إشعار تأخر الطالب {student}',
     'default_late_body' => 'السلام عليكم، نحيطكم علمًا بتسجيل تأخر للطالب {student} في الفصل {class} بتاريخ {date}. الحالة: {status}.',
     'phone' => 'رقم الجوال',
+    'email' => 'البريد الإلكتروني',
     'attendance_control' => 'التحكم',
     'attendance_absence' => 'الغياب',
     'absence_list_info' => 'قائمة الطلاب مع رابط تسجيل الحضور لكل طالب.',

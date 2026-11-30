@@ -349,7 +349,7 @@
         }
 
         renderSelection(body) {
-            const bar = element('div', 'd-flex flex-wrap align-items-center rc-gap mb-3');
+            const bar = element('div', 'd-flex flex-wrap align-items-center rc-gap rc-selection-bar');
             this.selectionCount = element('span', 'badge ds-badge-gold');
             this.selectionCount.setAttribute('aria-live', 'polite');
             this.sendButton = null;
@@ -858,7 +858,7 @@
                 : gregorian;
             heading.append(element('h2', 'h5 mb-0', daily ? selected.weekday + ' – ' + this.dateText(selected) : range));
             const controls = element('div', 'rc-prep-controls');
-            const date = element('input', 'form-control');
+            const date = element('input', 'form-control form-control-sm');
             date.type = 'date';
             date.value = selected.date;
             date.setAttribute('aria-label', this.t(daily ? 'date' : 'jump_week'));
@@ -939,7 +939,9 @@
                 this.search = search.value.trim().normalize('NFKC').toLocaleLowerCase(this.page.config.locale);
                 this.renderTables();
             });
-            filters.append(search);
+            const searchField = element('div', 'rc-search-field');
+            searchField.append(this.page.icon('search'), search);
+            filters.append(searchField);
             const chips = ['all', 'completed_prep', 'missing_prep'].map(key => this.button(this.t(key), event => {
                 this.filter = key;
                 chips.forEach(chip => setPressed(chip, chip === event.currentTarget));

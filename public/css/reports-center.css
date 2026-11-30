@@ -48,6 +48,10 @@
     min-inline-size: 0;
 }
 
+.rc .rc-segment-field {
+    max-inline-size: 100%;
+}
+
 body.theme-light .rc-card-grid .card-body {
     display: grid;
     align-content: start;
@@ -78,21 +82,94 @@ body.theme-light .rc-card-grid .card-body {
     overflow: auto;
 }
 
+/* One control height for the whole filter card: the theme's select/button
+   height. Text and date inputs otherwise render 45-50px next to 46px selects. */
+.rc {
+    --rc-control-h: 46px;
+    --rc-control-sm-h: 2.25rem;
+}
+
+.rc [data-report-filters] .form-control:not(textarea):not([multiple]):not(.form-control-sm),
+.rc [data-report-filters] .btn:not(.btn-link) {
+    block-size: var(--rc-control-h);
+    padding-block: 0;
+}
+
+.rc [data-report-filters] .btn:not(.btn-link) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    white-space: nowrap;
+}
+
+/* Labels and legends share one box so every label in a row starts on the same line. */
+.rc [data-report-filters] [class*="col"] > label:first-child,
 .rc [data-report-filters] legend {
+    display: block;
+    inline-size: auto;
+    margin: 0 0 var(--space-1);
+    padding: 0;
     font-weight: 600;
     font-size: var(--font-size-sm);
+    line-height: 1.45;
     color: var(--gray-700);
     letter-spacing: normal;
-    margin-bottom: var(--space-1);
 }
 
-.rc .rc-period-options {
-    flex-wrap: nowrap;
+/* Segmented choices (period, absence type): separate buttons with a gap,
+   same height as the inputs beside them. */
+.rc .rc-segments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
 }
 
-.rc .rc-period-options > .btn {
-    padding-inline: var(--space-2);
+.rc .rc-segments > .btn {
+    flex: 0 0 auto;
+    min-inline-size: 4.5rem;
+    margin: 0;
+    padding-inline: var(--space-3);
+    font-size: var(--font-size-sm);
+}
+
+.rc-submit .btn {
+    min-inline-size: 9rem;
+}
+
+/* Date fields sit right beside the period choices and share what is left of the row. */
+@media (min-width: 992px) {
+    .rc .rc-date-col {
+        flex: 1 1 10rem;
+        min-inline-size: 10rem;
+        max-inline-size: 16rem;
+    }
+}
+
+/* Secondary rows (results toolbar, drill actions, lesson-prep controls, column
+   filters): every small button, select and input gets the same height. */
+.rc .btn-sm,
+body.theme-light .rc .form-control-sm {
+    block-size: var(--rc-control-sm-h);
+    padding-block: 0;
+    font-size: var(--font-size-sm);
+}
+
+.rc .btn-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    padding-inline: var(--space-3);
     white-space: nowrap;
+}
+
+body.theme-light .rc .form-control-sm {
+    padding-inline: var(--space-2);
+}
+
+.rc .rc-prep-days > .btn-sm {
+    block-size: auto;
 }
 
 .rc-advanced > summary,
@@ -138,24 +215,11 @@ body.theme-light .rc-card-grid .card-body {
     gap: var(--space-2);
 }
 
-.rc-toolbar {
+.rc-toolbar,
+.rc-selection-bar {
     margin-block-end: var(--space-3);
 }
 
-.rc-results-toolbar > .btn,
-.rc-results-toolbar > .rc-chooser > summary {
-    gap: .35rem;
-    white-space: nowrap;
-}
-
-.rc-results-toolbar > .btn,
-.rc-results-toolbar > .rc-chooser > summary,
-body.theme-light .rc-results-toolbar .form-control-sm {
-    height: var(--space-8);
-    padding-block: 0;
-    padding-inline: var(--space-1);
-    font-size: var(--font-size-sm);
-}
 
 .rc-results-toolbar > .btn > .vc-ico,
 .rc-results-toolbar > .rc-chooser > summary > .vc-ico {
@@ -216,7 +280,7 @@ body.theme-light .rc-results-toolbar .form-control-sm {
     pointer-events: none;
 }
 
-body.theme-light .rc-results-toolbar .rc-search-field .rc-search {
+body.theme-light .rc .rc-search-field .rc-search {
     padding-inline-start: var(--space-6);
 }
 
@@ -363,8 +427,8 @@ body.theme-light .rc-results-toolbar .rc-search-field .rc-search {
     opacity: 0;
 }
 
-.rc .btn-group-toggle > label:focus-within,
-.rc-prep-tabs .nav-link:focus-within {
+.rc .btn-group-toggle > label:has(input:focus-visible),
+.rc-prep-tabs .nav-link:has(input:focus-visible) {
     outline: 2px solid var(--gold-500);
     outline-offset: 2px;
 }
@@ -485,6 +549,11 @@ body.theme-light .rc-results-toolbar .rc-search-field .rc-search {
     .rc-prep-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+
+    .rc .rc-segment-field .rc-segments > .btn {
+        flex: 1 1 0;
+        min-inline-size: 0;
+    }
 }
 
 @media (max-width: 576px) {
@@ -504,6 +573,23 @@ body.theme-light .rc-results-toolbar .rc-search-field .rc-search {
     .rc-search-field {
         flex-basis: 100%;
         max-inline-size: none;
+    }
+
+    /* Phone: toolbar items line up two per row instead of wrapping unevenly. */
+    .rc-results-toolbar > :not(.rc-search-field):not(.rc-layout-status) {
+        flex: 1 1 calc(50% - var(--space-2));
+    }
+
+    .rc-results-toolbar > .rc-chooser > summary {
+        inline-size: 100%;
+    }
+
+    .rc-results-toolbar > label > select {
+        flex: 1;
+    }
+
+    .rc-submit .btn {
+        inline-size: 100%;
     }
 }
 

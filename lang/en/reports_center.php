@@ -200,6 +200,7 @@ return [
     'default_late_subject' => 'Lateness notice for {student}',
     'default_late_body' => 'Lateness was recorded for {student}, class {class}, on {date}. Status: {status}.',
     'phone' => 'Mobile number',
+    'email' => 'Email',
     'attendance_control' => 'Action',
     'attendance_absence' => 'Absence',
     'absence_list_info' => 'Student list with a link to record attendance for each student.',
