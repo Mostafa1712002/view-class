@@ -10,10 +10,38 @@
         return node;
     }
 
-    function action(label, className = 'rc-button') {
+    const smallButtonClass = 'btn btn-outline-secondary btn-sm';
+    const toolbarButtonClass = smallButtonClass + ' d-inline-flex align-items-center';
+    const tableClass = 'table table-hover table-bordered ds-table-tight mb-0 rc-table';
+    const prepBadges = {prepared: 'ds-badge-success', unprepared: 'ds-badge-danger', not_yet: 'badge-secondary'};
+
+    function setPressed(button, pressed) {
+        button.setAttribute('aria-pressed', pressed);
+        button.classList.toggle('active', pressed);
+    }
+
+    function emptyResults(page) {
+        const state = element('div', 'ds-empty rc-no-results');
+        const icon = element('div', 'ds-empty-icon');
+        const svg = page.icon('search');
+        svg.setAttribute('width', '32');
+        svg.setAttribute('height', '32');
+        icon.append(svg);
+        state.append(icon, element('div', 'ds-empty-title', page.t('no_results')),
+            element('div', 'ds-empty-desc', page.t('no_results_description')));
+        return state;
+    }
+
+    function action(label, className = smallButtonClass) {
         const button = element('button', className, label);
         button.type = 'button';
         return button;
+    }
+
+    function reportNote(page, text, warning = false) {
+        const line = element('p', warning ? 'alert alert-warning py-2 small mb-0 rc-period-warning' : 'rc-note');
+        line.append(page.icon('info-circle'), document.createTextNode(text));
+        return line;
     }
 
     function urlWithParams(path, values) {
@@ -111,7 +139,7 @@
             this.showFilters = Boolean(settings.picker);
             this.saved = null;
             this.defaultSize = pageSizes.includes(this.meta.page_size) ? this.meta.page_size : 25;
-            this.node = element('section', settings.drill ? 'rc-drill rc-surface' : 'rc-results');
+            this.node = element('section', settings.drill ? 'card mb-3 rc-result-card rc-drill' : 'card mb-3 rc-result-card rc-results');
             this.prepareLayout(null);
             this.render();
         }
@@ -199,55 +227,56 @@
             const focused = this.node.contains(document.activeElement) ? document.activeElement : null;
             const focusSelector = focused?.getAttribute('data-rc-focus');
             this.node.replaceChildren();
-            if (this.settings.drill) this.renderDrillHeader();
+            const body = element('div', 'card-body');
+            if (this.settings.drill) this.renderDrillHeader(body);
             else if (!this.settings.picker) {
-                const heading = element('div', 'rc-results-heading');
-                heading.append(element('h2', 'rc-results-title', this.t('results')));
+                const heading = element('div', 'card-header rc-results-heading');
+                heading.append(element('h2', 'h5 mb-0 rc-results-title', this.t('results')));
                 if (this.meta.print_label) {
-                    const print = action(this.t(this.meta.print_label), 'rc-button rc-primary');
+                    const print = action(this.t(this.meta.print_label), toolbarButtonClass);
                     print.prepend(this.page.icon('printer'));
                     print.addEventListener('click', () => this.print());
                     heading.append(print);
                 }
                 this.node.append(heading);
-                if (this.meta.line) this.node.append(element('p', 'rc-note', this.meta.line));
+                if (this.meta.line) body.append(element('p', 'rc-note mt-0 mb-2', this.meta.line));
             } else if (this.meta.title) {
-                this.node.append(element('h2', 'rc-results-title', this.meta.title));
+                this.node.append(element('h2', 'card-header h5 mb-0 rc-results-title', this.meta.title));
             }
 
-            this.feedback = element('p', 'rc-error');
+            this.node.append(body);
+            this.feedback = element('small', 'd-block text-danger mb-2 rc-error');
             this.feedback.hidden = true;
             this.feedback.setAttribute('role', 'status');
-            this.node.append(this.feedback);
+            body.append(this.feedback);
 
             if (!this.settings.picker) {
-                if (this.canSelect()) this.renderSelection();
-                this.renderToolbar();
+                if (this.canSelect()) this.renderSelection(body);
+                this.renderToolbar(body);
             }
             this.scroll = element('div', 'table-responsive rc-table-scroll');
-            this.table = element('table', 'table rc-table');
+            this.table = element('table', tableClass);
             this.scroll.append(this.table);
+            this.empty = emptyResults(this.page);
             this.pagination = element('div', 'rc-pagination');
-            this.node.append(this.scroll, this.pagination);
+            body.append(this.scroll, this.empty, this.pagination);
             this.renderTable();
 
             if (this.columns.some(column => column.drill && column.type === 'link'
                 && this.payload.rows.some(row => typeof cellValue(row[column.key]) === 'number'))) {
-                this.node.append(element('p', 'rc-hint', this.t('drill_hint')));
+                body.append(reportNote(this.page, this.t('drill_hint')));
             }
             (this.payload.notes ?? []).forEach(note => {
-                const line = element('p', 'rc-note');
-                line.append(this.page.icon('info-circle'), document.createTextNode(note));
-                this.node.append(line);
+                body.append(reportNote(this.page, note, this.meta.period_warnings?.includes(note)));
             });
             if (focusSelector) {
                 this.node.querySelector('[data-rc-focus="' + CSS.escape(focusSelector) + '"]')?.focus({preventScroll: true});
             }
         }
 
-        renderDrillHeader() {
-            const heading = element('div', 'rc-drill-heading');
-            const title = element('h2', '', this.meta.title ?? this.t('records'));
+        renderDrillHeader(body) {
+            const heading = element('div', 'card-header rc-drill-heading');
+            const title = element('h2', 'h5 mb-0', this.meta.title ?? this.t('records'));
             title.tabIndex = -1;
             heading.append(title);
             const buttons = element('div', 'rc-drill-actions');
@@ -274,19 +303,19 @@
             this.node.append(heading);
             if (this.meta.breadcrumb) {
                 const label = Array.isArray(this.meta.breadcrumb) ? this.meta.breadcrumb.join(' › ') : this.meta.breadcrumb;
-                this.node.append(element('span', 'rc-chip rc-drill-crumb', label));
+                body.append(element('p', 'small text-muted mb-2', label));
             }
-            if (this.meta.subtitle) this.node.append(element('p', 'rc-drill-subtitle rc-muted', this.meta.subtitle));
-            if (this.meta.summary?.length) this.node.append(this.buildSummary());
+            if (this.meta.subtitle) body.append(element('p', 'text-muted mb-2', this.meta.subtitle));
+            if (this.meta.summary?.length) body.append(this.buildSummary());
             if (this.meta.virtual_filter) {
-                const form = element('form', 'rc-toolbar');
-                const titleFilter = element('input', 'form-control rc-search');
+                const form = element('form', 'form-inline rc-toolbar');
+                const titleFilter = element('input', 'form-control form-control-sm rc-search');
                 titleFilter.type = 'search';
                 titleFilter.maxLength = 255;
                 titleFilter.placeholder = this.t('item_title');
                 titleFilter.setAttribute('aria-label', this.t('item_title'));
                 titleFilter.value = this.settings.filters.drill_title ?? '';
-                const status = element('select', 'form-control');
+                const status = element('select', 'form-control form-control-sm');
                 status.setAttribute('aria-label', this.t('status'));
                 for (const value of ['', 'scheduled', 'completed', 'cancelled']) {
                     const option = element('option', '', this.t(value ? value + '_status' : 'all'));
@@ -294,22 +323,22 @@
                     status.append(option);
                 }
                 status.value = this.settings.filters.drill_status ?? '';
-                const search = action(this.t('search_action'));
+                const search = action(this.t('search_action'), 'btn btn-primary btn-sm');
                 search.type = 'submit';
                 form.append(titleFilter, status, search);
                 form.addEventListener('submit', event => {
                     event.preventDefault();
                     this.settings.refresh({drill_title: titleFilter.value, drill_status: status.value});
                 });
-                this.node.append(form);
+                body.append(form);
             }
         }
 
         buildSummary() {
             const summary = element('dl', 'rc-summary');
             this.meta.summary.forEach(item => {
-                const card = element('div', 'rc-surface');
-                card.append(element('dt', '', item.label), element('dd', '', item.value ?? '—'));
+                const card = element('div', 'bg-light rounded p-2');
+                card.append(element('dt', 'small text-muted', item.label), element('dd', 'mb-0 font-weight-bold', item.value ?? '—'));
                 summary.append(card);
             });
             return summary;
@@ -319,18 +348,18 @@
             return Boolean(this.meta.selectable);
         }
 
-        renderSelection() {
-            const bar = element('div', 'rc-selection');
-            this.selectionCount = element('strong');
+        renderSelection(body) {
+            const bar = element('div', 'd-flex flex-wrap align-items-center rc-gap mb-3');
+            this.selectionCount = element('span', 'badge ds-badge-gold');
             this.selectionCount.setAttribute('aria-live', 'polite');
             this.sendButton = null;
             bar.append(this.selectionCount);
             if (this.meta.send_kind && this.page.dialog) {
-                this.sendButton = action(this.page.config.strings.send_titles[this.meta.send_kind], 'rc-button rc-primary');
+                this.sendButton = action(this.page.config.strings.send_titles[this.meta.send_kind], 'btn btn-primary btn-sm');
                 this.sendButton.addEventListener('click', () => this.page.openMessage(this));
                 bar.append(this.sendButton);
             }
-            this.node.append(bar);
+            body.append(bar);
             this.updateSelection();
         }
 
@@ -347,9 +376,9 @@
             }
         }
 
-        renderToolbar() {
-            const toolbar = element('div', 'rc-toolbar');
-            const search = element('input', 'form-control rc-search');
+        renderToolbar(body) {
+            const toolbar = element('div', 'rc-toolbar rc-results-toolbar');
+            const search = element('input', 'form-control form-control-sm rc-search');
             search.type = 'search';
             search.placeholder = this.t('search_results');
             search.setAttribute('aria-label', search.placeholder);
@@ -366,21 +395,28 @@
 
             const chooser = element('details', 'rc-chooser');
             chooser.open = Boolean(this.chooserOpen);
-            const summary = element('summary', 'rc-button');
+            const summary = element('summary', toolbarButtonClass);
             summary.append(this.page.icon('layout-three-columns'), document.createTextNode(this.t('columns')));
-            this.columnCount = element('span', 'rc-small-badge', this.visible.size + '/' + this.columns.length);
+            this.columnCount = element('span', 'badge ds-badge-info', this.visible.size + '/' + this.columns.length);
             summary.append(this.columnCount);
-            const choices = element('div', 'rc-column-choices rc-surface');
+            const choices = element('div', 'dropdown-menu rc-column-choices');
             chooser.append(summary, choices);
             chooser.addEventListener('toggle', () => {
-                if (chooser.isConnected) this.chooserOpen = chooser.open;
+                if (!chooser.isConnected) return;
+                this.chooserOpen = chooser.open;
+                summary.classList.toggle('active', chooser.open);
+                if (chooser.open) {
+                    const bounds = chooser.getBoundingClientRect();
+                    const available = this.page.root.dir === 'rtl' ? bounds.right : window.innerWidth - bounds.left;
+                    chooser.classList.toggle('rc-chooser-align-end', available < choices.offsetWidth);
+                }
             });
             this.renderChoices(choices);
             toolbar.append(chooser);
 
-            const sizeLabel = element('label', 'rc-page-size rc-button');
-            sizeLabel.append(this.page.icon('list-ol'), document.createTextNode(this.t('page_size')));
-            const sizes = element('select');
+            const sizeLabel = element('label', 'd-inline-flex align-items-center rc-gap mb-0 text-nowrap');
+            sizeLabel.append(document.createTextNode(this.t('page_size')));
+            const sizes = element('select', 'form-control form-control-sm w-auto');
             sizes.setAttribute('aria-label', this.t('page_size'));
             pageSizes.forEach(size => {
                 const option = element('option', '', size);
@@ -399,25 +435,25 @@
 
             const filter = this.toolbarButton(toolbar, 'filter_columns', 'funnel', () => {
                 this.showFilters = !this.showFilters;
-                filter.setAttribute('aria-pressed', this.showFilters);
+                setPressed(filter, this.showFilters);
                 if (!this.showFilters) this.filters.clear();
                 this.pageNumber = 1;
                 this.renderTable();
             });
-            filter.setAttribute('aria-pressed', this.showFilters);
+            setPressed(filter, this.showFilters);
             this.toolbarButton(toolbar, 'export', 'download', () => this.exportCsv());
             this.toolbarButton(toolbar, 'print', 'printer', () => this.print());
             this.saveButton = this.toolbarButton(toolbar, 'save_layout', 'floppy', () => this.saveLayout());
             this.restoreButton = this.toolbarButton(toolbar, 'restore_layout', 'arrow-counterclockwise', () => this.saveLayout(true));
-            this.layoutStatus = element('span', 'rc-layout-status');
+            this.layoutStatus = element('small', 'text-muted rc-layout-status');
             this.layoutStatus.setAttribute('role', 'status');
             toolbar.append(this.layoutStatus);
-            this.node.append(toolbar);
+            body.append(toolbar);
             this.updateLayoutStatus();
         }
 
         toolbarButton(toolbar, key, icon, callback) {
-            const button = action(this.t(key));
+            const button = action(this.t(key), toolbarButtonClass);
             button.prepend(this.page.icon(icon));
             button.addEventListener('click', callback);
             toolbar.append(button);
@@ -471,7 +507,8 @@
         }
 
         setFeedback(message) {
-            this.feedback.classList.remove('rc-success');
+            this.feedback.classList.remove('rc-success', 'text-success');
+            this.feedback.classList.add('text-danger');
             this.feedback.textContent = message;
             this.feedback.hidden = !message;
         }
@@ -598,7 +635,7 @@
                 if (this.canSelect()) row.append(element('th'));
                 columns.forEach(column => {
                     const cell = element('th');
-                    const input = element('input', 'form-control');
+                    const input = element('input', 'form-control form-control-sm');
                     input.type = 'search';
                     input.setAttribute('aria-label', column.label);
                     input.value = this.filters.get(column.key) ?? '';
@@ -623,25 +660,29 @@
             const start = (this.pageNumber - 1) * this.size;
             this.pageRows = rows.slice(start, start + this.size);
             this.body.replaceChildren(...this.pageRows.map(row => this.buildRow(row, columns)));
-            if (!rows.length) {
-                const row = element('tr');
-                const empty = element('td', 'rc-no-results', this.t('no_results'));
-                empty.colSpan = columns.length + Number(this.canSelect());
-                row.append(empty);
-                this.body.append(row);
-            }
+            this.empty.hidden = rows.length > 0;
 
-            const range = element('span', '', this.t('shown', {
+            const range = element('small', 'text-muted', this.t('shown', {
                 first: rows.length ? start + 1 : 0, last: start + this.pageRows.length, count: rows.length,
             }));
-            const controls = element('div', 'rc-page-controls');
-            const previous = action(this.t('previous'));
-            const next = action(this.t('next'));
-            previous.disabled = this.pageNumber <= 1;
-            next.disabled = this.pageNumber >= pageCount;
-            previous.addEventListener('click', () => this.changePage(-1));
-            next.addEventListener('click', () => this.changePage(1));
-            controls.append(previous, element('span', '', this.t('page', {page: this.pageNumber, pages: pageCount})), next);
+            const controls = element('ul', 'pagination pagination-sm align-items-center mb-0');
+            for (const [key, delta, disabled] of [
+                ['previous', -1, this.pageNumber <= 1], ['next', 1, this.pageNumber >= pageCount],
+            ]) {
+                const item = element('li', 'page-item' + (disabled ? ' disabled' : ''));
+                const button = action(this.t(key), 'page-link');
+                button.disabled = disabled;
+                button.addEventListener('click', () => this.changePage(delta));
+                item.append(button);
+                if (delta === 1) {
+                    const current = element('li');
+                    const label = element('span', 'small text-muted px-2', this.t('page', {page: this.pageNumber, pages: pageCount}));
+                    label.setAttribute('aria-current', 'page');
+                    current.append(label);
+                    controls.append(current);
+                }
+                controls.append(item);
+            }
             this.pagination.replaceChildren(range, controls);
             this.updateSelection();
         }
@@ -677,10 +718,10 @@
             columns.forEach(column => {
                 const value = row[column.key];
                 const text = this.display(value, column);
-                const td = element('td', ['name', 'teacher_name'].includes(column.key) ? 'rc-name-cell' : '');
-                if (row._danger?.includes(column.key)) td.classList.add('rc-danger');
+                const td = element('td', ['name', 'teacher_name'].includes(column.key) ? 'font-weight-bold rc-name-cell' : '');
+                if (row._danger?.includes(column.key)) td.classList.add('rc-danger', 'text-danger');
                 if (column.drill && value != null && !print) {
-                    const button = action(text, column.type === 'button' ? 'rc-button' : 'rc-cell-link');
+                    const button = action(text, column.type === 'button' ? smallButtonClass : 'rc-cell-link');
                     button.addEventListener('click', () => {
                         const params = Object.fromEntries((column.drill_params ?? [])
                             .filter(key => row[key] != null).map(key => [key, row[key]]));
@@ -688,15 +729,15 @@
                     });
                     td.append(button);
                 } else if (value != null && !print && ['link', 'button'].includes(column.type) && typeof value === 'object' && value.url && safeHref(value.url)) {
-                    const link = element('a', column.type === 'button' ? 'rc-button' : 'rc-cell-link', text);
+                    const link = element('a', column.type === 'button' ? smallButtonClass : 'rc-cell-link', text);
                     link.href = safeHref(value.url);
                     td.append(link);
                 } else if (column.type === 'rank' && value != null) {
-                    const badge = element('span', 'rc-rank', text);
+                    const badge = element('span', 'badge badge-pill rc-rank', text);
                     badge.dataset.rank = value;
                     td.append(badge);
                 } else if (column.type === 'badge' && value != null) {
-                    td.append(element('span', 'rc-cell-badge', text));
+                    td.append(element('span', 'badge ds-badge-info rc-cell-badge', text));
                 } else if (column.type === 'bar' && value != null && Number.isFinite(Number(value.value ?? value))) {
                     const progress = element('progress', 'rc-progress');
                     progress.max = 100;
@@ -743,14 +784,16 @@
         print() {
             printReport(this.page, this.meta, this.settings.summary, sheet => {
                 if (this.meta.summary?.length) sheet.append(this.buildSummary());
-                const table = element('table', 'table rc-table');
+                const table = element('table', tableClass);
                 const columns = this.visibleColumns;
                 const body = element('tbody');
                 body.append(...this.filteredRows().map(row => this.buildRow(row, columns, true)));
                 table.append(this.buildHeader(columns, true), body);
                 if (this.payload.totals) table.append(this.buildTotals(columns, true));
                 sheet.append(table);
-                (this.payload.notes ?? []).forEach(note => sheet.append(element('p', 'rc-note', note)));
+                (this.payload.notes ?? []).forEach(note => {
+                    sheet.append(reportNote(this.page, note, this.meta.period_warnings?.includes(note)));
+                });
             });
         }
     }
@@ -771,14 +814,16 @@
             }
             this.node.append(this.reportSections);
             this.renderTables();
-            for (const note of payload.notes) this.node.append(element('p', 'rc-note', note));
+            for (const note of payload.notes) {
+                this.node.append(reportNote(this.page, note, this.meta.period_warnings?.includes(note)));
+            }
         }
 
         t(key, values) {
             return this.page.t(key, values);
         }
 
-        button(label, callback, style = 'rc-button') {
+        button(label, callback, style = smallButtonClass) {
             const button = action(label, style);
             button.addEventListener('click', callback);
             return button;
@@ -802,14 +847,16 @@
 
         navigation() {
             const daily = this.meta.custom === 'daily';
-            const nav = element('div', 'rc-surface rc-prep-block');
+            const nav = element('section', 'card mb-3');
+            const body = element('div', 'card-body');
+            nav.append(body);
             const heading = element('div', 'rc-prep-heading');
             const {days, selected_day: selected} = this.meta;
             const gregorian = this.t('week_line', {from: this.meta.week_start, to: this.meta.week_end});
             const range = days[0].hijri
                 ? this.t('week_line', {from: days[0].hijri, to: days[4].hijri}) + ' (' + this.meta.week_start + ' – ' + this.meta.week_end + ')'
                 : gregorian;
-            heading.append(element('h2', '', daily ? selected.weekday + ' – ' + this.dateText(selected) : range));
+            heading.append(element('h2', 'h5 mb-0', daily ? selected.weekday + ' – ' + this.dateText(selected) : range));
             const controls = element('div', 'rc-prep-controls');
             const date = element('input', 'form-control');
             date.type = 'date';
@@ -826,7 +873,7 @@
             controls.append(date);
             if (!daily) this.appendExportControls(controls);
             heading.append(controls);
-            nav.append(heading);
+            body.append(heading);
             if (!daily) return nav;
 
             const row = element('div', 'rc-prep-days');
@@ -835,10 +882,12 @@
             previous.setAttribute('aria-label', this.t('prev_week'));
             row.append(previous);
             for (const day of days) {
-                const card = this.button('', () => this.selectDate(day.date), 'rc-prep-day');
-                card.setAttribute('aria-pressed', day.date === selected.date);
+                const active = day.date === selected.date;
+                const card = this.button('', () => this.selectDate(day.date),
+                    'btn rc-prep-day ' + (active ? 'btn-primary' : 'btn-outline-secondary'));
+                setPressed(card, active);
                 const title = element('strong', '', day.weekday);
-                if (day.today) title.append(element('span', 'rc-prep-today', this.t('today')));
+                if (day.today) title.append(element('span', 'badge ds-badge-gold rc-prep-today', this.t('today')));
                 card.append(title, element('small', '', this.dateText(day)), this.progress(day.prep_rate),
                     element('small', '', day.prepared + '/' + day.scheduled + ' · ' + day.prep_rate + '%'));
                 row.append(card);
@@ -846,7 +895,7 @@
             const next = this.button(rtl ? '‹' : '›', () => this.moveWeek(1));
             next.setAttribute('aria-label', this.t('next_week'));
             row.append(next);
-            nav.append(row);
+            body.append(row);
             return nav;
         }
 
@@ -860,23 +909,29 @@
 
         stats() {
             const stats = this.meta.stats;
-            const block = element('div', 'rc-surface rc-prep-block');
+            const block = element('section', 'card mb-3');
+            const body = element('div', 'card-body');
+            block.append(body);
             const cards = element('dl', 'rc-summary rc-prep-stats');
             for (const key of ['scheduled', 'prepared', 'unprepared', 'not_yet', 'prep_rate']) {
-                const card = element('div', 'rc-surface');
-                card.append(element('dt', '', this.t(key)), element('dd', 'rc-stat-' + key, stats[key] + (key === 'prep_rate' ? '%' : '')));
+                const card = element('div', 'bg-light rounded p-2');
+                const tone = {prepared: 'text-success', unprepared: 'text-danger'}[key] ?? '';
+                card.append(element('dt', 'small text-muted', this.t(key)),
+                    element('dd', 'mb-0 font-weight-bold ' + tone, stats[key] + (key === 'prep_rate' ? '%' : '')));
                 cards.append(card);
             }
-            block.append(cards, this.progress(stats.prep_rate, 'rc-prep-overall'),
-                element('p', 'rc-muted', this.t('prep_progress', {rate: stats.prep_rate, prepared: stats.prepared, scheduled: stats.scheduled})));
+            body.append(cards, this.progress(stats.prep_rate, 'rc-prep-overall'),
+                element('p', 'text-muted mb-0', this.t('prep_progress', {rate: stats.prep_rate, prepared: stats.prepared, scheduled: stats.scheduled})));
             return block;
         }
 
         dailyToolbar() {
-            const section = element('div', 'rc-surface rc-prep-block');
+            const section = element('section', 'card mb-3');
+            const body = element('div', 'card-body');
+            section.append(body);
             const toolbar = element('div', 'rc-prep-heading');
             const filters = element('div', 'rc-prep-controls');
-            const search = element('input', 'form-control rc-search');
+            const search = element('input', 'form-control form-control-sm rc-search');
             search.type = 'search';
             search.placeholder = this.t('prep_search');
             search.setAttribute('aria-label', this.t('prep_search'));
@@ -887,21 +942,20 @@
             filters.append(search);
             const chips = ['all', 'completed_prep', 'missing_prep'].map(key => this.button(this.t(key), event => {
                 this.filter = key;
-                chips.forEach(chip => chip.setAttribute('aria-pressed', chip === event.currentTarget));
+                chips.forEach(chip => setPressed(chip, chip === event.currentTarget));
                 this.renderTables();
-            }, 'rc-chip'));
-            chips[0].setAttribute('aria-pressed', 'true');
-            chips.slice(1).forEach(chip => chip.setAttribute('aria-pressed', 'false'));
+            }));
+            chips.forEach((chip, index) => setPressed(chip, index === 0));
             filters.append(...chips);
             const actions = element('div', 'rc-prep-controls');
             this.appendExportControls(actions);
             toolbar.append(filters, actions);
             const legend = element('div', 'rc-prep-legend');
             for (const key of ['prepared', 'unprepared', 'not_yet']) {
-                legend.append(element('span', 'rc-prep-chip rc-prep-' + key, this.t(key)));
+                legend.append(element('span', 'badge ' + prepBadges[key], this.t(key)));
             }
-            legend.append(element('small', 'rc-muted', this.t('prep_chip_hint')));
-            section.append(toolbar, legend);
+            legend.append(element('small', 'text-muted', this.t('prep_chip_hint')));
+            body.append(toolbar, legend);
             return section;
         }
 
@@ -920,9 +974,11 @@
                 const meta = this.meta.custom === 'daily' ? {...this.meta, from: null, to: null, subtitle: date} : this.meta;
                 printReport(this.page, meta, this.summary, sheet => {
                     this.renderTables(sheet, true);
-                    for (const note of this.payload.notes) sheet.append(element('p', 'rc-note', note));
+                    for (const note of this.payload.notes) {
+                        sheet.append(reportNote(this.page, note, this.meta.period_warnings?.includes(note)));
+                    }
                 });
-            }, 'rc-button rc-primary'));
+            }));
         }
 
         tables() {
@@ -962,19 +1018,13 @@
                 container.replaceChildren();
             }
             for (const data of this.tables()) {
-                const section = element('section', 'rc-surface rc-prep-table-block');
-                if (data.title) section.append(element('h3', '', data.title));
-                const scroll = element('div', 'table-responsive');
-                const table = element('table', 'table rc-table rc-prep-table');
+                const section = element('section', 'card mb-3');
+                if (data.title) section.append(element('h3', 'card-header h5 mb-0', data.title));
+                const scroll = element('div', 'table-responsive rc-table-scroll');
+                const table = element('table', tableClass + ' rc-prep-table');
                 table.append(this.header(data.columns));
                 const body = element('tbody');
                 for (const row of data.rows) body.append(this.row(row, data.columns, print));
-                if (!data.rows.length) {
-                    const empty = element('td', 'rc-no-results', this.t('no_results'));
-                    empty.colSpan = data.columns.length;
-                    body.append(element('tr'));
-                    body.firstChild.append(empty);
-                }
                 table.append(body);
                 if (data.totals) {
                     const foot = element('tfoot');
@@ -982,7 +1032,10 @@
                     table.append(foot);
                 }
                 scroll.append(table);
-                section.append(scroll);
+                const content = element('div', 'card-body');
+                content.append(scroll);
+                if (!data.rows.length) content.append(emptyResults(this.page));
+                section.append(content);
                 container.append(section);
             }
         }
@@ -1025,7 +1078,7 @@
                         cell.append(this.chip(row, chip));
                     }
                 } else if (column.key === 'identity') {
-                    cell.append(element('strong', '', row.teacher_name), element('small', 'rc-muted rc-prep-subjects', row.subjects));
+                    cell.append(element('strong', '', row.teacher_name), element('small', 'd-block text-muted', row.subjects));
                 } else if (column.type === 'bar' && value != null && !print) {
                     cell.append(this.progress(value), document.createTextNode(this.display(value, column)));
                 } else {
@@ -1040,7 +1093,7 @@
             const symbol = {prepared: '✓ ', unprepared: '✕ ', not_yet: '○ '}[chip.state];
             const button = this.button(symbol + chip.class, () => {
                 this.popover?.remove();
-                const popup = element('div', 'rc-prep-popover rc-surface');
+                const popup = element('div', 'dropdown-menu rc-prep-popover p-3');
                 popup.setAttribute('popover', 'auto');
                 popup.setAttribute('role', 'group');
                 popup.setAttribute('aria-label', this.t('prep_chip_hint'));
@@ -1050,23 +1103,24 @@
                 });
                 close.setAttribute('aria-label', this.t('close'));
                 const heading = element('div', 'rc-prep-heading');
-                heading.append(element('span', 'rc-prep-chip rc-prep-' + chip.state, this.t(chip.state)), close);
+                heading.append(element('span', 'badge rc-prep-chip ' + prepBadges[chip.state], this.t(chip.state)), close);
                 const day = this.meta.selected_day;
                 popup.append(heading, element('strong', '', row.teacher_name),
-                    element('p', 'rc-muted', day.weekday + ' — ' + this.dateText(day) + ' — ' + this.t('period_heading', {number: chip.period})),
+                    element('p', 'text-muted', day.weekday + ' — ' + this.dateText(day) + ' — ' + this.t('period_heading', {number: chip.period})),
                     element('p', '', this.t('subject') + ' · ' + chip.subject),
                     element('p', '', this.t('class') + ' · ' + chip.class),
-                    element('p', 'rc-muted', chip.plan || this.t('prep_no_plan')));
+                    element('p', 'text-muted', chip.plan || this.t('prep_no_plan')));
                 this.node.append(popup);
                 this.popover = popup;
                 const position = button.getBoundingClientRect();
                 if (typeof popup.showPopover === 'function') popup.showPopover();
+                else popup.classList.add('show');
                 const maxLeft = window.innerWidth - popup.offsetWidth - 8;
                 popup.style.left = Math.max(8, Math.min(maxLeft, position.left)) + 'px';
                 const below = position.bottom + popup.offsetHeight + 8 <= window.innerHeight;
                 popup.style.top = Math.max(8, below ? position.bottom + 4 : position.top - popup.offsetHeight - 4) + 'px';
                 close.focus();
-            }, 'rc-prep-chip rc-prep-' + chip.state);
+            }, 'badge rc-prep-chip ' + prepBadges[chip.state]);
             button.setAttribute('aria-label', this.t(chip.state) + ' · ' + chip.class);
             return button;
         }
@@ -1131,7 +1185,7 @@
         async setupPins() {
             const filters = this.root.querySelectorAll('[data-group-filter]');
             filters.forEach(chip => chip.addEventListener('click', () => {
-                filters.forEach(button => button.setAttribute('aria-pressed', button === chip));
+                filters.forEach(button => setPressed(button, button === chip));
                 this.root.querySelectorAll('[data-report-group]').forEach(group => {
                     group.hidden = chip.dataset.groupFilter !== 'all' && group.dataset.reportGroup !== chip.dataset.groupFilter;
                 });
@@ -1178,6 +1232,7 @@
                     return card ? [card.cloneNode(true)] : [];
                 });
                 pinned.replaceChildren(...clones);
+                this.root.querySelector('[data-pin-count]').textContent = clones.length;
                 pinned.hidden = clones.length === 0;
                 this.root.querySelector('[data-pins-empty]').hidden = !pinned.hidden;
             }
@@ -1189,7 +1244,7 @@
                 button.disabled = this.pinPending;
                 button.title = label;
                 button.setAttribute('aria-label', label + ' · ' + button.dataset.reportTitle);
-                button.setAttribute('aria-pressed', active);
+                setPressed(button, active);
                 const text = button.querySelector('[data-pin-label]');
                 if (text) text.textContent = label;
             });
@@ -1204,6 +1259,9 @@
         setupReport() {
             const prepTotals = this.form.querySelector('[data-prep-totals]');
             const updateControls = () => {
+                this.form.querySelectorAll('.btn-group-toggle input[type="radio"], .rc-prep-tabs input[type="radio"]').forEach(radio => {
+                    radio.closest('label').classList.toggle('active', radio.checked);
+                });
                 if (prepTotals) {
                     prepTotals.hidden = this.form.elements.namedItem('tab').value !== 'totals';
                     this.form.querySelector('[data-prep-date]').disabled = !prepTotals.hidden;
@@ -1254,7 +1312,8 @@
                         this.closeDrills();
                         this.root.querySelector('[data-report-results]').replaceChildren();
                         const status = this.root.querySelector('[data-report-status]');
-                        status.textContent = this.t('before_run');
+                        status.querySelector('[data-status-title]').textContent = this.t('before_run');
+                        status.querySelector('[data-status-description]').hidden = false;
                         status.hidden = false;
                     }
                 });
@@ -1293,9 +1352,15 @@
             const request = new AbortController();
             this.pickerRequest = request;
             const container = this.pickerContainer;
-            const status = element('p', 'rc-note', this.t('loading'));
+            const card = element('div', 'card mb-3');
+            const body = element('div', 'card-body ds-empty');
+            const icon = element('div', 'ds-empty-icon');
+            icon.append(this.icon('people'));
+            const status = element('div', 'ds-empty-title', this.t('loading'));
             status.setAttribute('role', 'status');
-            container.replaceChildren(status);
+            body.append(icon, status);
+            card.append(body);
+            container.replaceChildren(card);
             const filters = this.formFilters();
             try {
                 const payload = await this.request(urlWithParams(this.config.pickerUrl, filters), 'GET', null, request.signal);
@@ -1310,6 +1375,7 @@
                 container.replaceChildren(table.node);
             } catch (error) {
                 if (!request.signal.aborted) {
+                    status.classList.add('text-danger');
                     status.textContent = error.message;
                     this.pickerTable = null;
                 }
@@ -1357,7 +1423,8 @@
             this.closeDrills();
             results.replaceChildren();
             status.hidden = false;
-            status.textContent = this.t('loading');
+            status.querySelector('[data-status-title]').textContent = this.t('loading');
+            status.querySelector('[data-status-description]').hidden = true;
             try {
                 const payload = pickedIds.length
                     ? await this.request(this.config.dataUrl, 'POST', {...filters, [this.config.pickerField]: pickedIds}, request.signal)
@@ -1457,7 +1524,8 @@
                         table.selected.clear();
                         table.renderRows();
                         table.setFeedback(this.t('sent', {count: reply.sent}));
-                        table.feedback.classList.add('rc-success');
+                        table.feedback.classList.remove('text-danger');
+                        table.feedback.classList.add('rc-success', 'text-success');
                         this.messageBusy = false;
                         window.jQuery(this.dialog).modal('hide');
                     } else {
@@ -1524,7 +1592,7 @@
             const open = Array.from(list.children, item => item.open);
             const fragment = document.createDocumentFragment();
             this.messagePreview.messages.forEach((message, index) => {
-                const preview = element('details', 'rc-message-recipient');
+                const preview = element('details', 'rc-message-recipient py-2');
                 preview.open = open[index] ?? index === 0;
                 preview.append(
                     element('summary', '', [message.student, ...message.recipients].filter(Boolean).join(' · ')),
@@ -1534,7 +1602,7 @@
                 fragment.append(preview);
             });
             const skipped = this.messagePreview.skipped ?? [];
-            if (skipped.length) fragment.append(element('p', 'rc-note', this.t('skipped_recipients') + ' ' + skipped.join('، ')));
+            if (skipped.length) fragment.append(element('p', 'alert alert-info', this.t('skipped_recipients') + ' ' + skipped.join('، ')));
             list.replaceChildren(fragment);
         }
 

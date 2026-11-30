@@ -1,32 +1,36 @@
-<form id="rc-filter-form" class="rc-surface rc-filter-card" data-report-filters>
-    <div class="rc-filter-inner">
-        <div class="rc-filter-row">
+<div class="card mb-3">
+    <div class="card-body">
+        <form id="rc-filter-form" class="form-row align-items-end" data-report-filters>
             @foreach($filters as $key => $field)
                 @unless(($field['advanced'] ?? false) || ($field['disclosure'] ?? false))
                     @include('reports-center.partials.filter-field')
                 @endunless
             @endforeach
-        </div>
-        <button class="rc-button rc-primary rc-run" type="submit"><x-svg-icon name="search" :size="16" /> @lang('reports_center.run')</button>
-        @foreach($filters as $key => $field)
-            @if(($field['disclosure'] ?? false) && count($options[$key] ?? []) > 1)
-                <details class="rc-advanced" data-except='@json($field["except"] ?? [])'>
-                    <summary>{{ __('reports_center.'.$key) }}</summary>
-                    @include('reports-center.partials.filter-field')
+            <div class="col-md-3 mb-2">
+                <button class="btn btn-primary" type="submit"><x-svg-icon name="search" :size="16" /> @lang('reports_center.run')</button>
+            </div>
+            @foreach($filters as $key => $field)
+                @if(($field['disclosure'] ?? false) && count($options[$key] ?? []) > 1)
+                    <details class="col-12 rc-advanced" data-except='@json($field["except"] ?? [])'>
+                        <summary class="btn btn-link px-0">{{ __('reports_center.'.$key) }}</summary>
+                        <div class="form-row">
+                            @include('reports-center.partials.filter-field')
+                        </div>
+                    </details>
+                @endif
+            @endforeach
+            @if(collect($filters)->contains(fn ($field) => $field['advanced'] ?? false))
+                <details class="col-12 rc-advanced">
+                    <summary class="btn btn-link px-0">{{ __('reports_center.advanced_'.$audience) }}</summary>
+                    <div class="form-row align-items-end">
+                        @foreach($filters as $key => $field)
+                            @if($field['advanced'] ?? false)
+                                @include('reports-center.partials.filter-field')
+                            @endif
+                        @endforeach
+                    </div>
                 </details>
             @endif
-        @endforeach
-        @if(collect($filters)->contains(fn ($field) => $field['advanced'] ?? false))
-            <details class="rc-advanced">
-                <summary>{{ __('reports_center.advanced_'.$audience) }}</summary>
-                <div class="rc-filter-row">
-                    @foreach($filters as $key => $field)
-                        @if($field['advanced'] ?? false)
-                            @include('reports-center.partials.filter-field')
-                        @endif
-                    @endforeach
-                </div>
-            </details>
-        @endif
+        </form>
     </div>
-</form>
+</div>

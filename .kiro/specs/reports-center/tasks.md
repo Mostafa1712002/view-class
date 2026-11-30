@@ -21,11 +21,20 @@
 ## Ship
 - [x] Browser check desktop + mobile (super-admin null school + school-admin)
 - [x] Grammar review of new Arabic strings
-- [ ] Commit, push, deploy viewclass + rawaniedu, verify live, Trello comment + move
+- [x] Commit, push, deploy viewclass + rawaniedu, verify live, Trello comment + move
+
+## Run 4 — tester round 1 (Farouk 11-30: «نفس هوية الموقع») + demo data
+- [x] Restyle to the dashboard design system: content-header + breadcrumb, card/card-body, form-row filters, btn-primary/btn-outline-secondary,
+      nav-tabs (audience), nav-pills (groups/siblings), btn-group period toggle, table table-hover ds-table-tight (gray thead), badge ds-badge-*,
+      ds-empty, pagination, BS4 modal; reports-center.css = layout only (design tokens, no own colours); assets cache-busted by filemtime
+- [x] `php artisan vc:reports-demo [--remove] [--force]` — creates «مدرسة رواني النموذجية (تجريبي)» (24 students, 4 teachers, 2 parents,
+      own year/term, 4 school weeks of activity for every report); inventory storage/app/reports-demo.json; remove deletes only inventory rows
+- [x] Demo seeded on rawaniedu only (never viewclass); every report non-empty
 
 | Run | Tasks | Done | Status |
 |-----|-------|------|--------|
 | 1 | 8 | 8 | Complete |
 | 2 | 2 | 2 | Complete |
 | 3 | 2 | 2 | Complete |
-| Ship | 3 | 2 | Deploy pending |
+| Ship | 3 | 3 | Complete |
+| 4 | 3 | 3 | Complete |

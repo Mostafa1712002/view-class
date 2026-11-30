@@ -51,7 +51,13 @@ abstract class ReportDefinition
             'rows' => $rows,
             'totals' => $totals,
             'notes' => [...$notes, ...$filters->notes],
-            'meta' => $meta + ['from' => $filters->from, 'to' => $filters->to, 'count' => count($rows), 'selectable' => false],
+            'meta' => $meta + [
+                'from' => $filters->from,
+                'to' => $filters->to,
+                'count' => count($rows),
+                'selectable' => false,
+                'period_warnings' => $filters->notes,
+            ],
         ];
     }
 }

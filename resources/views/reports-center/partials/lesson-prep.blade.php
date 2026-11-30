@@ -1,20 +1,33 @@
 <form id="rc-filter-form" data-report-filters data-lesson-prep>
-    <div class="rc-surface rc-filter-card rc-filter-inner">
-        @include('reports-center.partials.filter-field', ['key' => 'school_ids', 'field' => $filters['school_ids']])
-    </div>
-    <fieldset class="rc-prep-tabs" aria-label="{{ __('reports_center.prep_tabs') }}">
-        @foreach(['daily', 'weekly', 'totals'] as $tab)
-            <label>
-                <input type="radio" name="tab" value="{{ $tab }}" @checked($loop->first)>
-                <span><strong>{{ __("reports_center.prep_tab_$tab") }}</strong><small>{{ __("reports_center.prep_desc_$tab") }}</small></span>
-            </label>
-        @endforeach
-    </fieldset>
-    <div class="rc-surface rc-filter-card rc-filter-inner" data-prep-totals hidden>
-        <div class="rc-filter-row">
-            @include('reports-center.partials.filter-field', ['key' => 'period', 'field' => $filters['period']])
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="form-row">
+                @include('reports-center.partials.filter-field', ['key' => 'school_ids', 'field' => $filters['school_ids']])
+            </div>
         </div>
-        <button class="rc-button rc-primary rc-run" type="submit"><x-svg-icon name="search" :size="16" /> @lang('reports_center.run')</button>
+    </div>
+    <fieldset class="mb-3 rc-prep-tabs" aria-label="{{ __('reports_center.prep_tabs') }}">
+        <ul class="nav nav-pills rc-pills">
+            @foreach(['daily', 'weekly', 'totals'] as $tab)
+                <li class="nav-item">
+                    <label class="nav-link mb-0 {{ $loop->first ? 'active' : '' }}">
+                        <input type="radio" name="tab" value="{{ $tab }}" @checked($loop->first)>
+                        <span class="d-block">{{ __("reports_center.prep_tab_$tab") }}</span>
+                        <small class="d-block">{{ __("reports_center.prep_desc_$tab") }}</small>
+                    </label>
+                </li>
+            @endforeach
+        </ul>
+    </fieldset>
+    <div class="card mb-3" data-prep-totals hidden>
+        <div class="card-body">
+            <div class="form-row align-items-end">
+                @include('reports-center.partials.filter-field', ['key' => 'period', 'field' => $filters['period']])
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-primary" type="submit"><x-svg-icon name="search" :size="16" /> @lang('reports_center.run')</button>
+                </div>
+            </div>
+        </div>
     </div>
     <input type="hidden" name="date" value="{{ today()->toDateString() }}" data-prep-date>
 </form>
