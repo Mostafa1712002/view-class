@@ -182,119 +182,165 @@ class ExamQuestionController extends Controller
     // ─── Bank-picker integration (#217) ──────────────────────────────────────
 
     /**
-     * Show the bank-question picker page for this exam.
-     * Lists the school's approved bank questions with checkboxes.
+     * Bank picker (Al-Awwal Plus style): banks matching the exam's subject + grade + term,
+     * then weeks, a question count and an easy/medium/hard split → random questions.
      */
     public function bankPicker(Request $request, Exam $exam)
     {
-        $schoolId = $this->resolveExamSchool($exam);
-
-        // Banks this school may draw from: own private + company general/shared.
-        $bankIds = $this->banks->visibleBankIds($schoolId);
-
-        // Base query: approved questions from the visible banks only.
-        $query = BankQuestion::query()
-            ->whereIn('question_bank_id', $bankIds ?: [0])
-            ->where('status', BankQuestion::STATUS_APPROVED)
-            ->with(['bank:id,name_ar,name_en', 'lesson:id,name_ar', 'passage:id,passage_text']);
-
-        // Optional filters for UX
-        if ($bankId = $request->integer('bank_id')) {
-            // Keep the filter within the visible set.
-            if (in_array($bankId, $bankIds, true)) {
-                $query->where('question_bank_id', $bankId);
-            }
-        }
-        if ($type = $request->get('type')) {
-            $query->where('type', $type);
-        }
-        if ($q = $request->get('q')) {
-            $query->where('body_ar', 'like', '%' . $q . '%');
-        }
-
-        $bankQuestions = $query->orderByDesc('id')->paginate(30)->withQueryString();
-
-        // Banks dropdown for filter
-        $banks = QuestionBank::whereIn('id', $bankIds ?: [0])
+        $banks = $this->matchingBanks($exam)
+            ->with('school:id,name')
+            ->withCount(['questions' => fn ($q) => $q->where('status', BankQuestion::STATUS_APPROVED)])
+            ->when($request->get('q'), fn ($q, $term) => $q->where('name_ar', 'like', '%' . $term . '%'))
+            ->when($request->get('tier'), fn ($q, $tier) => match ($tier) {
+                QuestionBank::TIER_OWNER => $q->where('is_owner_bank', true),
+                QuestionBank::TIER_PUBLIC => $q->where('is_owner_bank', false)->where('visibility', QuestionBank::VISIBILITY_PUBLIC),
+                QuestionBank::TIER_PRIVATE => $q->where('is_owner_bank', false)->where('visibility', QuestionBank::VISIBILITY_PRIVATE),
+                default => $q,
+            })
             ->orderBy('name_ar')
-            ->get(['id', 'name_ar', 'name_en']);
+            ->get();
 
+        $weeks = $exam->semester_id
+            ? \App\Models\StudyWeek::where('academic_term_id', $exam->semester_id)->orderBy('sort_order')->get(['id', 'name'])
+            : collect();
+
+        $exam->load('subject:id,name', 'term:id,name');
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.questions.bank-picker', compact('exam', 'bankQuestions', 'banks', 'routePrefix'));
+        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'weeks', 'routePrefix'));
     }
 
     /**
-     * Copy selected bank questions into exam_questions for this exam.
-     *
-     * Type mapping (bank → exam):
-     *   mcq          → multiple_choice
-     *   true_false   → true_false
-     *   short        → short_answer
-     *   essay        → essay
-     *   matching     → essay   (no native matching type; copy body as context)
-     *   fill_blank   → short_answer (answers stored as semicolon-separated in correct_answer)
-     *
-     * Only APPROVED questions that belong to the actor's school may be added.
+     * Pick random approved questions from the chosen banks/weeks by the difficulty split
+     * and copy them into the exam. A short level is filled from the other levels.
      */
     public function addFromBank(Request $request, Exam $exam)
     {
-        $schoolId = $this->resolveExamSchool($exam);
-
-        $request->validate([
-            'bank_question_ids'   => ['required', 'array', 'min:1'],
-            'bank_question_ids.*' => ['required', 'integer'],
+        $data = $request->validate([
+            'bank_ids'   => ['required', 'array', 'min:1'],
+            'bank_ids.*' => ['integer'],
+            'week_ids'   => ['nullable', 'array'],
+            'week_ids.*' => ['integer'],
+            'count'      => ['required', 'integer', 'min:1', 'max:200'],
+            'easy'       => ['required', 'integer', 'min:0', 'max:100'],
+            'medium'     => ['required', 'integer', 'min:0', 'max:100'],
+            'hard'       => ['required', 'integer', 'min:0', 'max:100'],
+        ], [
+            'bank_ids.required' => 'اختر بنكًا واحدًا على الأقل.',
         ]);
-
-        $ids = $request->input('bank_question_ids');
-
-        // Load bank questions scoped to the school's visible banks + approved status only.
-        $bankIds = $this->banks->visibleBankIds($schoolId);
-        $bankQuestions = BankQuestion::query()
-            ->whereIn('id', $ids)
-            ->where('status', BankQuestion::STATUS_APPROVED)
-            ->whereIn('question_bank_id', $bankIds ?: [0])
-            ->orderBy('id') // creation order keeps a passage's sub-questions in sequence
-            ->get();
-
-        if ($bankQuestions->isEmpty()) {
-            return redirect()->route($this->routePrefix() . '.questions.bank-picker', $exam)
-                ->with('error', 'لم يتم العثور على أسئلة معتمدة تعود لمدرستك.');
+        if ($data['easy'] + $data['medium'] + $data['hard'] !== 100) {
+            return back()->withInput()->withErrors(['easy' => 'مجموع نسب المستويات يجب أن يساوي 100%.']);
         }
 
+        // Only banks the actor may see that match the exam's subject/grade/term.
+        $bankIds = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->pluck('id')->all();
+        if (! $bankIds) {
+            return back()->withInput()->withErrors(['bank_ids' => 'البنوك المختارة غير متاحة لهذا الاختبار.']);
+        }
+
+        $pool = BankQuestion::query()
+            ->whereIn('question_bank_id', $bankIds)
+            ->where('status', BankQuestion::STATUS_APPROVED)
+            ->whereIn('type', BankQuestion::TYPES)
+            ->when($data['week_ids'] ?? null, fn ($q, $weeks) => $q->whereIn('week_id', $weeks))
+            ->whereNotIn('id', $exam->questions()->whereNotNull('source_bank_question_id')->pluck('source_bank_question_id')->all())
+            ->get()
+            ->shuffle();
+
+        $picked = self::pickByDifficulty($pool, $data['count'], [1 => $data['easy'], 2 => $data['medium'], 3 => $data['hard']]);
+
+        if ($picked->isEmpty()) {
+            return back()->withInput()->withErrors(['count' => 'لا توجد أسئلة معتمدة جديدة في البنوك والأسابيع المختارة.']);
+        }
+
+        $added = $this->copyIntoExam($exam, $picked->sortBy(fn ($q) => [$q->passage_id ?? PHP_INT_MAX, $q->id])->values());
+
+        $labels = [1 => 'سهل', 2 => 'متوسط', 3 => 'صعب', 0 => 'بدون مستوى'];
+        $parts = $picked->groupBy(fn ($q) => (int) $q->difficulty)->sortKeys()
+            ->map(fn ($g, $d) => ($labels[$d] ?? $labels[0]) . ': ' . $g->count())
+            ->values()->implode('، ');
+        $msg = "تمت إضافة الأسئلة: {$added} ({$parts}).";
+        if ($added < $data['count']) {
+            $msg .= " المطلوب {$data['count']} والمتاح {$added} فقط.";
+        }
+        $target = self::levelTargets($data['count'], [1 => $data['easy'], 2 => $data['medium'], 3 => $data['hard']]);
+        $short = collect($target)->filter(fn ($n, $d) => $picked->where('difficulty', $d)->count() < $n)->keys();
+        if ($short->isNotEmpty() && $added > 0) {
+            $msg .= ' لم يكفِ عدد أسئلة المستوى (' . $short->map(fn ($d) => $labels[$d])->implode('، ') . ') فاستُكمل من المستويات الأخرى.';
+        }
+
+        return redirect()->route($this->routePrefix() . '.questions.index', $exam)->with('success', $msg);
+    }
+
+    /** Questions wanted per level: rounded shares, hard takes the remainder (Al-Awwal rule). */
+    public static function levelTargets(int $count, array $percent): array
+    {
+        $easy = (int) round($count * $percent[1] / 100);
+        $medium = min($count - $easy, (int) round($count * $percent[2] / 100));
+
+        return [1 => $easy, 2 => $medium, 3 => $count - $easy - $medium];
+    }
+
+    /** Take each level's share from a shuffled pool, then fill any shortfall from what is left. */
+    public static function pickByDifficulty(\Illuminate\Support\Collection $pool, int $count, array $percent): \Illuminate\Support\Collection
+    {
+        $picked = collect();
+        foreach (self::levelTargets($count, $percent) as $level => $n) {
+            $picked = $picked->merge($pool->where('difficulty', $level)->take($n));
+        }
+        $ids = $picked->pluck('id')->all();
+
+        return $picked->merge($pool->whereNotIn('id', $ids)->take($count - $picked->count()))->values();
+    }
+
+    /**
+     * Visible, active banks matching the exam's subject, grade and term.
+     * Subjects and terms are per-school rows, so a general/«الأول بلس» bank from another school is matched
+     * by subject name and term name. A bank that never set a field (legacy/imported) is not excluded by it.
+     */
+    private function matchingBanks(Exam $exam)
+    {
+        $bankIds = $this->banks->visibleBankIds($this->resolveExamSchool($exam));
+        $subjectName = $exam->subject?->name;
+        $termName = $exam->term?->name;
+
+        return QuestionBank::query()
+            ->whereIn('id', $bankIds ?: [0])
+            ->when($subjectName, fn ($q) => $q->where(fn ($w) => $w->whereDoesntHave('subjects')
+                ->orWhereHas('subjects', fn ($s) => $s->where('subjects.name', $subjectName))))
+            ->when($exam->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)))
+            ->when($termName, fn ($q) => $q->where(fn ($w) => $w->whereNull('semester_id')
+                ->orWhereHas('term', fn ($t) => $t->where('name', $termName))));
+    }
+
+    /** Copy bank questions into exam_questions (same mapping as before); returns how many were added. */
+    private function copyIntoExam(Exam $exam, $bankQuestions): int
+    {
         $nextOrder = $exam->questions()->max('order') + 1;
-        $added     = 0;
-        $skipped   = [];
+        $added = 0;
 
         foreach ($bankQuestions as $bq) {
             [$examType, $options, $correctAnswer] = $this->mapBankToExamQuestion($bq);
-
             if ($examType === null) {
-                $skipped[] = $bq->body_ar ?? $bq->question_code ?? "#{$bq->id}";
                 continue;
             }
 
             $exam->questions()->create([
-                'question'               => $bq->body_ar ?? $bq->body_en ?? '',
-                'type'                   => $examType,
-                'options'                => $options,
-                'correct_answer'         => $correctAnswer,
-                'marks'                  => (float) ($bq->points ?? 1),
-                'explanation'            => null,
-                'order'                  => $nextOrder++,
-                'source_bank_question_id'=> $bq->id,
+                'question'                => $bq->body_ar ?? $bq->body_en ?? '',
+                'type'                    => $examType,
+                'options'                 => $options,
+                'correct_answer'          => $correctAnswer,
+                'marks'                   => (float) ($bq->points ?? 1),
+                'explanation'             => null,
+                'order'                   => $nextOrder++,
+                'source_bank_question_id' => $bq->id,
             ]);
             $added++;
         }
 
         $this->updateExamTotalMarks($exam);
 
-        $msg = "تمت إضافة {$added} سؤال من بنك الأسئلة.";
-        if ($skipped) {
-            $msg .= ' تم تخطي ' . count($skipped) . ' سؤال (نوع لا يمكن ربطه تلقائياً).';
-        }
-
-        return redirect()->route($this->routePrefix() . '.questions.index', $exam)->with('success', $msg);
+        return $added;
     }
 
     /**

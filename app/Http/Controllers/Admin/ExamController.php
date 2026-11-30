@@ -13,6 +13,7 @@ use App\Models\StudentExam;
 use App\Models\Subject;
 use App\Models\ClassRoom;
 use App\Models\AcademicYear;
+use App\Models\AcademicTerm;
 use App\Models\Section;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -196,7 +197,10 @@ class ExamController extends Controller
         return [
             Subject::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(),
             ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))->orderBy('name')->get(),
-            AcademicYear::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('start_date', 'desc')->get(),
+            // Terms of the school's academic years — same source as the question-bank term select.
+            AcademicTerm::with('academicYear:id,name')
+                ->whereHas('academicYear', fn ($q) => $schoolId ? $q->where('school_id', $schoolId) : $q)
+                ->orderBy('academic_year_id', 'desc')->orderBy('sort_order')->get(),
         ];
     }
 
@@ -210,7 +214,7 @@ class ExamController extends Controller
         return [
             'subject_id' => ['required', Rule::exists('subjects', 'id')->where('school_id', $schoolId)],
             'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all())],
-            'academic_year_id' => ['required', Rule::exists('academic_years', 'id')->where('school_id', $schoolId)],
+            'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::where('school_id', $schoolId)->select('id'))],
         ];
     }
 
@@ -227,12 +231,12 @@ class ExamController extends Controller
      */
     public function create()
     {
-        [$subjects, $classes, $academicYears] = $this->formOptions($this->scopedSchoolId());
+        [$subjects, $classes, $terms] = $this->formOptions($this->scopedSchoolId());
         $routePrefix = $this->routePrefix();
 
         $studentOptions = $this->studentOptions();
 
-        return view('admin.exams.create', compact('subjects', 'classes', 'academicYears', 'routePrefix', 'studentOptions'));
+        return view('admin.exams.create', compact('subjects', 'classes', 'terms', 'routePrefix', 'studentOptions'));
     }
 
     /**
@@ -244,7 +248,8 @@ class ExamController extends Controller
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
-            'academic_year_id' => 'required|exists:academic_years,id',
+            'grade_level' => 'required|integer|min:1|max:12',
+            'semester_id' => 'required|exists:academic_terms,id',
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
             'total_marks' => 'required|numeric|min:1',
@@ -263,6 +268,7 @@ class ExamController extends Controller
         ]);
         $studentIds = $this->resolveTargetStudents($request, (int) $validated['class_id']);
         unset($validated['target_mode'], $validated['student_ids']);
+        $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
 
         $validated['teacher_id'] = Auth::id();
         $validated['shuffle_questions'] = $request->boolean('shuffle_questions');
@@ -306,13 +312,13 @@ class ExamController extends Controller
      */
     public function edit(Exam $exam)
     {
-        [$subjects, $classes, $academicYears] = $this->formOptions($this->examSchoolId($exam));
+        [$subjects, $classes, $terms] = $this->formOptions($this->examSchoolId($exam));
         $routePrefix = $this->routePrefix();
 
         $studentOptions = $this->studentOptions();
         $exam->load('targetStudents:id');
 
-        return view('admin.exams.edit', compact('exam', 'subjects', 'classes', 'academicYears', 'routePrefix', 'studentOptions'));
+        return view('admin.exams.edit', compact('exam', 'subjects', 'classes', 'terms', 'routePrefix', 'studentOptions'));
     }
 
     /**
@@ -324,7 +330,8 @@ class ExamController extends Controller
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
-            'academic_year_id' => 'required|exists:academic_years,id',
+            'grade_level' => 'required|integer|min:1|max:12',
+            'semester_id' => 'required|exists:academic_terms,id',
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
             'total_marks' => 'required|numeric|min:1',
@@ -343,6 +350,7 @@ class ExamController extends Controller
         ]);
         $studentIds = $this->resolveTargetStudents($request, (int) $validated['class_id']);
         unset($validated['target_mode'], $validated['student_ids']);
+        $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
 
         $validated['shuffle_questions'] = $request->boolean('shuffle_questions');
         $validated['shuffle_answers'] = $request->boolean('shuffle_answers');

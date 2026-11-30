@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\Admin\ExamQuestionController;
+use App\Models\AcademicTerm;
+use App\Models\AcademicYear;
+use App\Models\BankQuestion;
+use App\Models\ClassRoom;
+use App\Models\Exam;
+use App\Models\QuestionBank;
+use App\Models\School;
+use App\Models\Section;
+use App\Models\StudyWeek;
+use App\Models\Subject;
+
+class ExamBankPickerTest extends AwwalPlusPermissionsTest
+{
+    /** @return array{School, Subject, AcademicTerm, ClassRoom} */
+    private function setupSchool(): array
+    {
+        $school = School::factory()->create();
+        $year = AcademicYear::create(['school_id' => $school->id, 'name' => '1447', 'start_date' => '2025-09-01', 'end_date' => '2026-06-30']);
+        $term = AcademicTerm::create(['academic_year_id' => $year->id, 'name' => 'الفصل الأول']);
+        $subject = Subject::factory()->create(['school_id' => $school->id, 'name' => 'رياضيات']);
+        $class = ClassRoom::factory()->create(['section_id' => Section::factory()->create(['school_id' => $school->id])->id, 'academic_year_id' => $year->id]);
+
+        return [$school, $subject, $term, $class];
+    }
+
+    private function makeBank(School $school, Subject $subject, AcademicTerm $term, string $name, array $attrs = []): QuestionBank
+    {
+        $bank = QuestionBank::create($attrs + ['school_id' => $school->id, 'name_ar' => $name, 'visibility' => 'private',
+            'status' => 'active', 'grade_level' => 3, 'semester_id' => $term->id]);
+        $bank->subjects()->attach($subject->id);
+
+        return $bank;
+    }
+
+    private function questions(QuestionBank $bank, int $difficulty, int $n, ?int $weekId = null): void
+    {
+        for ($i = 0; $i < $n; $i++) {
+            $bank->questions()->create(['type' => 'essay', 'body_ar' => "q$difficulty-$i", 'difficulty' => $difficulty,
+                'week_id' => $weekId, 'status' => 'approved']);
+        }
+    }
+
+    public function test_exam_form_saves_grade_and_term_and_derives_year(): void
+    {
+        [$school, $subject, $term, $class] = $this->setupSchool();
+        $this->actingAs($this->createSchoolAdmin($school));
+
+        $this->get(route('admin.exams.create'))->assertOk()
+            ->assertSee('name="grade_level"', false)->assertSee('name="semester_id"', false)
+            ->assertDontSee('اختر العام')->assertSee('الفصل الأول');
+
+        $this->post(route('admin.exams.store'), ['title' => 'T', 'subject_id' => $subject->id, 'class_id' => $class->id,
+            'grade_level' => 3, 'semester_id' => $term->id, 'type' => 'quiz', 'total_marks' => 10,
+            'attempts_allowed' => 1, 'max_exit_attempts' => 3])->assertSessionHasNoErrors();
+
+        $exam = Exam::latest('id')->firstOrFail();
+        $this->assertSame([3, $term->id, $term->academic_year_id], [$exam->grade_level, (int) $exam->semester_id, (int) $exam->academic_year_id]);
+    }
+
+    public function test_picker_lists_only_matching_visible_banks_with_filters(): void
+    {
+        [$school, $subject, $term, $class] = $this->setupSchool();
+        $other = School::factory()->create();
+        $exam = Exam::factory()->create(['subject_id' => $subject->id, 'class_id' => $class->id, 'grade_level' => 3,
+            'semester_id' => $term->id, 'academic_year_id' => $term->academic_year_id]);
+
+        $mine = $this->makeBank($school, $subject, $term, 'بنكي الخاص');
+        $this->questions($mine, 1, 2);
+        // Another school's rows: its own same-named subject and term (subjects/terms are per school).
+        $otherYear = AcademicYear::create(['school_id' => $other->id, 'name' => '1447', 'start_date' => '2025-09-01', 'end_date' => '2026-06-30']);
+        $otherTerm = AcademicTerm::create(['academic_year_id' => $otherYear->id, 'name' => 'الفصل الأول']);
+        $otherTerm2 = AcademicTerm::create(['academic_year_id' => $otherYear->id, 'name' => 'الفصل الثاني']);
+        $otherMath = Subject::factory()->create(['school_id' => $other->id, 'name' => 'رياضيات']);
+        $this->makeBank($other, $otherMath, $otherTerm, 'بنك عام لمدرسة أخرى', ['visibility' => 'public']);
+        $this->makeBank($other, $otherMath, $otherTerm2, 'بنك عام لفصل آخر', ['visibility' => 'public']);
+        $this->makeBank($other, $otherMath, $otherTerm, 'بنك خاص لمدرسة أخرى');
+        $this->makeBank($school, $subject, $term, 'بنك صف آخر', ['grade_level' => 5]);
+        $this->makeBank($school, Subject::factory()->create(['school_id' => $school->id, 'name' => 'علوم']), $term, 'بنك مادة أخرى');
+        QuestionBank::create(['school_id' => null, 'name_ar' => 'بنك الأول القديم', 'visibility' => 'public', 'is_owner_bank' => true, 'status' => 'active']);
+        $this->actingAs($this->createSchoolAdmin($school));
+
+        $url = route('admin.exams.questions.bank-picker', $exam);
+        $this->get($url)->assertOk()->assertSee('بنكي الخاص')->assertSee('بنك عام لمدرسة أخرى')->assertSee('بنك الأول القديم')
+            ->assertDontSee('بنك خاص لمدرسة أخرى')->assertDontSee('بنك صف آخر')->assertDontSee('بنك مادة أخرى')->assertDontSee('بنك عام لفصل آخر');
+        $this->get($url.'?tier=owner')->assertSee('بنك الأول القديم')->assertDontSee('بنكي الخاص');
+        $this->get($url.'?tier=public')->assertSee('بنك عام لمدرسة أخرى')->assertDontSee('بنكي الخاص');
+        $this->get($url.'?q=الخاص')->assertSee('بنكي الخاص')->assertDontSee('بنك عام لمدرسة أخرى');
+    }
+
+    public function test_random_pick_respects_weeks_levels_and_skips_existing(): void
+    {
+        [$school, $subject, $term, $class] = $this->setupSchool();
+        $exam = Exam::factory()->create(['subject_id' => $subject->id, 'class_id' => $class->id, 'grade_level' => 3,
+            'semester_id' => $term->id, 'academic_year_id' => $term->academic_year_id]);
+        $w1 = StudyWeek::create(['academic_term_id' => $term->id, 'name' => 'الأسبوع 1', 'sort_order' => 1, 'start_date' => '2025-09-01', 'end_date' => '2025-09-07']);
+        $w2 = StudyWeek::create(['academic_term_id' => $term->id, 'name' => 'الأسبوع 2', 'sort_order' => 2, 'start_date' => '2025-09-08', 'end_date' => '2025-09-14']);
+        $bank = $this->makeBank($school, $subject, $term, 'بنك');
+        $this->questions($bank, 1, 6, $w1->id);
+        $this->questions($bank, 2, 1, $w1->id); // medium is short → filled from others
+        $this->questions($bank, 3, 4, $w1->id);
+        $this->questions($bank, 1, 5, $w2->id); // other week must never be picked
+        $this->actingAs($this->createSchoolAdmin($school));
+        $route = route('admin.exams.questions.add-from-bank', $exam);
+        $base = ['bank_ids' => [$bank->id], 'week_ids' => [$w1->id], 'count' => 10];
+
+        $this->post($route, $base + ['easy' => 50, 'medium' => 30, 'hard' => 30])->assertSessionHasErrors('easy');
+
+        $this->post($route, $base + ['easy' => 40, 'medium' => 30, 'hard' => 30])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'تمت إضافة الأسئلة: 10') && str_contains($m, 'متوسط: 1') && str_contains($m, 'استُكمل'));
+        $src = $exam->questions()->pluck('source_bank_question_id');
+        $picked = BankQuestion::whereIn('id', $src)->get();
+        $this->assertCount(10, $picked);
+        $this->assertTrue($picked->every(fn ($q) => $q->week_id === $w1->id));
+        $this->assertGreaterThanOrEqual(3, $picked->where('difficulty', 3)->count());
+        $this->assertGreaterThanOrEqual(4, $picked->where('difficulty', 1)->count());
+        $this->assertSame(1, $picked->where('difficulty', 2)->count());
+
+        // Second run: only 1 week-1 question left, no duplicates.
+        $this->post($route, $base + ['easy' => 40, 'medium' => 30, 'hard' => 30])->assertSessionHasNoErrors();
+        $all = $exam->questions()->pluck('source_bank_question_id');
+        $this->assertCount(11, $all);
+        $this->assertSame($all->count(), $all->unique()->count());
+
+        // A bank outside the exam's scope is refused.
+        $foreign = $this->makeBank(School::factory()->create(), $subject, $term, 'غريب');
+        $this->post($route, ['bank_ids' => [$foreign->id], 'count' => 5, 'easy' => 100, 'medium' => 0, 'hard' => 0])->assertSessionHasErrors('bank_ids');
+    }
+
+    public function test_level_targets_sum_to_count(): void
+    {
+        $this->assertSame([1 => 4, 2 => 3, 3 => 3], ExamQuestionController::levelTargets(10, [1 => 40, 2 => 30, 3 => 30]));
+        $this->assertSame([1 => 2, 2 => 1, 3 => 0], ExamQuestionController::levelTargets(3, [1 => 50, 2 => 50, 3 => 0]));
+    }
+}

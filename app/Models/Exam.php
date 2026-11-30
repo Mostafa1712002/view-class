@@ -16,6 +16,8 @@ class Exam extends Model
         'subject_id',
         'class_id',
         'academic_year_id',
+        'grade_level',
+        'semester_id',
         'title',
         'description',
         'type',
@@ -45,6 +47,7 @@ class Exam extends Model
         'shuffle_answers' => 'boolean',
         'attempts_allowed' => 'integer',
         'max_exit_attempts' => 'integer',
+        'grade_level' => 'integer',
     ];
 
     public const TYPES = [
@@ -81,6 +84,11 @@ class Exam extends Model
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);
+    }
+
+    public function term(): BelongsTo
+    {
+        return $this->belongsTo(AcademicTerm::class, 'semester_id');
     }
 
     public function questions(): HasMany

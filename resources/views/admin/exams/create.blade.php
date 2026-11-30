@@ -41,7 +41,7 @@
                         @include('admin.exams._targeting')
 
                         <div class="row">
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-3 mb-3">
                                 <label class="form-label">المادة <span class="text-danger">*</span></label>
                                 <select name="subject_id" class="form-select @error('subject_id') is-invalid @enderror" required>
                                     <option value="">اختر المادة</option>
@@ -56,7 +56,20 @@
                                 @enderror
                             </div>
 
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">المرحلة الدراسية <span class="text-danger">*</span></label>
+                                <select name="grade_level" data-grade-source="subject_id" class="form-select @error('grade_level') is-invalid @enderror" required>
+                                    <option value="">اختر المرحلة</option>
+                                    @foreach(__('question_banks.grades') as $g => $gradeLabel)
+                                        <option value="{{ $g }}" @selected((string) old('grade_level') === (string) $g)>{{ $gradeLabel }}</option>
+                                    @endforeach
+                                </select>
+                                @error('grade_level')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+
+                            <div class="col-md-3 mb-3">
                                 <label class="form-label">الصف <span class="text-danger">*</span></label>
                                 <select name="class_id" data-grade-source="subject_id" class="form-select @error('class_id') is-invalid @enderror" required>
                                     <option value="">اختر الصف</option>
@@ -71,17 +84,17 @@
                                 @enderror
                             </div>
 
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">العام الدراسي <span class="text-danger">*</span></label>
-                                <select name="academic_year_id" class="form-select @error('academic_year_id') is-invalid @enderror" required>
-                                    <option value="">اختر العام</option>
-                                    @foreach($academicYears as $year)
-                                        <option value="{{ $year->id }}" {{ old('academic_year_id') == $year->id ? 'selected' : '' }}>
-                                            {{ $year->name }}
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">الفصل الدراسي <span class="text-danger">*</span></label>
+                                <select name="semester_id" class="form-select @error('semester_id') is-invalid @enderror" required>
+                                    <option value="">اختر الفصل</option>
+                                    @foreach($terms as $term)
+                                        <option value="{{ $term->id }}" @selected((string) old('semester_id') === (string) $term->id)>
+                                            {{ $term->name }} — {{ $term->academicYear?->name }}
                                         </option>
                                     @endforeach
                                 </select>
-                                @error('academic_year_id')
+                                @error('semester_id')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
                             </div>
