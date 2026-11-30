@@ -127,6 +127,7 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])
         Route::get('skills/import/template', [SkillController::class, 'importTemplate'])->name('skills.import.template');
         Route::post('skills/import/preview', [SkillController::class, 'importPreview'])->name('skills.import.preview');
         Route::post('skills/import/{batchId}/confirm', [SkillController::class, 'importConfirm'])->name('skills.import.confirm');
+        Route::get('skills/terms/{termId}/weeks', [SkillController::class, 'weeks'])->name('skills.weeks');
         Route::get('skills/{skillId}/edit', [SkillController::class, 'edit'])->name('skills.edit');
         Route::put('skills/{skillId}', [SkillController::class, 'update'])->name('skills.update');
         Route::delete('skills/{skillId}', [SkillController::class, 'destroy'])->name('skills.destroy');

@@ -3,6 +3,7 @@
 namespace App\Modules\QuestionBankCore\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicTerm;
 use App\Models\ActivityLog;
 use App\Models\SubjectLesson;
 use App\Modules\QuestionBankCore\Actions\Import\ParseSkillsExcel;
@@ -12,6 +13,7 @@ use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -51,7 +53,8 @@ class SkillController extends Controller
             'skills'    => $this->skills->paginateForAdmin($schoolId, $filters),
             'filters'   => $filters,
             'subjects'  => $this->scope->subjectsForSchool($schoolId),
-            'semesters' => $schoolId ? $this->scope->semestersForSchool($schoolId) : collect(),
+            'semesters' => $this->termsInScope($schoolId),
+            'grades'    => __('question_banks.grades'),
             'types'     => $this->typeLabels(),
         ]);
     }
@@ -240,19 +243,61 @@ class SkillController extends Controller
         return $skill;
     }
 
+    /** Terms of the school's academic years (all schools for a super-admin). */
+    private function termsInScope(?int $schoolId): \Illuminate\Support\Collection
+    {
+        return AcademicTerm::query()
+            ->with('academicYear:id,name,school_id')
+            ->when($schoolId !== null, fn ($q) => $q->whereHas('academicYear', fn ($w) => $w->where('school_id', $schoolId)))
+            ->orderByDesc('academic_year_id')->orderBy('sort_order')
+            ->get();
+    }
+
+    private function weeksFor(?int $termId, ?int $schoolId): \Illuminate\Support\Collection
+    {
+        if (! $termId || ! $this->termsInScope($schoolId)->contains('id', $termId)) {
+            return collect();
+        }
+
+        return $this->scope->weeksForSemester($termId);
+    }
+
+    /** AJAX: weeks of a term (same scope check as the form). */
+    public function weeks(int $termId): \Illuminate\Http\JsonResponse
+    {
+        abort_unless(auth()->user()->canDo('skills.view'), 403);
+        abort_unless($this->termsInScope($this->scopedSchoolId())->contains('id', $termId), 403, 'الفصل الدراسي خارج نطاقك.');
+
+        return response()->json(['weeks' => $this->scope->weeksForSemester($termId)->map(fn ($w) => ['id' => $w->id, 'name' => $w->name])->values()]);
+    }
+
     private function validateSkill(Request $request): array
     {
-        return $request->validate([
+        $schoolId = $this->scopedSchoolId();
+        $termIds = $this->termsInScope($schoolId)->pluck('id')->all();
+
+        $data = $request->validate([
             'name'        => ['required', 'string', 'max:255'],
             'subject_id'  => ['nullable', 'integer', 'exists:subjects,id'],
-            'semester_id' => ['nullable', 'integer', 'exists:academic_terms,id'],
-            'week_id'     => ['nullable', 'integer', 'exists:study_weeks,id'],
+            'grade_level' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'semester_id' => ['nullable', 'integer', Rule::in($termIds)],
+            'week_id'     => ['nullable', 'integer', Rule::exists('study_weeks', 'id')->where('academic_term_id', (int) $request->input('semester_id'))],
             'lesson_id'   => ['nullable', 'integer', 'exists:subject_lessons,id'],
             'skill_type'  => ['required', 'in:normal,ability,tahsili,verbal,quantitative'],
             'is_tahsili'  => ['nullable', 'boolean'],
             'is_ability'  => ['nullable', 'boolean'],
             'status'      => ['required', 'in:active,inactive'],
+        ], [
+            'semester_id.in'  => 'الفصل الدراسي خارج نطاقك.',
+            'week_id.exists'  => 'الأسبوع المختار لا يتبع الفصل الدراسي المختار.',
         ]);
+
+        // A cleared select must be written as NULL (the repository update keeps whatever is passed).
+        foreach (['subject_id', 'grade_level', 'semester_id', 'week_id', 'lesson_id'] as $k) {
+            $data[$k] = $data[$k] ?? null;
+        }
+
+        return $data;
     }
 
     private function formData(?int $schoolId, \App\Modules\QuestionBankCore\Models\Skill $skill): array
@@ -260,7 +305,9 @@ class SkillController extends Controller
         return [
             'skill'     => $skill,
             'subjects'  => $this->scope->subjectsForSchool($schoolId),
-            'semesters' => $schoolId ? $this->scope->semestersForSchool($schoolId) : collect(),
+            'semesters' => $this->termsInScope($schoolId),
+            'grades'    => __('question_banks.grades'),
+            'weeks'     => $this->weeksFor((int) old('semester_id', $skill->semester_id) ?: null, $schoolId),
             'types'     => $this->typeLabels(),
             'lessons'   => $this->lessonsForSchool($schoolId),
         ];

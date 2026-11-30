@@ -24,6 +24,7 @@ class Skill extends Model
         'school_id',
         'name',
         'subject_id',
+        'grade_level',
         'semester_id',
         'week_id',
         'lesson_id',

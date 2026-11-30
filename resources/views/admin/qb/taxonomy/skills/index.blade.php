@@ -80,24 +80,19 @@
             <div class="table-responsive">
                 <table class="table mb-0" style="font-size:13px;">
                     <thead><tr>
-                        <th>#</th><th>المهارة</th><th>المادة</th><th>الدرس</th><th>الفصل الدراسي</th>
-                        <th>الأسبوع</th><th>النوع</th><th>قدرات</th><th>تحصيلي</th>
-                        <th>الحالة</th><th>التاريخ</th><th>العمليات</th>
+                        <th>#</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل الدراسي</th>
+                        <th>الأسبوع</th><th>اسم المهارة</th><th>الحالة</th><th>العمليات</th>
                     </tr></thead>
                     <tbody>
                         @foreach($skills as $sk)
                             <tr>
-                                <td>{{ $sk->id }}</td>
-                                <td>{{ $sk->name }}</td>
+                                <td>{{ $skills->firstItem() + $loop->index }}</td>
                                 <td>{{ optional($sk->subject)->name ?? '—' }}</td>
-                                <td>{{ optional($sk->lesson)->name_ar ?? '—' }}</td>
+                                <td>{{ $grades[$sk->grade_level] ?? '—' }}</td>
                                 <td>{{ optional($sk->semester)->name ?? '—' }}</td>
                                 <td>{{ optional($sk->week)->name ?? '—' }}</td>
-                                <td>{{ $types[$sk->skill_type] ?? $sk->skill_type }}</td>
-                                <td>@if($sk->is_ability)<span class="badge bg-info">نعم</span>@else—@endif</td>
-                                <td>@if($sk->is_tahsili)<span class="badge bg-warning text-dark">نعم</span>@else—@endif</td>
+                                <td>{{ $sk->name }}</td>
                                 <td>@if($sk->status==='active')<span class="badge bg-success">نشط</span>@else<span class="badge bg-secondary">غير نشط</span>@endif</td>
-                                <td>{{ optional($sk->created_at)->format('Y-m-d') }}</td>
                                 <td>
                                     <div class="d-flex gap-1 flex-wrap">
                                         @if($canEdit)<a href="{{ route('admin.qb.skills.edit', $sk->id) }}" class="btn btn-sm btn-outline-primary" title="تعديل"><x-svg-icon name="pencil-fill" :size="14" /></a>@endif
