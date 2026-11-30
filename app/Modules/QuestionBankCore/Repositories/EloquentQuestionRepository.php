@@ -15,7 +15,7 @@ class EloquentQuestionRepository implements QuestionRepository
     public function paginate(?int $schoolId, array $filters, int $perPage = 25): LengthAwarePaginator
     {
         $query = BankQuestion::query()
-            ->with(['bank:id,name_ar,name_en,school_id', 'creator:id,name,username', 'lesson:id,name_ar', 'passage:id,passage_text'])
+            ->with(['bank:id,name_ar,name_en,school_id,is_owner_bank,category_type', 'creator:id,name,username,school_id', 'lesson:id,name_ar', 'passage:id,passage_text'])
             ->whereHas('bank', fn (Builder $q) => $this->scopeBank($q, $schoolId));
 
         $this->applyFilters($query, $filters);
@@ -26,7 +26,7 @@ class EloquentQuestionRepository implements QuestionRepository
     public function findScoped(int $questionId, ?int $schoolId): ?BankQuestion
     {
         return BankQuestion::query()
-            ->with(['bank:id,name_ar,name_en,school_id'])
+            ->with('bank')
             ->whereKey($questionId)
             ->whereHas('bank', fn (Builder $q) => $this->scopeBank($q, $schoolId))
             ->first();
@@ -46,7 +46,7 @@ class EloquentQuestionRepository implements QuestionRepository
             ->where('is_library', false)
             ->where(fn (Builder $q) => $this->scopeBank($q, $schoolId))
             ->orderBy('name_ar')
-            ->get(['id', 'name_ar', 'name_en', 'school_id', 'subject_id']);
+            ->get(['id', 'name_ar', 'name_en', 'school_id', 'subject_id', 'is_owner_bank', 'category_type']);
     }
 
     public function isUsedInExam(int $questionId): bool
@@ -67,21 +67,9 @@ class EloquentQuestionRepository implements QuestionRepository
             ->exists();
     }
 
-    /**
-     * School scope for a bank: a school-scoped user sees their own banks plus
-     * public ones; a super-admin (null) sees everything. This mirrors the legacy
-     * creatorsForSchool()/findScoped() visibility logic.
-     */
     private function scopeBank(Builder $q, ?int $schoolId): Builder
     {
-        if ($schoolId !== null) {
-            $q->where(function (Builder $w) use ($schoolId) {
-                $w->where('school_id', $schoolId)
-                  ->orWhere('visibility', 'public');
-            });
-        }
-
-        return $q;
+        return $q->visibleToSchool($schoolId);
     }
 
     /**

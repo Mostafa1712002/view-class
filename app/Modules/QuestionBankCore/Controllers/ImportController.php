@@ -10,6 +10,7 @@ use App\Modules\QuestionBankCore\Actions\Import\GenerateImportTemplate;
 use App\Modules\QuestionBankCore\Actions\Import\ImportFromPreview;
 use App\Modules\QuestionBankCore\Actions\Import\ParseQuestionsExcel;
 use App\Modules\QuestionBankCore\Repositories\Contracts\QuestionRepository;
+use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class ImportController extends Controller
 {
+    use AuthorizesAwwalPlus;
     use HasSchoolScope;
 
     public function __construct(private QuestionRepository $questions) {}
@@ -35,7 +37,7 @@ class ImportController extends Controller
         abort_unless(auth()->user()->canDo('question_banks.import'), 403);
 
         $schoolId = $this->scopedSchoolId();
-        $banks = $this->questions->banksForScope($schoolId);
+        $banks = $this->writableBanks($this->questions->banksForScope($schoolId));
 
         $history = QuestionImportBatch::query()
             ->where('import_type', 'questions')
@@ -82,7 +84,7 @@ class ImportController extends Controller
         $batch = QuestionImportBatch::create([
             'question_bank_id' => $bank->id,
             'import_type' => 'questions',
-            'school_id' => $bank->school_id,
+            'school_id' => $bank->is_owner_bank ? $schoolId : $bank->school_id,
             'original_filename' => $file->getClientOriginalName(),
             'stored_path' => $stored,
             'status' => 'previewed',
@@ -126,6 +128,7 @@ class ImportController extends Controller
 
         $batch = $this->findOwnedBatch($batchId);
         abort_if(! $batch, 404);
+        $bank = $this->resolveBank((int) $batch->question_bank_id);
 
         $rows = $batch->preview_data ?? [];
         if (empty($rows)) {
@@ -133,7 +136,6 @@ class ImportController extends Controller
                 ->withErrors(['file' => 'انتهت صلاحية المعاينة، يرجى رفع الملف من جديد.']);
         }
 
-        $bank = $this->resolveBank((int) $batch->question_bank_id);
         $settings = $batch->settings ?? [];
 
         $result = $importer->execute(
@@ -161,6 +163,7 @@ class ImportController extends Controller
 
         $batch = $this->findOwnedBatch($batchId);
         abort_if(! $batch, 404);
+        $this->resolveBank((int) $batch->question_bank_id);
 
         $errors = QuestionImportError::where('import_batch_id', $batch->id)
             ->orderBy('row_number')
@@ -193,6 +196,8 @@ class ImportController extends Controller
         $schoolId = $this->scopedSchoolId();
         $bank = $this->questions->findBankScoped($bankId, $schoolId);
         abort_if(! $bank, 404, 'بنك الأسئلة غير موجود أو خارج نطاقك.');
+
+        $this->authorizeBankWrite($bank);
 
         return $bank;
     }

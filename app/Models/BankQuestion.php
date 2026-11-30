@@ -36,6 +36,7 @@ class BankQuestion extends Model
     public const STATUSES = ['draft', 'pending_review', 'approved', 'rejected', 'archived'];
 
     protected $fillable = [
+        'copied_from_question_id',
         'question_bank_id',
         'question_code',
         'question_content_type',
@@ -98,6 +99,11 @@ class BankQuestion extends Model
     public function passage(): BelongsTo
     {
         return $this->belongsTo(\App\Modules\QuestionBankCore\Models\Passage::class)->withTrashed();
+    }
+
+    public function subject(): BelongsTo
+    {
+        return $this->belongsTo(Subject::class);
     }
 
     public function lesson(): BelongsTo

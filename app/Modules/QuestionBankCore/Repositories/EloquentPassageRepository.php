@@ -12,7 +12,7 @@ class EloquentPassageRepository implements PassageRepository
     public function paginate(?int $schoolId, array $filters, int $perPage = 20): LengthAwarePaginator
     {
         $query = Passage::query()
-            ->with(['bank:id,name_ar,school_id', 'subject:id,name'])
+            ->with(['bank:id,name_ar,school_id,is_owner_bank,category_type', 'subject:id,name', 'creator:id,school_id'])
             ->withCount('questions')
             ->whereHas('bank', fn (Builder $q) => $this->scopeBank($q, $schoolId));
 
@@ -24,25 +24,15 @@ class EloquentPassageRepository implements PassageRepository
     public function findScoped(int $passageId, ?int $schoolId): ?Passage
     {
         return Passage::query()
-            ->with(['bank:id,name_ar,school_id', 'subject:id,name', 'questions.answers'])
+            ->with(['bank', 'subject:id,name', 'creator:id,school_id', 'questions.answers', 'questions.bank', 'questions.creator:id,school_id'])
             ->whereKey($passageId)
             ->whereHas('bank', fn (Builder $q) => $this->scopeBank($q, $schoolId))
             ->first();
     }
 
-    /**
-     * School scope through the parent bank — mirrors EloquentQuestionRepository.
-     */
     private function scopeBank(Builder $q, ?int $schoolId): Builder
     {
-        if ($schoolId !== null) {
-            $q->where(function (Builder $w) use ($schoolId) {
-                $w->where('school_id', $schoolId)
-                  ->orWhere('visibility', 'public');
-            });
-        }
-
-        return $q;
+        return $q->visibleToSchool($schoolId);
     }
 
     /**

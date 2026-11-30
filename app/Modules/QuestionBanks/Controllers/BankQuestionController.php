@@ -7,6 +7,8 @@ use App\Models\BankQuestion;
 use App\Models\QuestionBank;
 use App\Models\SubjectLesson;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
+use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,6 +19,7 @@ use Illuminate\View\View;
 
 class BankQuestionController extends Controller
 {
+    use AuthorizesAwwalPlus;
     use HasSchoolScope;
 
     public function __construct(private QuestionBankRepository $banks) {}
@@ -104,12 +107,19 @@ class BankQuestionController extends Controller
                 ->get(['id', 'name_ar', 'is_owner_bank', 'visibility']);
         }
 
-        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'lessons', 'typeCounts', 'promotionTargets'));
+        $access = new AwwalPlusAccess;
+        $user = auth()->user();
+        $schoolId = $this->activeSchoolId();
+        $canWrite = $access->canWriteBank($user, $bank, $schoolId);
+        $canModify = fn (BankQuestion $question) => $access->canModifyQuestion($user, $question, $bank, $schoolId);
+
+        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'lessons', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify'));
     }
 
     public function create(Request $request, int $bankId): View
     {
         $bank = $this->resolveBank($bankId);
+        $this->authorizeBankWrite($bank);
         $type = $request->get('type', 'mcq');
         if (! in_array($type, BankQuestion::TYPES, true)) {
             $type = 'mcq';
@@ -130,6 +140,7 @@ class BankQuestionController extends Controller
     public function store(Request $request, int $bankId): RedirectResponse
     {
         $bank = $this->resolveBank($bankId);
+        $this->authorizeBankWrite($bank);
         $data = $this->validateQuestion($request, $bank);
 
         $attachmentPath = null;
@@ -169,6 +180,7 @@ class BankQuestionController extends Controller
     {
         $bank = $this->resolveBank($bankId);
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
+        $this->authorizeQuestionModification($question, $bank);
         $lessons = $this->lessonsForBank($bank);
 
         return view('admin.question-banks.questions.edit', compact('bank', 'question', 'lessons'));
@@ -178,6 +190,7 @@ class BankQuestionController extends Controller
     {
         $bank     = $this->resolveBank($bankId);
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
+        $this->authorizeQuestionModification($question, $bank);
 
         // ── Guard 3a: block non-privileged users from editing an approved question ──
         // School-admin and super-admin may edit approved questions; teachers cannot.
@@ -252,6 +265,7 @@ class BankQuestionController extends Controller
     {
         $bank     = $this->resolveBank($bankId);
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
+        $this->authorizeQuestionModification($question, $bank);
 
         // ── Guard 1: archive instead of delete when the question is used in any exam ──
         $isUsed = \App\Models\ExamQuestion::query()
@@ -279,9 +293,10 @@ class BankQuestionController extends Controller
     public function duplicate(int $bankId, int $questionId): RedirectResponse
     {
         $bank = $this->resolveBank($bankId);
+        $this->authorizeBankWrite($bank);
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
 
-        $copy = $question->replicate(['created_at', 'updated_at']);
+        $copy = $question->replicate(['created_at', 'updated_at', 'copied_from_question_id']);
         $copy->status = 'draft';
         $copy->body_ar = $question->body_ar . ' — ' . __('questions.copy_suffix');
         $copy->created_by = auth()->id();

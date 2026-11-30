@@ -4,10 +4,17 @@ namespace App\Modules\QuestionBanks\Repositories;
 
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
+use App\Models\School;
+use App\Models\Subject;
+use App\Models\User;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class EloquentQuestionBankRepository implements QuestionBankRepository
 {
@@ -89,31 +96,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             ->with(['subjects', 'members', 'sharedSchools:id,name,name_en', 'school:id,name,name_en', 'creator:id,name,username'])
             ->whereKey($id);
 
-        if ($schoolId !== null) {
-            $companyId = $this->companyIdForSchool($schoolId);
-            $query->where(function ($q) use ($schoolId, $companyId) {
-                // Own bank
-                $q->where('school_id', $schoolId)
-                  // Template library
-                  ->orWhere('is_library', true)
-                  // General bank of same company — all schools in company (no pivot restriction)
-                  ->orWhere(function ($pub) use ($companyId) {
-                      $pub->where('visibility', QuestionBank::VISIBILITY_PUBLIC)
-                          ->whereDoesntHave('sharedSchools')
-                          ->when($companyId !== null, function ($cq) use ($companyId) {
-                              $cq->whereHas('school', fn ($s) => $s->where('educational_company_id', $companyId))
-                                 ->orWhereNull('school_id'); // super-admin created with no school
-                          });
-                  })
-                  // General bank explicitly shared with this school
-                  ->orWhere(function ($pub) use ($schoolId) {
-                      $pub->where('visibility', QuestionBank::VISIBILITY_PUBLIC)
-                          ->whereHas('sharedSchools', fn ($s) => $s->where('schools.id', $schoolId));
-                  });
-            });
-        }
-
-        return $query->first();
+        return $query->visibleToSchool($schoolId, includeOwner: true, includeLibrary: true)->first();
     }
 
     public function create(array $payload, array $subjectIds, array $memberRoles, array $schoolIds = []): QuestionBank
@@ -221,7 +204,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $bank->status = QuestionBank::STATUS_ACTIVE;
             $bank->save();
 
-            // Set sharing pivot; empty = company-wide
+            // Set the sharing list; empty means platform-wide.
             $bank->sharedSchools()->sync($this->normalizeSchoolIds($bank, $schoolIds));
 
             return $bank->refresh()->load(['subjects', 'sharedSchools']);
@@ -279,57 +262,9 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             ->all();
     }
 
-    /**
-     * Base query for the index: respects school scope and company boundary, excludes templates.
-     */
     private function baseQuery(?int $schoolId): Builder
     {
-        $query = QuestionBank::query()->where('is_library', false);
-
-        if ($schoolId !== null) {
-            $companyId = $this->companyIdForSchool($schoolId);
-
-            $query->where(function ($q) use ($schoolId, $companyId) {
-                // 0) Owner («منصة الأول») banks — surfaced read-only in the owner
-                //    tab so a school can request access; separated from other tabs
-                //    by the is_owner_bank filter in paginate().
-                $q->where('is_owner_bank', true)
-                  // 1) The school's own banks (private or public it created).
-                  ->orWhere('school_id', $schoolId)
-                  // 2) General (public) banks of the same company, available to all company schools (no explicit pivot).
-                  ->orWhere(function ($pub) use ($companyId) {
-                      $pub->where('visibility', QuestionBank::VISIBILITY_PUBLIC)
-                          ->whereDoesntHave('sharedSchools')
-                          ->when($companyId !== null, function ($cq) use ($companyId) {
-                              $cq->where(function ($inner) use ($companyId) {
-                                  $inner->whereHas('school', fn ($s) => $s->where('educational_company_id', $companyId))
-                                        ->orWhereNull('school_id');
-                              });
-                          });
-                  })
-                  // 3) General banks explicitly shared with this school.
-                  ->orWhere(function ($pub) use ($schoolId) {
-                      $pub->where('visibility', QuestionBank::VISIBILITY_PUBLIC)
-                          ->whereHas('sharedSchools', fn ($s) => $s->where('schools.id', $schoolId));
-                  });
-            });
-        }
-
-        return $query;
-    }
-
-    /**
-     * Look up the educational_company_id for a given school (cached per request cycle).
-     */
-    private function companyIdForSchool(int $schoolId): ?int
-    {
-        static $cache = [];
-        if (! array_key_exists($schoolId, $cache)) {
-            $cache[$schoolId] = \App\Models\School::query()
-                ->whereKey($schoolId)
-                ->value('educational_company_id');
-        }
-        return $cache[$schoolId];
+        return QuestionBank::query()->where('is_library', false)->visibleToSchool($schoolId, includeOwner: true);
     }
 
     /**
@@ -365,57 +300,194 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             ->all();
     }
 
-    public function privateBanksAcrossSchools(?int $schoolFilter, int $perPage = 25): LengthAwarePaginator
+    public function reviewQuestions(array $filters): LengthAwarePaginator
     {
-        return QuestionBank::query()
-            ->with(['school:id,name,name_en', 'subjects:id,name,name_en', 'creator:id,name,username'])
-            ->withCount('questions')
-            ->where('is_library', false)
-            ->where('is_owner_bank', false)
-            ->where('visibility', QuestionBank::VISIBILITY_PRIVATE)
-            ->whereNotNull('school_id')
-            ->when($schoolFilter, fn ($q) => $q->where('school_id', $schoolFilter))
-            ->orderByDesc('created_at')
-            ->paginate($perPage)
-            ->withQueryString();
-    }
+        $query = $this->reviewableQuestions()->with(['bank.school', 'bank.subjects', 'creator', 'subject']);
 
-    public function copyQuestions(int $srcBankId, array $questionIds, int $destBankId): int
-    {
-        $ids = array_values(array_filter(array_map('intval', $questionIds)));
-        if (empty($ids)) {
-            return 0;
+        if (! empty($filters['school_id'])) {
+            $query->whereHas('bank', fn (Builder $bank) => $bank->where('school_id', $filters['school_id']));
         }
 
-        return DB::transaction(function () use ($srcBankId, $ids, $destBankId) {
-            $questions = BankQuestion::query()
-                ->where('question_bank_id', $srcBankId)
-                ->whereIn('id', $ids)
-                ->get();
+        if (! empty($filters['subject_id'])) {
+            $subjectId = $filters['subject_id'];
+            $query->where(fn (Builder $questions) => $questions->where('subject_id', $subjectId)
+                ->orWhereHas('bank.subjects', fn (Builder $subjects) => $subjects->whereKey($subjectId)));
+        }
 
-            $copied = 0;
-            foreach ($questions as $q) {
-                $new = $q->replicate();
-                $new->question_bank_id = $destBankId;
-                $new->source = 'promoted';
-                $new->created_by = auth()->id();
-                $new->status = 'approved';
-                $new->save();
-
-                // Copy any normalized answer rows (answer_data JSON rides along in replicate()).
-                $answers = DB::table('question_answers')->where('question_id', $q->id)->get();
-                foreach ($answers as $a) {
-                    $row = (array) $a;
-                    unset($row['id']);
-                    $row['question_id'] = $new->id;
-                    $row['created_at'] = now();
-                    $row['updated_at'] = now();
-                    DB::table('question_answers')->insert($row);
+        if (! empty($filters['grade'])) {
+            $grade = $filters['grade'];
+            $query->where(function (Builder $questions) use ($grade) {
+                $questions->whereHas('bank', fn (Builder $bank) => $bank->where('grade_level', $grade));
+                if (Schema::hasColumn('grades', 'number')) {
+                    $questions->orWhereIn('grade_id', DB::table('grades')->select('id')->where('number', $grade));
+                } else {
+                    $questions->orWhere('grade_id', $grade);
                 }
-                $copied++;
+            });
+        }
+
+        if (! empty($filters['type'])) {
+            $query->where('type', $filters['type']);
+        }
+
+        if (! empty($filters['visibility'])) {
+            $query->whereHas('bank', fn (Builder $bank) => $bank->where('visibility', $filters['visibility']));
+        }
+
+        if (isset($filters['q']) && $filters['q'] !== '') {
+            $term = '%'.$filters['q'].'%';
+            $query->where(fn (Builder $questions) => $questions->where('body_ar', 'like', $term)
+                ->orWhere('body_en', 'like', $term)
+                ->orWhere('question_code', 'like', $term));
+        }
+
+        if (($filters['copied'] ?? null) === 'not_copied') {
+            $query->whereNotIn('id', $this->ownerCopies()->select('copied_from_question_id'));
+        }
+
+        return $query->latest('id')->paginate(25)->withQueryString();
+    }
+
+    public function findReviewQuestion(int $questionId): ?BankQuestion
+    {
+        return $this->reviewableQuestions()->with(['bank', 'lesson', 'passage'])->find($questionId);
+    }
+
+    private function reviewableQuestions(): Builder
+    {
+        return BankQuestion::query()->whereHas('bank', fn (Builder $bank) => $bank
+            ->where('is_owner_bank', false)
+            ->where('is_library', false)
+            ->whereIn('visibility', [QuestionBank::VISIBILITY_PRIVATE, QuestionBank::VISIBILITY_PUBLIC]));
+    }
+
+    public function copiedReviewQuestionIds(array $questionIds): array
+    {
+        return $this->ownerCopies()->whereIn('copied_from_question_id', $questionIds)
+            ->distinct()->pluck('copied_from_question_id')->all();
+    }
+
+    private function ownerCopies(): Builder
+    {
+        return BankQuestion::query()->whereNotNull('copied_from_question_id')
+            ->whereHas('bank', fn (Builder $bank) => $bank->where('is_owner_bank', true));
+    }
+
+    public function reviewDestinations(): Collection
+    {
+        return $this->reviewDestinationQuery()->orderBy('name_ar')->get();
+    }
+
+    public function findReviewDestination(int $bankId): ?QuestionBank
+    {
+        return $this->reviewDestinationQuery()->find($bankId);
+    }
+
+    private function reviewDestinationQuery(): Builder
+    {
+        return QuestionBank::query()->where('is_owner_bank', true)->where('is_library', false)
+            ->where(fn (Builder $bank) => $bank->whereNull('category_type')
+                ->orWhere('category_type', '!=', QuestionBank::CATEGORY_SPECIAL_PROGRAM));
+    }
+
+    public function settingsSchools(): Collection
+    {
+        return School::with('educationalCompany')->orderBy('name')->get();
+    }
+
+    public function reviewSubjects(): Collection
+    {
+        return Subject::orderBy('name')->get(['id', 'name']);
+    }
+
+    public function reviewerCandidates(): Collection
+    {
+        return User::with('school')->whereHas('roles', fn (Builder $roles) => $roles
+            ->whereIn('slug', ['super-admin', 'school-admin', 'teacher']))->orderBy('name')->get();
+    }
+
+    public function saveAllowedSchools(array $ids): void
+    {
+        School::withTrashed()->toBase()->update([
+            'can_add_awwal_plus' => $this->selectedFlag('schools.id', $ids),
+        ]);
+    }
+
+    public function saveReviewers(array $ids): void
+    {
+        User::withTrashed()->toBase()->update([
+            'is_awwal_plus_reviewer' => $this->selectedFlag('users.id', $ids),
+        ]);
+    }
+
+    private function selectedFlag(string $column, array $ids): \Illuminate\Contracts\Database\Query\Expression
+    {
+        $ids = implode(',', array_map('intval', $ids));
+
+        return DB::raw($ids === '' ? '0' : "case when {$column} in ({$ids}) then 1 else 0 end");
+    }
+
+    public function copyQuestions(array $questionIds, QuestionBank $dest, int $userId, ?int $srcBankId = null): array
+    {
+        return DB::transaction(function () use ($srcBankId, $questionIds, $dest, $userId) {
+            // Serialize copies targeting the same bank, including concurrent submissions.
+            $destinations = $srcBankId === null ? $this->reviewDestinationQuery() : QuestionBank::query();
+            $destination = $destinations->whereKey($dest->id)->lockForUpdate()->first();
+            abort_if(! $destination, 422, __('question_banks.awwal_plus_review.invalid_destination'));
+            $query = $srcBankId === null
+                ? $this->reviewableQuestions()
+                : BankQuestion::where('question_bank_id', $srcBankId);
+            $questions = $query->with('answers')->whereKey($questionIds)->get();
+            $alreadyCopied = $destination->questions()
+                ->whereIn('copied_from_question_id', $questionIds)->pluck('copied_from_question_id')->flip();
+
+            $result = ['copied' => 0, 'duplicates' => 0, 'passages' => 0];
+            $cleared = array_fill_keys([
+                'passage_id', 'lesson_id', 'unit_id', 'week_id', 'skill_id', 'standard_id', 'domain_id',
+                'class_id', 'semester_id', 'subject_id', 'import_batch_id', 'imported_by', 'external_platform',
+                'external_id', 'sync_status', 'last_synced_at', 'reviewed_by', 'reviewed_at', 'rejected_reason',
+                'archived_at',
+            ], null);
+
+            foreach ($questions as $question) {
+                if (isset($alreadyCopied[$question->id])) {
+                    $result['duplicates']++;
+                    continue;
+                }
+
+                if ($question->passage_id !== null) {
+                    $result['passages']++;
+                    continue;
+                }
+
+                $copy = $question->replicate();
+                $copy->fill($cleared + [
+                    'question_bank_id' => $destination->id,
+                    'copied_from_question_id' => $question->id,
+                    'source' => 'promoted',
+                    'status' => BankQuestion::STATUS_APPROVED,
+                    'created_by' => $userId,
+                ]);
+                if ($copy->question_code !== null && $destination->questions()->where('question_code', $copy->question_code)->exists()) {
+                    $copy->question_code = null;
+                }
+                // Own copy of the image: editing the source question deletes its old file.
+                if ($copy->attachment_path && Storage::disk('public')->exists($copy->attachment_path)) {
+                    $path = 'bank-questions/'.$destination->id.'/'.Str::random(8).'-'.basename($copy->attachment_path);
+                    Storage::disk('public')->copy($copy->attachment_path, $path);
+                    $copy->attachment_path = $path;
+                }
+                $copy->save();
+
+                foreach ($question->answers as $answer) {
+                    $row = $answer->replicate();
+                    $row->question_id = $copy->id;
+                    $row->save();
+                }
+                $result['copied']++;
             }
 
-            return $copied;
+            return $result;
         });
     }
 

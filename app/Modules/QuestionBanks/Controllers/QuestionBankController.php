@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Modules\QuestionBanks\Notifications\BankAccessDecided;
 use App\Modules\QuestionBanks\Notifications\BankAccessRequested;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -273,6 +274,7 @@ class QuestionBankController extends Controller
         $schoolId = $this->activeSchoolId();
         $bank = $this->banks->findScoped($id, $schoolId);
         abort_if(! $bank, 404);
+        abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
 
         $subjects = $this->subjectsForSchool($schoolId);
         $teachers = $this->teachersForSchool($schoolId);
@@ -292,6 +294,7 @@ class QuestionBankController extends Controller
         $schoolId = $this->activeSchoolId();
         $bank = $this->banks->findScoped($id, $schoolId);
         abort_if(! $bank, 404);
+        abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
 
         $data = $this->validateBank($request);
 
@@ -345,6 +348,7 @@ class QuestionBankController extends Controller
         $schoolId = $this->activeSchoolId();
         $bank = $this->banks->findScoped($id, $schoolId);
         abort_if(! $bank, 404);
+        abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
 
         $this->banks->approve($bank);
 
@@ -354,7 +358,7 @@ class QuestionBankController extends Controller
     }
 
     /**
-     * Promote a private bank to general (public / company-wide).
+     * Promote a private bank to public.
      * Super-admin only.
      */
     public function promote(Request $request, int $id): RedirectResponse
@@ -385,6 +389,7 @@ class QuestionBankController extends Controller
 
         $bank = $this->banks->findScoped($id, $schoolId);
         abort_if(! $bank, 404);
+        abort_if($bank->is_owner_bank, 403, __('question_banks.access_not_granted'));
         abort_if($bank->visibility !== QuestionBank::VISIBILITY_PUBLIC, 422);
 
         $copy = $this->banks->copyToSchool($bank, $schoolId, auth()->id());
@@ -392,19 +397,6 @@ class QuestionBankController extends Controller
         return redirect()
             ->route('admin.question-banks.edit', $copy->id)
             ->with('success', __('question_banks.flash_copied'));
-    }
-
-    // ---- Phase 2: owner review of school-added questions (super-admin) ----
-
-    public function ownerReview(Request $request): View
-    {
-        abort_unless(auth()->user()?->isSuperAdmin(), 403);
-
-        $schoolFilter = $request->integer('school_id') ?: null;
-        $banks = $this->banks->privateBanksAcrossSchools($schoolFilter);
-        $schools = School::orderBy('name')->get(['id', 'name', 'name_en']);
-
-        return view('admin.question-banks.owner-review', compact('banks', 'schools', 'schoolFilter'));
     }
 
     // ---- Phase 3: promote selected questions into a public/owner bank ----
@@ -426,11 +418,11 @@ class QuestionBankController extends Controller
         abort_if($dest->id === $src->id, 422);
         abort_unless($dest->is_owner_bank || $dest->visibility === QuestionBank::VISIBILITY_PUBLIC, 422, __('question_banks.copy_dest_invalid'));
 
-        $count = $this->banks->copyQuestions($src->id, $data['question_ids'], $dest->id);
+        $result = $this->banks->copyQuestions($data['question_ids'], $dest, auth()->id(), $src->id);
 
         return redirect()
             ->back()
-            ->with('success', __('question_banks.flash_questions_copied', ['count' => $count, 'bank' => $dest->name_ar]));
+            ->with('success', __('question_banks.flash_questions_copied', ['count' => $result['copied'], 'bank' => $dest->name_ar]));
     }
 
     /** Destination banks a super-admin may promote INTO: public + owner banks. */
@@ -525,6 +517,7 @@ class QuestionBankController extends Controller
         $schoolId = $this->activeSchoolId();
         $bank = $this->banks->findScoped($id, $schoolId);
         abort_if(! $bank, 404);
+        abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
 
         $this->banks->delete($bank);
 
@@ -654,14 +647,9 @@ class QuestionBankController extends Controller
     {
         $bankQuery = QuestionBank::query()
             ->select('created_by')
+            ->visibleToSchool($schoolId, includeOwner: true)
             ->where('is_library', false)
             ->whereNotNull('created_by');
-
-        if ($schoolId !== null) {
-            $bankQuery->where(function ($q) use ($schoolId) {
-                $q->where('school_id', $schoolId)->orWhere('visibility', 'public');
-            });
-        }
 
         $ids = $bankQuery->distinct()->pluck('created_by');
         if ($ids->isEmpty()) {

@@ -387,6 +387,12 @@ Route::middleware(['auth'])->group(function () {
     */
 });
 
+Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('question-banks/owner-review', [\App\Modules\QuestionBanks\Controllers\AwwalPlusReviewController::class, 'index'])->name('question-banks.owner-review');
+    Route::get('question-banks/owner-review/questions/{id}/preview', [\App\Modules\QuestionBanks\Controllers\AwwalPlusReviewController::class, 'preview'])->whereNumber('id')->name('question-banks.owner-review.preview');
+    Route::post('question-banks/owner-review/copy', [\App\Modules\QuestionBanks\Controllers\AwwalPlusReviewController::class, 'copy'])->name('question-banks.owner-review.copy');
+});
+
 // Sprint 4 — Subjects Module
 Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('subjects/credit-hours', [\App\Modules\Subjects\Controllers\SubjectController::class, 'creditHours'])->name('subjects.credit-hours');
@@ -510,6 +516,10 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::put('subjects/{id}/domains/{domainId}', [\App\Modules\Subjects\Controllers\SubjectController::class, 'updateDomain'])->name('subjects.domains.update');
     Route::delete('subjects/{id}/domains/{domainId}', [\App\Modules\Subjects\Controllers\SubjectController::class, 'destroyDomain'])->name('subjects.domains.destroy');
 
+    Route::get('question-banks/awwal-plus-settings', [\App\Modules\QuestionBanks\Controllers\AwwalPlusSettingsController::class, 'index'])->name('question-banks.awwal-plus-settings');
+    Route::put('question-banks/awwal-plus-settings/schools', [\App\Modules\QuestionBanks\Controllers\AwwalPlusSettingsController::class, 'schools'])->name('question-banks.awwal-plus-settings.schools');
+    Route::put('question-banks/awwal-plus-settings/reviewers', [\App\Modules\QuestionBanks\Controllers\AwwalPlusSettingsController::class, 'reviewers'])->name('question-banks.awwal-plus-settings.reviewers');
+
     // Question Banks — write routes (create/edit/delete/approve/promote/import) — admin-only
     Route::get('question-banks/batch/create', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'createBatch'])->name('question-banks.batch.create');
     Route::post('question-banks/batch/store', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'storeBatch'])->name('question-banks.batch.store');
@@ -537,7 +547,6 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::post('question-banks/{id}/copy-to-my-school', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'copyToMySchool'])->name('question-banks.copy-to-my-school');
 
     // Unified banks (qb-unified-banks spec): owner review, per-question promote, access approval
-    Route::get('question-banks/owner-review', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'ownerReview'])->name('question-banks.owner-review');
     Route::get('question-banks/access-requests', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'accessRequests'])->name('question-banks.access-requests');
     Route::post('question-banks/access-requests/{requestId}/decide', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'decideAccessRequest'])->name('question-banks.access-requests.decide');
     Route::post('question-banks/{bankId}/questions/copy', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'copyQuestions'])->name('question-banks.questions.copy');

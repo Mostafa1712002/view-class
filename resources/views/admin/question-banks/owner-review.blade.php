@@ -2,6 +2,17 @@
 
 @section('title', __('question_banks.owner_review_title'))
 
+@php
+    $selectFilters = [
+        'school_id' => ['filter_school', $schools->pluck('name', 'id')],
+        'subject_id' => ['filter_subject', $subjects->pluck('name', 'id')],
+        'grade' => ['filter_grade', $grades],
+        'type' => ['awwal_plus_review.type', collect($types)->mapWithKeys(fn ($type) => [$type => __('questions.types.'.$type)])],
+        'visibility' => ['filter_visibility', ['private' => __('question_banks.visibility_private'), 'public' => __('question_banks.visibility_public')]],
+        'copied' => ['awwal_plus_review.copied_filter', ['not_copied' => __('question_banks.awwal_plus_review.not_copied')]],
+    ];
+@endphp
+
 @section('content')
 <div class="content-header row">
     <div class="content-header-left col-12 mb-2">
@@ -17,57 +28,179 @@
 </div>
 
 <div class="content-body">
-    @include('components.alerts')
 
     <div class="card mb-3">
         <div class="card-body">
-            <form method="GET" class="row g-2 align-items-end">
-                <div class="col-md-5">
-                    <label class="form-label">@lang('question_banks.filter_school')</label>
-                    <select name="school_id" class="form-control" onchange="this.form.submit()">
-                        <option value="">@lang('question_banks.filter_all_schools')</option>
-                        @foreach($schools as $s)
-                            <option value="{{ $s->id }}" @selected($schoolFilter == $s->id)>{{ $s->name }}</option>
-                        @endforeach
-                    </select>
+            <p class="text-muted">@lang('question_banks.owner_review_hint')</p>
+            <form method="GET" action="{{ route('admin.question-banks.owner-review') }}" class="row">
+                @foreach($selectFilters as $name => [$label, $options])
+                    <div class="col-md-4 col-lg-2 mb-2">
+                        <label for="review-{{ $name }}" class="form-label">@lang('question_banks.'.$label)</label>
+                        <select id="review-{{ $name }}" name="{{ $name }}" class="form-control">
+                            <option value="">@lang('question_banks.filter_all')</option>
+                            @foreach($options as $value => $text)
+                                <option value="{{ $value }}" @selected(($filters[$name] ?? null) == $value)>{{ $text }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endforeach
+                <div class="col-md-6 mb-2">
+                    <label for="review-q" class="form-label">@lang('question_banks.awwal_plus_review.search')</label>
+                    <input type="search" id="review-q" name="q" class="form-control" value="{{ $filters['q'] ?? '' }}">
+                </div>
+                <div class="col-md-6 mb-2 d-flex align-items-end" style="gap:.5rem">
+                    <button type="submit" class="btn btn-primary"><x-svg-icon name="funnel" :size="16" /> @lang('question_banks.awwal_plus_review.filter')</button>
+                    <a href="{{ route('admin.question-banks.owner-review') }}" class="btn btn-outline-secondary">@lang('question_banks.awwal_plus_review.clear')</a>
                 </div>
             </form>
-            <p class="text-muted mt-2 mb-0"><i class="la la-info-circle"></i> @lang('question_banks.owner_review_hint')</p>
         </div>
     </div>
 
     <div class="card">
-        <div class="card-body table-responsive">
-            @if($banks->isEmpty())
-                <p class="text-muted mb-0">@lang('question_banks.owner_review_empty')</p>
-            @else
-            <table class="table table-hover">
-                <thead><tr>
-                    <th>@lang('question_banks.col_school')</th>
-                    <th>@lang('question_banks.col_name')</th>
-                    <th>@lang('question_banks.col_subject')</th>
-                    <th>@lang('question_banks.col_questions')</th>
-                    <th></th>
-                </tr></thead>
-                <tbody>
-                @foreach($banks as $bank)
-                    <tr>
-                        <td>{{ optional($bank->school)->name ?? '—' }}</td>
-                        <td>{{ $bank->name_ar }}</td>
-                        <td>{{ $bank->subjects->pluck('name')->join('، ') ?: '—' }}</td>
-                        <td><span class="badge badge-info">{{ $bank->questions_count }}</span></td>
-                        <td>
-                            <a href="{{ route('admin.question-banks.questions.index', $bank->id) }}" class="btn btn-sm btn-outline-primary">
-                                <i class="la la-eye"></i> @lang('question_banks.owner_review_view')
-                            </a>
-                        </td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-            {{ $banks->links() }}
+        <div class="card-body">
+            <form method="POST" action="{{ route('admin.question-banks.owner-review.copy') }}" id="review-copy-form">
+                @csrf
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead><tr>
+                            <th>
+                                @if($destinations->isNotEmpty() && $questions->count())
+                                    <label class="mb-0"><input type="checkbox" id="review-select-all"> @lang('question_banks.awwal_plus_review.select_all')</label>
+                                @endif
+                            </th>
+                            <th style="min-width:18rem">@lang('question_banks.col_questions')</th>
+                            <th>@lang('question_banks.awwal_plus_review.type')</th>
+                            <th>@lang('question_banks.col_school')</th>
+                            <th style="min-width:10rem">@lang('question_banks.awwal_plus_review.bank')</th>
+                            <th>@lang('question_banks.col_subject')</th>
+                            <th>@lang('question_banks.col_grade')</th>
+                            <th>@lang('question_banks.col_creator')</th>
+                            <th>@lang('question_banks.col_created_at')</th>
+                            <th>@lang('question_banks.col_actions')</th>
+                        </tr></thead>
+                        <tbody>
+                        @forelse($questions as $question)
+                            <tr>
+                                <td>
+                                    <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
+                                           aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
+                                </td>
+                                <td>
+                                    {{ \Illuminate\Support\Str::limit(strip_tags($question->display_body ?: ($question->body_en ?? '')), 120) ?: '—' }}
+                                    @if($question->question_code)<div><code>{{ $question->question_code }}</code></div>@endif
+                                    @if(isset($copiedIds[$question->id]))
+                                        <span class="badge badge-success">@lang('question_banks.awwal_plus_review.copied_badge')</span>
+                                    @endif
+                                </td>
+                                <td>@lang('questions.types.'.$question->type)</td>
+                                <td>{{ $question->bank->school?->name ?? '—' }}</td>
+                                <td>
+                                    {{ $question->bank->name_ar }}
+                                    <span class="badge badge-{{ $question->bank->visibility === 'public' ? 'info' : 'secondary' }}">@lang('question_banks.visibility_'.$question->bank->visibility)</span>
+                                </td>
+                                <td>{{ $question->subject?->name ?? ($question->bank->subjects->pluck('name')->join('، ') ?: '—') }}</td>
+                                <td>{{ $grades[$question->grade_id ?? $question->bank->grade_level] ?? '—' }}</td>
+                                <td>{{ $question->creator->name ?? $question->creator->username ?? '—' }}</td>
+                                <td>{{ $question->created_at?->format('Y-m-d') }}</td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary review-preview"
+                                            data-url="{{ route('admin.question-banks.owner-review.preview', $question->id) }}">
+                                        <x-svg-icon name="eye" :size="16" /> @lang('question_banks.awwal_plus_review.preview')
+                                    </button>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="10" class="text-center text-muted">@lang('question_banks.owner_review_empty')</td></tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                @if($destinations->isEmpty())
+                    <p class="text-muted mt-2 mb-0">@lang('question_banks.awwal_plus_review.empty_destinations')</p>
+                @elseif($questions->count())
+                    <div class="d-flex align-items-end flex-wrap mt-2" style="gap:.5rem">
+                        <div>
+                            <label for="review-destination" class="form-label">@lang('question_banks.awwal_plus_review.destination')</label>
+                            <select id="review-destination" name="destination_bank_id" class="form-control" required>
+                                <option value="">@lang('question_banks.awwal_plus_review.pick_destination')</option>
+                                @foreach($destinations as $destination)
+                                    <option value="{{ $destination->id }}">{{ $destination->name_ar }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <button type="submit" id="review-copy" class="btn btn-primary" disabled>
+                            <x-svg-icon name="files" :size="16" /> @lang('question_banks.awwal_plus_review.copy')
+                        </button>
+                    </div>
+                @endif
+            </form>
+            @if($questions->hasPages())
+                <div class="mt-2">{{ $questions->links() }}</div>
             @endif
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="review-preview-modal" tabindex="-1" aria-labelledby="review-preview-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="review-preview-title">@lang('questions.preview_title')</h5>
+                <button type="button" class="close btn-close" data-dismiss="modal" data-bs-dismiss="modal" aria-label="@lang('question_banks.awwal_plus_review.close')"></button>
+            </div>
+            <div class="modal-body" id="review-preview-body" aria-live="polite"></div>
+        </div>
+    </div>
+</div>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    const selectAll = document.getElementById('review-select-all');
+    if (selectAll) {
+        const rows = Array.from(document.querySelectorAll('#review-copy-form input[name="question_ids[]"]'));
+        const copy = document.getElementById('review-copy');
+        function syncSelection() {
+            const selected = rows.filter(row => row.checked).length;
+            selectAll.checked = selected === rows.length;
+            selectAll.indeterminate = selected > 0 && selected < rows.length;
+            copy.disabled = selected === 0;
+        }
+        selectAll.addEventListener('change', () => {
+            rows.forEach(row => { row.checked = selectAll.checked; });
+            syncSelection();
+        });
+        rows.forEach(row => row.addEventListener('change', syncSelection));
+        syncSelection();
+    }
+
+    const modal = document.getElementById('review-preview-modal');
+    const body = document.getElementById('review-preview-body');
+    let pendingPreview;
+    document.querySelectorAll('.review-preview').forEach(button => {
+        button.addEventListener('click', async () => {
+            pendingPreview?.abort();
+            const request = pendingPreview = new AbortController();
+            body.textContent = @json(__('question_banks.awwal_plus_review.loading'));
+            if (window.jQuery && jQuery.fn.modal) {
+                jQuery(modal).modal('show');
+            } else if (window.bootstrap?.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modal).show();
+            }
+
+            try {
+                const response = await fetch(button.dataset.url, { signal: request.signal });
+                if (!response.ok || response.redirected) throw new Error();
+                body.innerHTML = await response.text();
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    body.textContent = @json(__('question_banks.awwal_plus_review.preview_error'));
+                }
+            }
+        });
+    });
+})();
+</script>
+@endpush

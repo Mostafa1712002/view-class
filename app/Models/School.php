@@ -15,6 +15,7 @@ class School extends Model
     use HasFactory, SoftDeletes;
 
     protected $fillable = [
+        'can_add_awwal_plus',
         'educational_company_id',
         'name',
         'name_ar',
@@ -49,6 +50,7 @@ class School extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'can_add_awwal_plus' => 'boolean',
         'settings' => 'array',
     ];
 

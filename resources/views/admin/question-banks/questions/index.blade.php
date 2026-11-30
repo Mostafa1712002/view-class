@@ -175,6 +175,7 @@
                 @endif
             </div>
             <div class="bank-actions">
+                @if($canWrite && ! auth()->user()?->isTeacher())
                 {{-- Add question dropdown --}}
                 <div class="dropdown">
                     <button class="btn btn-primary btn-sm dropdown-toggle" data-toggle="dropdown" data-bs-toggle="dropdown" type="button">
@@ -200,6 +201,7 @@
                    class="btn btn-outline-secondary btn-sm">
                     <x-svg-icon name="download" :size="16" /> @lang('question_import.download_template')
                 </a>
+                @endif
                 {{-- Back to banks --}}
                 <a href="{{ route('admin.question-banks.index') }}"
                    class="btn btn-outline-secondary btn-sm">
@@ -458,6 +460,7 @@
                                         data-url="{{ route('admin.question-banks.questions.preview', [$bank->id, $q->id]) }}">
                                     <x-svg-icon name="eye-fill" :size="16" />
                                 </button>
+                                @if(! auth()->user()?->isTeacher() && $canModify($q))
                                 <a class="btn btn-sm btn-outline-secondary"
                                    href="{{ route('admin.question-banks.questions.edit', [$bank->id, $q->id]) }}"
                                    title="@lang('questions.view_actions.edit')">
@@ -476,6 +479,7 @@
                                         <x-svg-icon name="trash3-fill" :size="16" />
                                     </button>
                                 </form>
+                                @endif
                             </td>
                         </tr>
                     @empty

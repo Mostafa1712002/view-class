@@ -275,9 +275,14 @@
         </ol>
     </div>
     <div class="content-header-right col-md-4 col-12 text-md-right d-flex align-items-start justify-content-md-end pt-1" style="gap:.4rem;flex-wrap:wrap;">
-        @if(auth()->user()?->isSuperAdmin())
+        @if((new \App\Modules\QuestionBanks\Support\AwwalPlusAccess)->isReviewer(auth()->user()))
         <a class="btn-ghost" href="{{ route('admin.question-banks.owner-review') }}">
             <x-svg-icon name="collection" :size="16" /> @lang('question_banks.owner_review_title')
+        </a>
+        @endif
+        @if($isSuperAdmin)
+        <a class="btn-ghost" href="{{ route('admin.question-banks.awwal-plus-settings') }}">
+            <x-svg-icon name="gear" :size="16" /> @lang('question_banks.awwal_plus_settings.title')
         </a>
         <a class="btn-ghost" href="{{ route('admin.question-banks.access-requests') }}">
             <x-svg-icon name="inbox" :size="16" /> @lang('question_banks.access_requests_title')
@@ -459,7 +464,7 @@
                         $status = $bank->status ?? 'active';
                         $source = $bank->source ?? 'manual';
                         $isGeneral = $visibility === 'public';
-                        $canEdit = $isGeneral ? $canManageGeneral : true;
+                        $canEdit = $bank->is_owner_bank ? $isSuperAdmin : (! $isGeneral || $canManageGeneral);
                     @endphp
                     <tr>
                         <td data-label="@lang('question_banks.col_name')">
@@ -555,7 +560,7 @@
                                     </button>
                                     <div class="qb-dropdown-menu qb-dropdown-menu-end">
                                         {{-- Approve: show when under_review and user can manage general --}}
-                                        @if($status === 'under_review' && $canManageGeneral)
+                                        @if($status === 'under_review' && $canManageGeneral && $canEdit)
                                             <form action="{{ route('admin.question-banks.approve', $bank->id) }}" method="POST"
                                                   onsubmit="return confirm('@lang('question_banks.confirm_approve')')">
                                                 @csrf
@@ -575,7 +580,7 @@
                                             </form>
                                         @endif
                                         {{-- Copy to my school: general bank, school users --}}
-                                        @if($isGeneral && $status === 'active')
+                                        @if($isGeneral && ! $bank->is_owner_bank && $status === 'active')
                                             <form action="{{ route('admin.question-banks.copy-to-my-school', $bank->id) }}" method="POST"
                                                   onsubmit="return confirm('@lang('question_banks.confirm_copy_to_school')')">
                                                 @csrf

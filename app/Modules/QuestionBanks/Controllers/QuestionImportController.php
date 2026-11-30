@@ -9,6 +9,7 @@ use App\Modules\QuestionBanks\Actions\GenerateQuestionImportTemplate;
 use App\Modules\QuestionBanks\Actions\ImportQuestionsAction;
 use App\Modules\QuestionBanks\Actions\ParseQuestionsExcel;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class QuestionImportController extends Controller
 {
+    use AuthorizesAwwalPlus;
     use HasSchoolScope;
 
     public function __construct(private QuestionBankRepository $banks) {}
@@ -43,6 +45,7 @@ class QuestionImportController extends Controller
         $bank    = $this->resolveBank($bankId);
         $history = QuestionImportBatch::query()
             ->where('question_bank_id', $bank->id)
+            ->when($bank->is_owner_bank && ! auth()->user()->isSuperAdmin(), fn ($query) => $query->where('created_by', auth()->id()))
             ->orderByDesc('id')
             ->limit(20)
             ->get();
@@ -112,7 +115,7 @@ class QuestionImportController extends Controller
     public function execute(Request $request, int $bankId, int $batchId, ImportQuestionsAction $importer): View|RedirectResponse
     {
         $bank  = $this->resolveBank($bankId);
-        $batch = $this->findOwnedBatch($batchId, $bank->id);
+        $batch = $this->findOwnedBatch($batchId, $bank);
 
         if (! $batch) {
             return redirect()
@@ -136,7 +139,7 @@ class QuestionImportController extends Controller
     public function errorsReport(int $bankId, int $batchId): StreamedResponse|RedirectResponse
     {
         $bank  = $this->resolveBank($bankId);
-        $batch = $this->findOwnedBatch($batchId, $bank->id);
+        $batch = $this->findOwnedBatch($batchId, $bank);
 
         if (! $batch) {
             return redirect()->route('admin.question-banks.questions.import.form', $bankId);
@@ -177,14 +180,16 @@ class QuestionImportController extends Controller
         $schoolId = $this->activeSchoolId();
         $bank     = $this->banks->findScoped($bankId, $schoolId);
         abort_if(! $bank, 404);
+        $this->authorizeBankWrite($bank);
 
         return $bank;
     }
 
-    private function findOwnedBatch(int $batchId, int $bankId): ?QuestionImportBatch
+    private function findOwnedBatch(int $batchId, \App\Models\QuestionBank $bank): ?QuestionImportBatch
     {
         return QuestionImportBatch::where('id', $batchId)
-            ->where('question_bank_id', $bankId)
+            ->where('question_bank_id', $bank->id)
+            ->when($bank->is_owner_bank && ! auth()->user()->isSuperAdmin(), fn ($query) => $query->where('created_by', auth()->id()))
             ->first();
     }
 

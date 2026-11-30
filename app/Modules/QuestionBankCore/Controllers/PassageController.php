@@ -12,6 +12,8 @@ use App\Modules\QuestionBankCore\Models\Passage;
 use App\Modules\QuestionBankCore\Repositories\Contracts\PassageRepository;
 use App\Modules\QuestionBankCore\Repositories\Contracts\QuestionRepository;
 use App\Modules\QuestionBankCore\Services\QbScopeService;
+use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
+use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,6 +34,7 @@ use Illuminate\View\View;
  */
 class PassageController extends Controller
 {
+    use AuthorizesAwwalPlus;
     use HasSchoolScope;
     use ResolvesAnswerImages;
 
@@ -56,6 +59,7 @@ class PassageController extends Controller
 
         return view('admin.qb.passages.index', [
             'passages' => $this->passages->paginate($schoolId, $filters),
+            'schoolId' => $schoolId,
             'filters'  => $filters,
             'banks'    => $this->questions->banksForScope($schoolId),
             'subjects' => $this->scope->subjectsForSchool($schoolId),
@@ -82,6 +86,7 @@ class PassageController extends Controller
 
         $bank = $this->questions->findBankScoped((int) $data['question_bank_id'], $schoolId);
         abort_if(! $bank, 404, 'بنك الأسئلة غير موجود أو خارج نطاقك.');
+        $this->authorizeBankWrite($bank);
 
         $imagePath = $request->hasFile('passage_image')
             ? $request->file('passage_image')->store('passages/'.$bank->id, 'public')
@@ -116,6 +121,7 @@ class PassageController extends Controller
 
         return view('admin.qb.passages.show', [
             'passage' => $passage,
+            'schoolId' => $this->activeSchoolId(),
             'types'   => $this->typeLabels(),
         ]);
     }
@@ -126,6 +132,7 @@ class PassageController extends Controller
 
         $schoolId = $this->scopedSchoolId();
         $passage = $this->loadScoped($passageId);
+        $this->authorizePassageModification($passage);
 
         return view('admin.qb.passages.edit', $this->formData($schoolId, $passage));
     }
@@ -135,6 +142,7 @@ class PassageController extends Controller
         abort_unless(auth()->user()->canDo('question_banks.edit'), 403);
 
         $passage = $this->loadScoped($passageId);
+        $this->authorizePassageModification($passage);
         $data = $this->validatePassage($request);
 
         if ($request->boolean('remove_image') && $passage->passage_image) {
@@ -171,11 +179,17 @@ class PassageController extends Controller
         abort_unless(auth()->user()->canDo('question_banks.delete'), 403);
 
         $passage = $this->loadScoped($passageId);
+        $this->authorizePassageModification($passage);
 
         // Detaching is safe (pivot rows only); child questions are archived rather
         // than destroyed so any exam usage is preserved.
         DB::transaction(function () use ($passage) {
-            $childIds = $passage->questions()->pluck('bank_questions.id');
+            $children = $passage->questions()->with(['bank', 'creator'])->get();
+            $access = new AwwalPlusAccess;
+            foreach ($children as $child) {
+                $this->authorizeQuestionModification($child, $child->bank, $access);
+            }
+            $childIds = $children->modelKeys();
             $passage->questions()->detach();
             BankQuestion::whereIn('id', $childIds)->update([
                 'passage_id'  => null,
@@ -200,6 +214,7 @@ class PassageController extends Controller
 
         $schoolId = $this->scopedSchoolId();
         $passage = $this->loadScoped($passageId);
+        $this->authorizeBankWrite($passage->bank);
 
         $type = $request->get('type', 'mcq');
         if (! in_array($type, BankQuestion::TYPES, true)) {
@@ -238,6 +253,7 @@ class PassageController extends Controller
         // Children always belong to the passage's own bank — ignore any posted bank.
         $bank = $this->questions->findBankScoped((int) $passage->question_bank_id, $schoolId);
         abort_if(! $bank, 404, 'بنك القطعة غير موجود أو خارج نطاقك.');
+        $this->authorizeBankWrite($bank);
 
         $data = $request->validated();
         $data['question_category'] = 'passage';
@@ -274,12 +290,14 @@ class PassageController extends Controller
         abort_unless(auth()->user()->canDo('question_banks.delete'), 403);
 
         $passage = $this->loadScoped($passageId);
+        $this->authorizePassageModification($passage);
 
         DB::transaction(function () use ($passage, $questionId) {
             // Only act if the question is actually attached to THIS passage —
             // prevents archiving an arbitrary/out-of-scope question by id (IDOR).
-            $detached = $passage->questions()->detach($questionId);
-            abort_if($detached === 0, 404);
+            $question = $passage->questions()->withTrashed()->whereKey($questionId)->firstOrFail();
+            $this->authorizeQuestionModification($question, $question->bank);
+            $passage->questions()->detach($questionId);
 
             BankQuestion::where('id', $questionId)
                 ->where('passage_id', $passage->id)
@@ -334,7 +352,7 @@ class PassageController extends Controller
     {
         return [
             'passage'      => $passage,
-            'banks'        => $this->questions->banksForScope($schoolId),
+            'banks'        => $this->writableBanks($this->questions->banksForScope($schoolId)),
             'subjects'     => $this->scope->subjectsForSchool($schoolId),
             'skills'       => $this->scope->skillsForSchool($schoolId),
             'semesters'    => $schoolId ? $this->scope->semestersForSchool($schoolId) : collect(),
@@ -352,7 +370,7 @@ class PassageController extends Controller
     {
         return [
             'question'     => $question,
-            'banks'        => $this->questions->banksForScope($schoolId),
+            'banks'        => $this->writableBanks($this->questions->banksForScope($schoolId)),
             'tree'         => $this->scope->schoolTree($schoolId),
             'subjects'     => $this->scope->subjectsForSchool($schoolId),
             'semesters'    => $schoolId ? $this->scope->semestersForSchool($schoolId) : collect(),

@@ -2,8 +2,10 @@
 
 namespace App\Modules\QuestionBanks\Repositories\Contracts;
 
+use App\Models\BankQuestion;
 use App\Models\QuestionBank;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 
 interface QuestionBankRepository
 {
@@ -51,23 +53,33 @@ interface QuestionBankRepository
     public function copyToSchool(QuestionBank $generalBank, int $targetSchoolId, int $createdBy): QuestionBank;
 
     /**
-     * IDs of active banks a school may draw questions from: its own private banks
-     * plus company-wide general/shared banks. Respects the tenant/company boundary.
+     * IDs of active banks a school may draw questions from, subject to bank
+     * visibility and explicit school shares.
      */
     public function visibleBankIds(?int $schoolId): array;
 
-    /**
-     * Private (school-owned) banks across ALL schools, for the owner review
-     * screen. Optional filter to one school. Super-admin scope only.
-     */
-    public function privateBanksAcrossSchools(?int $schoolFilter, int $perPage = 25): LengthAwarePaginator;
+    public function reviewQuestions(array $filters): LengthAwarePaginator;
 
-    /**
-     * Deep-copy the given questions (belonging to $srcBankId) into $destBankId as
-     * new rows (with their passage + answers), leaving originals intact. Returns
-     * the number of questions copied.
-     */
-    public function copyQuestions(int $srcBankId, array $questionIds, int $destBankId): int;
+    public function findReviewQuestion(int $questionId): ?BankQuestion;
+
+    public function copiedReviewQuestionIds(array $questionIds): array;
+
+    public function reviewDestinations(): Collection;
+
+    public function findReviewDestination(int $bankId): ?QuestionBank;
+
+    public function settingsSchools(): Collection;
+
+    public function reviewSubjects(): Collection;
+
+    public function reviewerCandidates(): Collection;
+
+    public function saveAllowedSchools(array $ids): void;
+
+    public function saveReviewers(array $ids): void;
+
+    /** @return array{copied:int, duplicates:int, passages:int} */
+    public function copyQuestions(array $questionIds, QuestionBank $dest, int $userId, ?int $srcBankId = null): array;
 
     /** True when $schoolId has an APPROVED access request for owner bank $bankId. */
     public function hasApprovedAccess(int $bankId, int $schoolId): bool;

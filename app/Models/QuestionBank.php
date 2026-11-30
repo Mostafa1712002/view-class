@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -93,6 +94,25 @@ class QuestionBank extends Model
     public function sharedSchools(): BelongsToMany
     {
         return $this->belongsToMany(School::class, 'question_bank_schools');
+    }
+
+    public function scopeVisibleToSchool(Builder $query, ?int $schoolId, bool $includeOwner = false, bool $includeLibrary = false): Builder
+    {
+        if ($schoolId === null) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $visible) use ($schoolId, $includeOwner, $includeLibrary) {
+            $visible->where('question_banks.school_id', $schoolId)
+                ->when($includeOwner, fn (Builder $banks) => $banks->orWhere('is_owner_bank', true))
+                ->when($includeLibrary, fn (Builder $banks) => $banks->orWhere('is_library', true))
+                ->orWhere(function (Builder $public) use ($schoolId) {
+                    $public->where('visibility', self::VISIBILITY_PUBLIC)
+                        ->where(fn (Builder $shares) => $shares
+                            ->whereDoesntHave('sharedSchools', fn (Builder $schools) => $schools->withTrashed())
+                            ->orWhereHas('sharedSchools', fn (Builder $schools) => $schools->whereKey($schoolId)));
+                });
+        });
     }
 
     public function creator(): BelongsTo

@@ -7,6 +7,7 @@
     $isRtl = app()->getLocale() === 'ar';
     $diffBadge = [1 => 'badge-diff-1', 2 => 'badge-diff-2', 3 => 'badge-diff-3'];
     $user = auth()->user();
+    $awwalPlus = new \App\Modules\QuestionBanks\Support\AwwalPlusAccess;
     $canCreate  = $user->canDo('question_banks.create');
     $canEdit    = $user->canDo('question_banks.edit');
     $canDelete  = $user->canDo('question_banks.delete');
@@ -279,43 +280,44 @@
                                             <button type="button" class="btn btn-sm btn-outline-secondary" title="عرض الصفوف" onclick="qbLoadModal('{{ route('admin.qb.questions.classes', $q->id) }}', 'عرض الصفوف')">
                                                 <x-svg-icon name="mortarboard-fill" :size="14" />
                                             </button>
-                                            @if($canEdit)
+                                            @php $canModify = $awwalPlus->canModifyQuestion($user, $q, $q->bank, $schoolId); @endphp
+                                            @if($canModify && $canEdit)
                                                 <a href="{{ route('admin.qb.questions.edit', $q->id) }}" class="btn btn-sm btn-outline-primary" title="تعديل">
                                                     <x-svg-icon name="pencil-fill" :size="14" />
                                                 </a>
                                             @endif
                                             {{-- #256 review transitions --}}
-                                            @if($canEdit && in_array($q->status, ['draft','rejected'], true))
+                                            @if($canModify && $canEdit && in_array($q->status, ['draft','rejected'], true))
                                                 <form method="POST" action="{{ route('admin.qb.questions.submit', $q->id) }}" class="d-inline" onsubmit="return confirm('إرسال هذا السؤال للمراجعة؟')">
                                                     @csrf
                                                     <button class="btn btn-sm btn-outline-secondary" title="إرسال للمراجعة"><x-svg-icon name="send-fill" :size="14" /></button>
                                                 </form>
                                             @endif
-                                            @if($canApprove && $q->status !== 'approved')
+                                            @if($canModify && $canApprove && $q->status !== 'approved')
                                                 <form method="POST" action="{{ route('admin.qb.questions.approve', $q->id) }}" class="d-inline" onsubmit="return confirm('اعتماد هذا السؤال؟')">
                                                     @csrf
                                                     <button class="btn btn-sm btn-outline-success" title="اعتماد"><x-svg-icon name="check2-circle" :size="14" /></button>
                                                 </form>
                                             @endif
-                                            @if($canReject && !in_array($q->status, ['rejected','archived'], true))
+                                            @if($canModify && $canReject && !in_array($q->status, ['rejected','archived'], true))
                                                 <button type="button" class="btn btn-sm btn-outline-danger" title="رفض"
                                                     onclick="qbRejectModal('{{ route('admin.qb.questions.reject', $q->id) }}')">
                                                     <x-svg-icon name="x-circle-fill" :size="14" />
                                                 </button>
                                             @endif
-                                            @if($canCreate)
+                                            @if($canCreate && $awwalPlus->canWriteBank($user, $q->bank, $schoolId))
                                                 <form method="POST" action="{{ route('admin.qb.questions.duplicate', $q->id) }}" class="d-inline">
                                                     @csrf
                                                     <button class="btn btn-sm btn-outline-secondary" title="نسخ"><x-svg-icon name="files" :size="14" /></button>
                                                 </form>
                                             @endif
-                                            @if($canArchive && $q->status !== 'archived')
+                                            @if($canModify && $canArchive && $q->status !== 'archived')
                                                 <form method="POST" action="{{ route('admin.qb.questions.archive', $q->id) }}" class="d-inline" onsubmit="return confirm('أرشفة هذا السؤال؟')">
                                                     @csrf
                                                     <button class="btn btn-sm btn-outline-warning" title="أرشفة"><x-svg-icon name="archive-fill" :size="14" /></button>
                                                 </form>
                                             @endif
-                                            @if($canDelete)
+                                            @if($canModify && $canDelete)
                                                 <form method="POST" action="{{ route('admin.qb.questions.destroy', $q->id) }}" class="d-inline" onsubmit="return confirm('حذف هذا السؤال؟ إذا كان مستخدمًا في اختبار سيتم أرشفته بدلاً من حذفه.')">
                                                     @csrf @method('DELETE')
                                                     <button class="btn btn-sm btn-outline-danger" title="حذف"><x-svg-icon name="trash-fill" :size="14" /></button>

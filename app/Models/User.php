@@ -19,6 +19,7 @@ class User extends Authenticatable
     protected ?array $managedSchoolIdsCache = null;
 
     protected $fillable = [
+        'is_awwal_plus_reviewer',
         'name',
         'name_ar',
         'name_en',
@@ -75,6 +76,7 @@ class User extends Authenticatable
             'graduated_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'is_awwal_plus_reviewer' => 'boolean',
             'notification_preferences' => 'array',
         ];
     }

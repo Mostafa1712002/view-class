@@ -5,6 +5,8 @@
 
 @php
     $user = auth()->user();
+    $awwalPlus = new \App\Modules\QuestionBanks\Support\AwwalPlusAccess;
+    $canModifyPassage = $awwalPlus->canModifyPassage($user, $passage, $passage->bank, $schoolId);
     $canCreate = $user->canDo('question_banks.create');
     $canDelete = $user->canDo('question_banks.delete');
     $canEdit   = $user->canDo('question_banks.edit');
@@ -33,8 +35,8 @@
                 @if($passage->passage_code)<span class="badge bg-light text-dark">كود: {{ $passage->passage_code }}</span>@endif
             </div>
             <div class="d-flex gap-2">
-                @if($canEdit)<a href="{{ route('admin.qb.passages.edit', $passage->id) }}" class="btn btn-sm btn-outline-primary">تعديل القطعة</a>@endif
-                @if($canCreate)<a href="{{ route('admin.qb.passages.questions.create', $passage->id) }}" class="btn btn-sm btn-warning">+ إضافة سؤال داخل القطعة</a>@endif
+                @if($canEdit && $canModifyPassage)<a href="{{ route('admin.qb.passages.edit', $passage->id) }}" class="btn btn-sm btn-outline-primary">تعديل القطعة</a>@endif
+                @if($canCreate && $awwalPlus->canWriteBank($user, $passage->bank, $schoolId))<a href="{{ route('admin.qb.passages.questions.create', $passage->id) }}" class="btn btn-sm btn-warning">+ إضافة سؤال داخل القطعة</a>@endif
             </div>
         </div>
         @if($passage->passage_image)
@@ -103,8 +105,9 @@
                                     </ul>
                                 @endif
                                 <div class="d-flex gap-2">
-                                    @if($canEdit)<a href="{{ route('admin.qb.questions.edit', $q->id) }}" class="btn btn-sm btn-outline-primary">تعديل السؤال</a>@endif
-                                    @if($canDelete)
+                                    @php $canModifyQuestion = $q->bank && $awwalPlus->canModifyQuestion($user, $q, $q->bank, $schoolId); @endphp
+                                    @if($canEdit && $canModifyQuestion)<a href="{{ route('admin.qb.questions.edit', $q->id) }}" class="btn btn-sm btn-outline-primary">تعديل السؤال</a>@endif
+                                    @if($canDelete && $canModifyPassage && $canModifyQuestion)
                                         <form method="POST" action="{{ route('admin.qb.passages.questions.detach', [$passage->id, $q->id]) }}" onsubmit="return confirm('حذف هذا السؤال الفرعي؟')">
                                             @csrf @method('DELETE')
                                             <button class="btn btn-sm btn-outline-danger">حذف السؤال الفرعي</button>

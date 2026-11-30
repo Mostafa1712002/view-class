@@ -12,6 +12,7 @@ use App\Modules\QuestionBankCore\Controllers\Concerns\ResolvesAnswerImages;
 use App\Modules\QuestionBankCore\Http\Requests\StoreQuestionRequest;
 use App\Modules\QuestionBankCore\Repositories\Contracts\QuestionRepository;
 use App\Modules\QuestionBankCore\Services\QbScopeService;
+use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ use Illuminate\View\View;
  */
 class QuestionController extends Controller
 {
+    use AuthorizesAwwalPlus;
     use HasSchoolScope;
     use ResolvesAnswerImages;
 
@@ -47,6 +49,7 @@ class QuestionController extends Controller
 
         return view('admin.qb.questions.index', [
             'questions'   => $questions,
+            'schoolId'    => $schoolId,
             'filters'     => $filters,
             'banks'       => $this->questions->banksForScope($schoolId),
             'subjects'    => $this->scope->subjectsForSchool($schoolId),
@@ -88,6 +91,7 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $bank = $this->questions->findBankScoped((int) $request->input('question_bank_id'), $schoolId);
         abort_if(! $bank, 404, 'بنك الأسئلة غير موجود أو خارج نطاقك.');
+        $this->authorizeBankWrite($bank);
 
         $data = $request->validated();
         $data = $this->resolveAttachment($request, $bank, $data, null);
@@ -108,6 +112,7 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
+        $this->authorizeQuestionModification($question, $question->bank);
 
         return view('admin.qb.questions.edit', $this->formData($schoolId, $question));
     }
@@ -119,6 +124,7 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
+        $this->authorizeQuestionModification($question, $question->bank);
 
         // Guard: an approved question may only be edited by super/school admin.
         if ($question->status === BankQuestion::STATUS_APPROVED) {
@@ -147,6 +153,7 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
+        $this->authorizeQuestionModification($question, $question->bank);
 
         // Used in an exam/assignment → archive instead of hard delete.
         if ($this->questions->isUsedInExam($question->id)) {
@@ -172,6 +179,7 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
+        $this->authorizeQuestionModification($question, $question->bank);
 
         $question->update(['status' => BankQuestion::STATUS_ARCHIVED, 'archived_at' => now()]);
         ActivityLog::log('question_banks.archive', "أرشفة سؤال (#{$question->id})", $question);
@@ -188,8 +196,9 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
+        $this->authorizeBankWrite($question->bank);
 
-        $copy = $question->replicate(['created_at', 'updated_at', 'archived_at']);
+        $copy = $question->replicate(['created_at', 'updated_at', 'archived_at', 'copied_from_question_id']);
         $copy->status = BankQuestion::STATUS_DRAFT;
         $copy->question_code = null; // codes are unique per bank
         $copy->body_ar = ($question->body_ar ?? '') . ' — نسخة';
@@ -320,6 +329,7 @@ class QuestionController extends Controller
         $schoolId = $this->scopedSchoolId();
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
+        $this->authorizeQuestionModification($question, $question->bank);
 
         return $question;
     }
@@ -381,7 +391,7 @@ class QuestionController extends Controller
     {
         return [
             'question'   => $question,
-            'banks'      => $this->questions->banksForScope($schoolId),
+            'banks'      => $this->writableBanks($this->questions->banksForScope($schoolId)),
             'tree'       => $this->scope->schoolTree($schoolId),
             'subjects'   => $this->scope->subjectsForSchool($schoolId),
             'semesters'  => $schoolId ? $this->scope->semestersForSchool($schoolId) : collect(),

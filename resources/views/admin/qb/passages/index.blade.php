@@ -5,6 +5,7 @@
 
 @php
     $user = auth()->user();
+    $awwalPlus = new \App\Modules\QuestionBanks\Support\AwwalPlusAccess;
     $canCreate = $user->canDo('question_banks.create');
     $canEdit   = $user->canDo('question_banks.edit');
     $canDelete = $user->canDo('question_banks.delete');
@@ -120,8 +121,9 @@
                                 <td>
                                     <div class="d-flex gap-1 flex-wrap">
                                         <a href="{{ route('admin.qb.passages.show', $p->id) }}" class="btn btn-sm btn-outline-info" title="عرض"><x-svg-icon name="eye-fill" :size="14" /></a>
-                                        @if($canEdit)<a href="{{ route('admin.qb.passages.edit', $p->id) }}" class="btn btn-sm btn-outline-primary" title="تعديل"><x-svg-icon name="pencil-fill" :size="14" /></a>@endif
-                                        @if($canDelete)
+                                        @php $canModify = $awwalPlus->canModifyPassage($user, $p, $p->bank, $schoolId); @endphp
+                                        @if($canEdit && $canModify)<a href="{{ route('admin.qb.passages.edit', $p->id) }}" class="btn btn-sm btn-outline-primary" title="تعديل"><x-svg-icon name="pencil-fill" :size="14" /></a>@endif
+                                        @if($canDelete && $canModify)
                                             <form method="POST" action="{{ route('admin.qb.passages.destroy', $p->id) }}" class="d-inline" onsubmit="return confirm('حذف القطعة؟ سيتم أرشفة أسئلتها التابعة.')">
                                                 @csrf @method('DELETE')
                                                 <button class="btn btn-sm btn-outline-danger" title="حذف"><x-svg-icon name="trash-fill" :size="14" /></button>
