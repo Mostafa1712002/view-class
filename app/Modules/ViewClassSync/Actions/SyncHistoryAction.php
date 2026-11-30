@@ -23,12 +23,10 @@ use Illuminate\Support\Facades\DB;
 final class SyncHistoryAction
 {
     /**
-     * Source attendance_type → local status. Inferred from the data, the source has no labels:
-     * the period report is a full roll call (~99% of enrolled students per session); type 2 is
-     * the only type of students with no other row (= present), 1 is the only one ever excused
-     * (= absent), 3 is rare (= late).
+     * Source attendance_type → local status, as the source UI labels it
+     * (modules/Attendees/StudentAttendees/attendeesPeriod.js): 1 present, 2 absent, 3 late, 4 excused leave.
      */
-    public const ATTENDANCE_STATUS = ['2' => 'present', '1' => 'absent', '3' => 'late'];
+    public const ATTENDANCE_STATUS = ['1' => 'present', '2' => 'absent', '3' => 'late', '4' => 'excused'];
 
     /** Period names → ordinal («الحصة الثالثة», «الحصه الاولى», «3»). */
     private const ORDINALS = [

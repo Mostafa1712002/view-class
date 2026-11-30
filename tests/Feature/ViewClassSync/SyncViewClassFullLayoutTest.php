@@ -154,11 +154,11 @@ class SyncViewClassFullLayoutTest extends TestCase
         ]]);
         $put('900/table__Lectures.index.json', [['id' => 1, 'subect_id' => 61, 'teacher_id' => 41, 'class_id' => 21]]);
         $put('900/table__attendees.period.report.json', [
-            $att(['id' => 1, 'period_id' => 800, 'period' => 'الحصة الثالثة', 'period_start_time' => '09:00:00', 'attendance_type' => '2', 'attendance_date' => '2026-11-01']),
-            $att(['id' => 2, 'period_id' => 801, 'attendance_type' => '1', 'attendance_date' => '2026-11-01']),
+            $att(['id' => 1, 'period_id' => 800, 'period' => 'الحصة الثالثة', 'period_start_time' => '09:00:00', 'attendance_type' => '1', 'attendance_date' => '2026-11-01']),
+            $att(['id' => 2, 'period_id' => 801, 'attendance_type' => '2', 'attendance_date' => '2026-11-01']),
         ]);
         $put('900/table__attendees.day.report.json', [
-            $att(['id' => 3, 'attendance_type' => '1', 'excused' => 1, 'attendance_date' => '2025-10-01']),
+            $att(['id' => 3, 'attendance_type' => '2', 'excused' => 1, 'attendance_date' => '2025-10-01']),
         ]);
         $put('900/table__smart_class.index.json', [[
             'id' => 7, 'title' => 'درس', 'teacher_id' => 41, 'start_time' => '2026-10-01 10:00:00', 'class_period' => 40,
