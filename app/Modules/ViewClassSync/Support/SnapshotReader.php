@@ -121,6 +121,36 @@ final class SnapshotReader
         ksort($this->people);
     }
 
+    /**
+     * Role permission matrices (`roles/<source school id>.json`, the raw
+     * GET /api/request/schools.permissions answer) of the selected schools.
+     *
+     * @return array<int, array<int, list<array{0:string,1:string}>>> school id => source role id => granted [group, action]
+     */
+    public function roleMatrices(): array
+    {
+        $out = [];
+        foreach (array_keys($this->schools) as $sid) {
+            $file = "{$this->dir}/roles/{$sid}.json";
+            if (! is_file($file)) {
+                continue;
+            }
+            foreach (json_decode((string) file_get_contents($file), true)[1] ?? [] as $role) {
+                $granted = [];
+                foreach ($role['permissions_group'] ?? [] as $g) {
+                    foreach ($g['permissions'] ?? [] as $p) {
+                        if ((int) ($p['permition_id_value'] ?? 0) === 1) {
+                            $granted[] = [(string) $g['group_key'], trim((string) $p['permition'])];
+                        }
+                    }
+                }
+                $out[$sid][(int) $role['role_id']] = $granted;
+            }
+        }
+
+        return $out;
+    }
+
     /** DataTables rows of one school's endpoint (full layout), [] when absent. */
     public function table(int $sid, string $endpoint): array
     {

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Modules\ViewClassSync\Actions\SyncHistoryAction;
 use App\Modules\ViewClassSync\Actions\SyncPeopleAction;
 use App\Modules\ViewClassSync\Actions\SyncQuestionBanksAction;
+use App\Modules\ViewClassSync\Actions\SyncRolePermissionsAction;
 use App\Modules\ViewClassSync\Actions\SyncStructureAction;
 use App\Modules\ViewClassSync\DTOs\SyncReport;
 use App\Modules\ViewClassSync\Repositories\Contracts\ViewClassSyncRepository;
@@ -39,6 +40,7 @@ class SyncViewClassCommand extends Command
         $people = app(SyncPeopleAction::class, ['repo' => $repo]);
         $banks = app(SyncQuestionBanksAction::class, ['repo' => $repo]);
         $history = app(SyncHistoryAction::class, ['repo' => $repo]);
+        $rolePerms = app(SyncRolePermissionsAction::class, ['repo' => $repo]);
 
         $dir = (string) preg_replace('#^~#', (string) getenv('HOME'), (string) $this->argument('dir'));
         $dryRun = (bool) $this->option('dry-run');
@@ -48,11 +50,13 @@ class SyncViewClassCommand extends Command
         $this->info(($dryRun ? '[dry-run] ' : '').'Snapshot: '.count($src->schools).' schools, '.count($src->people).' people, '
             .count($src->banks).' banks');
 
-        $run = function () use ($structure, $people, $banks, $history, $src, $report, $dryRun) {
+        $run = function () use ($structure, $people, $banks, $history, $rolePerms, $src, $report, $dryRun) {
             $this->line('· structure');
             DB::transaction(fn () => $structure->execute($src, $report));
             $this->line('· people');
             $people->execute($src, $report, $dryRun);
+            $this->line('· staff title permissions (roles/*.json)');
+            $rolePerms->execute($src, $report);
             if (! $this->option('skip-questions')) {
                 $this->line('· question banks');
                 $banks->execute($src, $report, $dryRun);
@@ -105,7 +109,7 @@ class SyncViewClassCommand extends Command
             $global[] = [$entity, json_encode($s)];
         }
         foreach (['teacher', 'school-admin', 'staff', 'student', 'graduate', 'parent', 'grade', 'class', 'academic_year', 'term',
-            'class_period', 'attendance', 'virtual_class', 'announcement'] as $e) {
+            'class_period', 'attendance', 'virtual_class', 'announcement', 'title_permissions'] as $e) {
             $global[] = ["{$e} (all)", json_encode($report->entityTotals($e))];
         }
         $this->table(['entity', 'counts'], $global);

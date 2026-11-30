@@ -91,6 +91,9 @@ interface ViewClassSyncRepository
     /** Global job title id by slug; created (school_id NULL) when missing and $names [ar, en] are given. */
     public function jobTitleId(string $slug, ?array $names = null): ?int;
 
+    /** Make a job title hold exactly these permission slugs (scope school). Returns true when it changed. */
+    public function syncJobTitlePermissions(int $jobTitleId, array $slugs): bool;
+
     /** @return array<string, true> "student|class|date|period" of the attendance rows of these classes ('' = daily) */
     public function attendanceKeys(array $classIds): array;
 

@@ -17,6 +17,15 @@ python3 scripts/viewclass-sync/pull_questions.py ~/vc-snapshot/$(date +%F)  # qu
 The scripts switch the selected school of that session (your open tab follows) and put it back at the end.
 The snapshot holds minors' national ids: keep it outside the repo (dir is created `chmod 700`) and delete it after the import.
 
+### Staff role permissions
+
+The old platform's per-role permission matrix (المدارس → إدارة صلاحيات المدرسة) is read per school with
+`GET /api/request/schools.permissions`: `python3 scripts/viewclass-sync/pull_roles.py <snapshot>` saves each school's raw
+answer as `<snapshot>/roles/<source school id>.json`. On import, every «موظف» job title (supervisor, counselor, assistants…)
+gets exactly what its source role grants, mapped by `app/Modules/ViewClassSync/Support/SourcePermissionMap.php`
+(schools that differ → only the common part; managers/vices keep their school-admin role access). Groups we have no page for
+(canteen/المقصف, clinics, gates, screens) and admin-only groups (permissions, admins, job titles, login-as) map to nothing.
+
 ## 2. Import
 
 ```bash

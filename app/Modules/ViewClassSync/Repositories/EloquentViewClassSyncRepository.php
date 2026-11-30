@@ -296,6 +296,22 @@ final class EloquentViewClassSyncRepository implements ViewClassSyncRepository
         return $id ? $this->jobTitles[$slug] = (int) $id : null;
     }
 
+    public function syncJobTitlePermissions(int $jobTitleId, array $slugs): bool
+    {
+        $want = DB::table('permissions')->whereIn('slug', $slugs)->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        $have = DB::table('job_title_permissions')->where('job_title_id', $jobTitleId)->orderBy('permission_id')
+            ->pluck('permission_id')->map(fn ($id) => (int) $id)->all();
+        if ($want === $have) {
+            return false;
+        }
+        DB::table('job_title_permissions')->where('job_title_id', $jobTitleId)->delete();
+        DB::table('job_title_permissions')->insert(array_map(fn ($id) => [
+            'job_title_id' => $jobTitleId, 'permission_id' => $id, 'scope' => 'school', 'created_at' => now(), 'updated_at' => now(),
+        ], $want));
+
+        return true;
+    }
+
     public function attendanceKeys(array $classIds): array
     {
         $keys = [];

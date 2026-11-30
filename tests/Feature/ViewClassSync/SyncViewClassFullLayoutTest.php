@@ -56,6 +56,11 @@ class SyncViewClassFullLayoutTest extends TestCase
         $this->assertSame('admin_assistant', $clerk->jobTitle->slug);
         $this->assertSame(['staff'], $clerk->roles()->pluck('slug')->all());
 
+        // titles carry the source role's permissions; login-as / permissions / canteen never map
+        $this->assertSame(['behavior.view', 'students.create', 'students.view'],
+            $counselor->jobTitle->permissions()->orderBy('slug')->pluck('slug')->all());
+        $this->assertSame(['books.view'], $clerk->jobTitle->permissions()->pluck('slug')->all());
+
         // full class list: the empty class too
         $this->assertTrue(DB::table('classes')->where('name', 'فارغ')->exists());
 
@@ -148,6 +153,17 @@ class SyncViewClassFullLayoutTest extends TestCase
             ['id' => 52, 'name' => 'متعدد', 'username' => 'multi1', 'roles' => [$role(900, 5), $role(901, 14)]],
             ['id' => 53, 'name' => 'مساعد', 'username' => 'clerk1', 'roles' => [$role(900, 13)]],
         ]);
+        // source role matrix (roles/<school>.json): counselor (6) differs between schools → common part only
+        $perm = fn (string $group, array $on) => ['group_key' => $group, 'permissions' => array_map(
+            fn ($a) => ['permition' => $a, 'permition_id_value' => in_array($a, $on, true) ? 1 : 0], ['index', 'create', 'edit', 'delete', 'login_as'])];
+        $put('roles/900.json', [true, [
+            ['role_id' => 6, 'permissions_group' => [$perm('students', ['index', 'create', 'login_as']), $perm('behaviors', ['index', 'create']),
+                $perm('permissions', ['index', 'edit']), $perm('rests', ['index'])]],
+            ['role_id' => 13, 'permissions_group' => [$perm('books', ['index'])]],
+        ]]);
+        $put('roles/901.json', [true, [
+            ['role_id' => 6, 'permissions_group' => [$perm('students', ['index', 'create']), $perm('behaviors', ['index'])]],
+        ]]);
         $put('900/table__materials.schoolsMaterials.json', [[
             'id' => 61, 'title' => 'الرياضيات', 'title_en' => null, 'grade' => 'الأول الابتدائي', 'order' => 1,
             'teacherLecture' => [['class_id' => 21, 'user_id' => 41]],
