@@ -91,6 +91,7 @@ class SchoolController extends Controller
         // sync() with at most one id enforces "one complex per school".
         $school->compounds()->sync(array_filter([$compoundId]));
         $school->agents()->sync($agents);
+        $school->syncStageGrades();
 
         return redirect()->route('admin.schools.index')
             ->with('success', __('common.created_successfully'));
@@ -138,6 +139,9 @@ class SchoolController extends Controller
         $school->update($validated);
         $school->compounds()->sync(array_filter([$compoundId]));
         $school->agents()->sync($agents);
+        if ($school->wasChanged('stage')) {
+            $school->syncStageGrades();
+        }
 
         return redirect()->route('admin.schools.index')
             ->with('success', __('common.updated_successfully'));

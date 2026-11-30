@@ -39,27 +39,16 @@
         </div>
     @endif
 
-    {{-- Add grade level (= section) — picked from the fixed standard list --}}
-    <div class="card mb-3">
-        <div class="card-header"><h5 class="mb-0">@lang('schools.add_grade_level')</h5></div>
-        <div class="card-body">
-            <form action="{{ route('admin.schools.grade-levels.store', $school) }}" method="POST" class="row g-2 align-items-end">
-                @csrf
-                <div class="col-md-5">
-                    <label class="form-label">@lang('schools.grade_type')</label>
-                    <select name="grade_number" class="form-control" required>
-                        <option value="">— @lang('schools.grade_type') —</option>
-                        @foreach($standardGrades as $ordinal => $grade)
-                            <option value="{{ $ordinal }}">{{ $ordinal }} — {{ $grade['name'] }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <button class="btn btn-primary w-100"><i class="la la-plus"></i> @lang('common.create')</button>
-                </div>
-            </form>
+    @if(count($offStage))
+        <div class="alert alert-warning">
+            <div class="mb-1"><i class="la la-exclamation-triangle"></i> @lang('schools.off_stage_grades')</div>
+            <ul class="mb-0">
+                @foreach($offStage as $row)
+                    <li>{{ $row['name'] }} — @lang('schools.off_stage_counts', ['classes' => $row['classes'], 'students' => $row['students']])</li>
+                @endforeach
+            </ul>
         </div>
-    </div>
+    @endif
 
     <div class="card">
         <div class="card-body">
@@ -67,25 +56,15 @@
                 <table class="table table-bordered table-striped align-middle">
                     <thead>
                         <tr>
-                            <th>@lang('schools.grade_level_number')</th>
-                            <th>@lang('schools.grade_level_name')</th>
-                            <th>@lang('schools.stage')</th>
-                            <th>@lang('schools.classes_count')</th>
+                            <th>@lang('schools.migrate_grade')</th>
+                            <th>@lang('schools.view_classes')</th>
                             <th>@lang('common.actions')</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($sections as $section)
                             <tr>
-                                <td>
-                                    @if($section->grade_number)
-                                        <span class="badge badge-primary">{{ $section->grade_number }}</span>
-                                    @else
-                                        <span class="badge badge-warning">—</span>
-                                    @endif
-                                </td>
                                 <td>{{ $section->name }}</td>
-                                <td>@lang('schools.stage_'.$section->level)</td>
                                 <td>{{ $section->classes->count() }}</td>
                                 <td>
                                     <a href="{{ route('admin.schools.grade-levels.classes', [$school, $section]) }}" class="btn btn-sm btn-outline-primary">
@@ -94,22 +73,10 @@
                                     <a href="{{ route('manage.books.grades', ['school' => $school->id]) }}" class="btn btn-sm btn-outline-secondary">
                                         <i class="la la-book"></i> @lang('schools.books')
                                     </a>
-                                    {{-- Map an existing grade to a standard entry (assigns ordinal, keeps classes/students) --}}
-                                    <form action="{{ route('admin.schools.grade-levels.update', [$school, $section]) }}" method="POST" class="d-inline-flex align-items-center ml-1">
-                                        @csrf
-                                        @method('PUT')
-                                        <select name="grade_number" class="form-control form-control-sm d-inline-block" style="width:auto" required>
-                                            <option value="">@lang('schools.map_to_standard')</option>
-                                            @foreach($standardGrades as $ordinal => $grade)
-                                                <option value="{{ $ordinal }}" @selected($section->grade_number === $ordinal)>{{ $ordinal }} — {{ $grade['name'] }}</option>
-                                            @endforeach
-                                        </select>
-                                        <button class="btn btn-sm btn-outline-success ml-1" title="@lang('common.save')"><i class="la la-save"></i></button>
-                                    </form>
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="text-center text-muted">@lang('schools.no_grades_yet')</td></tr>
+                            <tr><td colspan="3" class="text-center text-muted">@lang('schools.no_grades_yet')</td></tr>
                         @endforelse
                     </tbody>
                 </table>

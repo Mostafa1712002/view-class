@@ -7,7 +7,6 @@ use App\Models\ClassRoom;
 use App\Models\School;
 use App\Models\Section;
 use App\Models\User;
-use App\Modules\Promotion\Support\StandardGrades;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -17,75 +16,16 @@ class SchoolGradeLevelController extends Controller
     public function index(School $school)
     {
         $sections = $school->sections()
-            ->with(['classes' => fn($q) => $q->withCount('students')])
+            ->with(['classes' => fn ($q) => $q->withCount('students')])
             ->orderBy('grade_number')
             ->orderBy('level')
             ->orderBy('name')
             ->get();
 
-        $standardGrades = StandardGrades::all();
+        // Grades come from the school's stage (SchoolController); this page only reports.
+        $offStage = $school->syncStageGrades(dryRun: true)['off_stage'];
 
-        return view('admin.schools.grade_levels.index', compact('school', 'sections', 'standardGrades'));
-    }
-
-    public function storeSection(Request $request, School $school)
-    {
-        // Grades are picked from the fixed standard list (نوع الصف الدراسي). The
-        // chosen ordinal drives name + level; gender stays on the class (card #C1).
-        $validated = $request->validate([
-            'grade_number' => ['required', 'integer', Rule::in(array_keys(StandardGrades::all()))],
-        ]);
-        $ordinal = (int) $validated['grade_number'];
-
-        if ($this->gradeNumberTaken($school, $ordinal)) {
-            return back()->with('error', __('schools.grade_number_taken'));
-        }
-
-        $grade = StandardGrades::get($ordinal);
-        Section::create([
-            'school_id' => $school->id,
-            'name' => $grade['name'],
-            'level' => $grade['level'],
-            'grade_number' => $ordinal,
-        ]);
-
-        return back()->with('success', __('common.created_successfully'));
-    }
-
-    /**
-     * Map an existing (legacy) grade to a standard entry — assigns the ordinal
-     * and syncs name/level. Classes and students are left untouched.
-     */
-    public function updateSection(Request $request, School $school, Section $section)
-    {
-        abort_unless($section->school_id === $school->id, 404);
-
-        $validated = $request->validate([
-            'grade_number' => ['required', 'integer', Rule::in(array_keys(StandardGrades::all()))],
-        ]);
-        $ordinal = (int) $validated['grade_number'];
-
-        if ($this->gradeNumberTaken($school, $ordinal, $section->id)) {
-            return back()->with('error', __('schools.grade_number_taken'));
-        }
-
-        $grade = StandardGrades::get($ordinal);
-        $section->update([
-            'name' => $grade['name'],
-            'level' => $grade['level'],
-            'grade_number' => $ordinal,
-        ]);
-
-        return back()->with('success', __('common.updated_successfully'));
-    }
-
-    /** Duplicate ordinal guard — gender-agnostic, per school (card #C1). */
-    private function gradeNumberTaken(School $school, int $ordinal, ?int $ignoreId = null): bool
-    {
-        return Section::where('school_id', $school->id)
-            ->where('grade_number', $ordinal)
-            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
-            ->exists();
+        return view('admin.schools.grade_levels.index', compact('school', 'sections', 'offStage'));
     }
 
     public function showClasses(School $school, Section $section)
@@ -100,7 +40,7 @@ class SchoolGradeLevelController extends Controller
 
         $academicYears = $school->academicYears()->orderByDesc('start_date')->get();
         $teachers = User::where('school_id', $school->id)
-            ->whereHas('roles', fn($r) => $r->where('slug', 'teacher'))
+            ->whereHas('roles', fn ($r) => $r->where('slug', 'teacher'))
             ->get();
 
         return view('admin.schools.grade_levels.classes', compact('school', 'section', 'classes', 'academicYears', 'teachers'));
@@ -141,6 +81,7 @@ class SchoolGradeLevelController extends Controller
             return back()->with('error', __('schools.class_has_students'));
         }
         $class->delete();
+
         return back()->with('success', __('common.deleted_successfully'));
     }
 
@@ -166,7 +107,7 @@ class SchoolGradeLevelController extends Controller
 
         $academicYears = $school->academicYears()->orderByDesc('start_date')->get();
         $teachers = User::where('school_id', $school->id)
-            ->whereHas('roles', fn($r) => $r->where('slug', 'teacher'))
+            ->whereHas('roles', fn ($r) => $r->where('slug', 'teacher'))
             ->get();
 
         return view('admin.schools.grade_levels.class_edit', compact('school', 'section', 'class', 'academicYears', 'teachers'));
@@ -219,12 +160,12 @@ class SchoolGradeLevelController extends Controller
         );
 
         $students = $class->students()->with('roles')->paginate(20);
-        $otherClasses = ClassRoom::whereHas('section', fn($q) => $q->where('school_id', $school->id))
+        $otherClasses = ClassRoom::whereHas('section', fn ($q) => $q->where('school_id', $school->id))
             ->where('id', '!=', $class->id)
             ->with('section')
             ->get();
         $availableStudents = User::where('school_id', $school->id)
-            ->whereHas('roles', fn($r) => $r->where('slug', 'student'))
+            ->whereHas('roles', fn ($r) => $r->where('slug', 'student'))
             ->whereDoesntHave('enrolledClasses')
             ->get();
 
@@ -241,6 +182,7 @@ class SchoolGradeLevelController extends Controller
         $validated = $request->validate(['student_id' => 'required|exists:users,id']);
 
         $class->students()->syncWithoutDetaching([$validated['student_id']]);
+
         return back()->with('success', __('schools.student_added'));
     }
 

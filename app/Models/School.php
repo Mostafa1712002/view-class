@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Modules\Promotion\Support\StandardGrades;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -125,6 +126,48 @@ class School extends Model
                 ClassRoom::whereIn('section_id', $school->sections()->select('id'))->update(['gender' => $school->student_gender]);
             }
         });
+    }
+
+    /**
+     * Make sure the school has every standard grade of its stage (1-6 primary,
+     * 7-9 intermediate, 10-12 secondary). Only ever ADDS sections — existing
+     * rows are never renamed or deleted; they come back as report entries.
+     * A legacy unnumbered section whose name already is a standard grade name
+     * blocks creating that grade (it needs standardization, not a twin).
+     *
+     * @return array{added:list<string>,twin:list<string>,off_stage:list<array{name:string,classes:int,students:int}>}
+     */
+    public function syncStageGrades(bool $dryRun = false): array
+    {
+        $report = ['added' => [], 'twin' => [], 'off_stage' => []];
+        $sections = $this->sections()->withCount('classes')->get();
+
+        foreach (StandardGrades::all() as $ordinal => $grade) {
+            if ($grade['level'] !== $this->stage || $sections->contains('grade_number', $ordinal)) {
+                continue;
+            }
+            $twin = $sections->first(fn ($s) => $s->grade_number === null
+                && in_array(trim((string) $s->name), [$grade['name'], $grade['label']], true));
+            if ($twin) {
+                $report['twin'][] = $twin->name;
+
+                continue;
+            }
+            if (! $dryRun) {
+                $this->sections()->create(['name' => $grade['name'], 'level' => $grade['level'], 'grade_number' => $ordinal]);
+            }
+            $report['added'][] = $grade['name'];
+        }
+
+        foreach ($sections as $s) {
+            $level = $s->grade_number ? StandardGrades::level($s->grade_number) : $s->level;
+            if ($this->stage && $level !== $this->stage) {
+                $students = ClassRoom::where('section_id', $s->id)->withCount('students')->get()->sum('students_count');
+                $report['off_stage'][] = ['name' => $s->name, 'classes' => $s->classes_count, 'students' => $students];
+            }
+        }
+
+        return $report;
     }
 
     public function sections(): HasMany
