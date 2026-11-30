@@ -24,6 +24,7 @@ class QuestionBank extends Model
         'status',
         'source',
         'grade_level',
+        'semester_id',
         'category_type',
         'is_ana_qudurat_linkable',
         'exportable',
@@ -85,6 +86,11 @@ class QuestionBank extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    public function term(): BelongsTo
+    {
+        return $this->belongsTo(AcademicTerm::class, 'semester_id');
     }
 
     /**

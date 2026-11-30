@@ -159,12 +159,7 @@
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="form-label">@lang('question_banks.batch_term')</label>
-                        <input type="text" name="term" value="{{ old('term') }}"
-                               class="form-control @error('term') is-invalid @enderror"
-                               placeholder="@lang('question_banks.batch_term_placeholder')">
-                        @error('term')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
+                        @include('admin.question-banks._term-select', ['selected' => old('semester_id')])
                     </div>
                 </div>
             </div>

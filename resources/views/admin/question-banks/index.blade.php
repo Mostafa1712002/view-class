@@ -441,11 +441,9 @@
                         <th>@lang('question_banks.col_visibility')</th>
                         <th>@lang('question_banks.col_school')</th>
                         <th>@lang('question_banks.col_subject')</th>
-                        <th>@lang('question_banks.col_category')</th>
                         <th>@lang('question_banks.col_creator')</th>
                         <th>@lang('question_banks.col_questions_count')</th>
                         <th>@lang('question_banks.col_status')</th>
-                        <th>@lang('question_banks.col_linkable')</th>
                         <th>@lang('question_banks.col_created_at')</th>
                         <th class="text-{{ $isRtl ? 'start' : 'end' }}">@lang('question_banks.col_actions')</th>
                     </tr>
@@ -498,12 +496,9 @@
                                 @foreach($bank->subjects->take(1) as $s)
                                     <span class="qb-pill subject">{{ $s->name }}</span>
                                 @endforeach
+                                @php $termLabel = $bank->term?->name ?? ($bank->metadata['term'] ?? null); @endphp
+                                @if($termLabel)<div class="qb-secondary">{{ $termLabel }}</div>@endif
                             @endif
-                        </td>
-                        <td data-label="@lang('question_banks.col_category')">
-                            <span class="qb-secondary">
-                                {{ $bank->category_type ? ($categories[$bank->category_type] ?? $bank->category_type) : '—' }}
-                            </span>
                         </td>
                         <td data-label="@lang('question_banks.col_creator')">
                             <span class="qb-secondary">{{ $bank->creator->name ?? $bank->creator->username ?? '—' }}</span>
@@ -515,13 +510,6 @@
                             <span class="qb-pill status-{{ $status }}">
                                 <span class="dot"></span>{{ $statuses[$status] ?? $status }}
                             </span>
-                        </td>
-                        <td data-label="@lang('question_banks.col_linkable')">
-                            @if($bank->is_ana_qudurat_linkable)
-                                <span class="qb-pill status-active"><x-svg-icon name="link-45deg" :size="14" class="ic-success" /></span>
-                            @else
-                                <span class="qb-secondary">—</span>
-                            @endif
                         </td>
                         <td data-label="@lang('question_banks.col_created_at')">
                             <span class="qb-secondary">{{ optional($bank->created_at)->format('Y-m-d') }}</span>

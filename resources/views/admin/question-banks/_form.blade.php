@@ -112,14 +112,8 @@
             @error('grade_level')<div class="invalid-feedback">{{ $message }}</div>@enderror
         </div>
         <div class="col-md-6 mb-3">
-            <label class="form-label">@lang('question_banks.form.category_type')</label>
-            <select name="category_type" class="form-control @error('category_type') is-invalid @enderror">
-                <option value="">@lang('question_banks.category_none')</option>
-                @foreach($categories as $k => $label)
-                    <option value="{{ $k }}" @selected(old('category_type', $bank->category_type) === $k)>{{ $label }}</option>
-                @endforeach
-            </select>
-            @error('category_type')<div class="invalid-feedback">{{ $message }}</div>@enderror
+            <label class="form-label">@lang('question_banks.batch_term')</label>
+            @include('admin.question-banks._term-select', ['selected' => old('semester_id', $bank->semester_id)])
         </div>
     </div>
 </div>
@@ -158,35 +152,6 @@
                 </div>
             @endforeach
         @endif
-    </div>
-</div>
-
-<div class="qb-form-section">
-    <h3 class="qb-form-section__title">@lang('question_banks.form.section_future')</h3>
-    <div class="row">
-        <div class="col-12 mb-3">
-            <label class="qb-toggle">
-                <input type="hidden" name="is_ana_qudurat_linkable" value="0">
-                <input type="checkbox" name="is_ana_qudurat_linkable" value="1"
-                       {{ old('is_ana_qudurat_linkable', $bank->is_ana_qudurat_linkable) ? 'checked' : '' }}>
-                <span>@lang('question_banks.form.is_al_awwal_linkable')</span>
-            </label>
-        </div>
-        <div class="col-12 mb-3">
-            <label class="qb-toggle">
-                <input type="hidden" name="exportable" value="0">
-                <input type="checkbox" name="exportable" value="1"
-                       {{ old('exportable', $bank->exists ? $bank->exportable : true) ? 'checked' : '' }}>
-                <span>@lang('question_banks.form.exportable')</span>
-            </label>
-        </div>
-        <div class="col-md-6 mb-3">
-            <label class="form-label">@lang('question_banks.form.external_platform')</label>
-            <input type="text" name="external_platform" value="{{ old('external_platform', $bank->external_platform) }}"
-                   class="form-control @error('external_platform') is-invalid @enderror"
-                   placeholder="@lang('question_banks.form.external_platform_hint')">
-            @error('external_platform')<div class="invalid-feedback">{{ $message }}</div>@enderror
-        </div>
     </div>
 </div>
 

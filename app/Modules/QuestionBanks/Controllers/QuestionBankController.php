@@ -3,6 +3,8 @@
 namespace App\Modules\QuestionBanks\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicTerm;
+use App\Models\AcademicYear;
 use App\Models\QuestionBank;
 use App\Models\QuestionBankAccessRequest;
 use App\Models\School;
@@ -87,7 +89,6 @@ class QuestionBankController extends Controller
             'visibility' => QuestionBank::VISIBILITY_PRIVATE,
             'status' => QuestionBank::STATUS_ACTIVE,
             'source' => QuestionBank::SOURCE_MANUAL,
-            'is_ana_qudurat_linkable' => false,
         ]);
         $subjects = $this->subjectsForSchool($schoolId);
         $teachers = $this->teachersForSchool($schoolId);
@@ -99,6 +100,7 @@ class QuestionBankController extends Controller
             'subjects'     => $subjects,
             'teachers'     => $teachers,
             'shareSchools' => $shareSchools,
+            'terms'        => $this->termsForSchool($schoolId),
         ], $vocab));
     }
 
@@ -111,6 +113,7 @@ class QuestionBankController extends Controller
         return view('admin.question-banks.create-batch', array_merge([
             'subjects'     => $subjects,
             'shareSchools' => $this->schoolsForSharing(),
+            'terms'        => $this->termsForSchool($schoolId),
         ], $vocab));
     }
 
@@ -158,12 +161,9 @@ class QuestionBankController extends Controller
             'status'                  => $data['status'],
             'source'                  => QuestionBank::SOURCE_MANUAL,
             'grade_level'             => $data['grade_level'] ?? null,
-            'category_type'           => $data['category_type'] ?? null,
-            'is_ana_qudurat_linkable' => (bool) ($data['is_ana_qudurat_linkable'] ?? false),
-            'exportable'              => (bool) ($data['exportable'] ?? true),
+            'semester_id'             => $data['semester_id'] ?? null,
             // Only a super-admin can carve a bank into the owner («منصة الأول») tier.
             'is_owner_bank'           => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
-            'external_platform'       => $data['external_platform'] ?? null,
             'created_by'              => auth()->id(),
         ];
 
@@ -192,7 +192,7 @@ class QuestionBankController extends Controller
             'visibility'    => ['required', 'in:public,private'],
             'status'        => ['required', 'in:active,inactive,under_review,archived'],
             'grade_level'   => ['nullable', 'integer', 'min:1', 'max:12'],
-            'term'          => ['nullable', 'string', 'max:100'],
+            'semester_id'   => ['nullable', 'integer', $this->termRule()],
             'subject_ids'   => ['required', 'array', 'min:1'],
             'subject_ids.*' => ['integer', $subjectScope],
             'school_ids'    => ['nullable', 'array'],
@@ -208,7 +208,7 @@ class QuestionBankController extends Controller
         $skipExisting = (bool) ($data['skip_existing'] ?? true);
         $schoolIds    = $data['visibility'] === 'public' ? ($data['school_ids'] ?? []) : [];
         $memberRoles  = [];
-        $termValue    = $data['term'] ?? null;
+        $termId       = $data['semester_id'] ?? null;
 
         $created = 0;
         $skipped = 0;
@@ -228,8 +228,8 @@ class QuestionBankController extends Controller
                 ->where('grade_level', $data['grade_level'] ?? null)
                 ->whereHas('subjects', fn ($q) => $q->where('subjects.id', $subjectId));
 
-            if ($termValue !== null) {
-                $duplicateQuery->whereJsonContains('metadata->term', $termValue);
+            if ($termId !== null) {
+                $duplicateQuery->where('semester_id', $termId);
             }
 
             if ($duplicateQuery->exists()) {
@@ -248,9 +248,7 @@ class QuestionBankController extends Controller
                 'status'                  => $data['status'],
                 'source'                  => QuestionBank::SOURCE_MANUAL,
                 'grade_level'             => $data['grade_level'] ?? null,
-                'is_ana_qudurat_linkable' => false,
-                'exportable'              => true,
-                'metadata'                => $termValue ? ['term' => $termValue] : null,
+                'semester_id'             => $termId,
                 'created_by'              => auth()->id(),
             ];
 
@@ -282,6 +280,7 @@ class QuestionBankController extends Controller
             'subjects' => $subjects,
             'teachers' => $teachers,
             'shareSchools' => $shareSchools,
+            'terms'        => $this->termsForSchool($schoolId),
         ], $vocab));
     }
 
@@ -321,12 +320,14 @@ class QuestionBankController extends Controller
             'visibility' => $data['visibility'],
             'status' => $data['status'],
             'grade_level' => $data['grade_level'] ?? null,
-            'category_type' => $data['category_type'] ?? null,
-            'is_ana_qudurat_linkable' => (bool) ($data['is_ana_qudurat_linkable'] ?? false),
-            'exportable' => (bool) ($data['exportable'] ?? true),
+            'semester_id' => $data['semester_id'] ?? null,
             'is_owner_bank' => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
-            'external_platform' => $data['external_platform'] ?? null,
         ], $subjectIds, $memberRoles, $schoolIds);
+
+        // The repository drops nulls, so clearing the term needs an explicit write.
+        if (empty($data['semester_id'])) {
+            $bank->forceFill(['semester_id' => null])->save();
+        }
 
         return redirect()
             ->route('admin.question-banks.index')
@@ -555,10 +556,7 @@ class QuestionBankController extends Controller
             'is_owner_bank'           => ['nullable', 'boolean'],
             'status'                  => ['required', 'in:active,inactive,under_review,archived'],
             'grade_level'             => ['nullable', 'integer', 'min:1', 'max:12'],
-            'category_type'           => ['nullable', 'in:school,qudurat,verbal,quantitative,speed_reading,special_program'],
-            'is_ana_qudurat_linkable' => ['nullable', 'boolean'],
-            'exportable'              => ['nullable', 'boolean'],
-            'external_platform'       => ['nullable', 'string', 'max:100'],
+            'semester_id'             => ['nullable', 'integer', $this->termRule()],
             'subject_id'              => ['nullable', 'integer', 'exists:subjects,id'],
             'member_roles'            => ['nullable', 'array'],
             'member_roles.*'          => ['nullable', 'in:viewer,editor'],
@@ -576,6 +574,26 @@ class QuestionBankController extends Controller
     private function resolveSchoolForPayload(array $data): ?int
     {
         return $this->activeSchoolId();
+    }
+
+    /** Terms of the school's academic years (all schools for a super-admin without an active school). */
+    private function termsForSchool(?int $schoolId): \Illuminate\Support\Collection
+    {
+        return AcademicTerm::query()
+            ->with('academicYear:id,name,is_current')
+            ->whereHas('academicYear', fn ($q) => $schoolId !== null ? $q->where('school_id', $schoolId) : $q)
+            ->orderBy('academic_year_id', 'desc')->orderBy('sort_order')
+            ->get();
+    }
+
+    private function termRule()
+    {
+        $schoolId = $this->activeSchoolId();
+
+        return Rule::exists('academic_terms', 'id')->where(fn ($q) => $schoolId === null ? $q : $q->whereIn(
+            'academic_year_id',
+            AcademicYear::where('school_id', $schoolId)->select('id')
+        ));
     }
 
     private function subjectsForSchool(?int $schoolId): \Illuminate\Support\Collection

@@ -25,6 +25,8 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                 'subjects:id,name,name_en',
                 'school:id,name,name_en',
                 'creator:id,name,username',
+                'term:id,name,academic_year_id',
+                'term.academicYear:id,name',
             ])
             ->withCount(['questions', 'sharedSchools']);
 
