@@ -41,7 +41,10 @@ class SkillGradeTermWeekTest extends AwwalPlusPermissionsTest
         $this->getJson(route('admin.qb.skills.weeks', $term->id))->assertOk()->assertJsonPath('weeks.0.name', 'الأسبوع الأول');
         $this->getJson(route('admin.qb.skills.weeks', $foreign->id))->assertForbidden();
 
-        $base = ['name' => 'مهارة', 'skill_type' => 'normal', 'status' => 'active', 'grade_level' => 4];
+        $subject = \App\Models\Subject::factory()->create(['school_id' => $school->id, 'grade_levels' => [4, 5]]);
+        $this->get(route('admin.qb.skills.create'))->assertDontSee('مهارة الدرس')->assertDontSee('نوع المهارة')->assertDontSee('مهارة قدرات')->assertDontSee('مهارة تحصيلي');
+        $this->post(route('admin.qb.skills.store'), ['name' => 'س', 'status' => 'active', 'subject_id' => $subject->id, 'grade_level' => 9])->assertSessionHasErrors('grade_level');
+        $base = ['name' => 'مهارة', 'status' => 'active', 'subject_id' => $subject->id, 'grade_level' => 4];
         $this->post(route('admin.qb.skills.store'), $base + ['semester_id' => $foreign->id])->assertSessionHasErrors('semester_id');
         $this->post(route('admin.qb.skills.store'), $base + ['semester_id' => $other->id, 'week_id' => $week->id])->assertSessionHasErrors('week_id');
         $this->post(route('admin.qb.skills.store'), $base + ['semester_id' => $term->id, 'week_id' => $week->id])->assertSessionHasNoErrors();

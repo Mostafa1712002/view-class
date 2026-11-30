@@ -156,7 +156,7 @@ class QbScopeService
                 fn ($w) => $w->where('school_id', $schoolId)->orWhereNull('school_id')
             ))
             ->orderBy('name')
-            ->get(['id', 'name', 'name_en', 'school_id']);
+            ->get(['id', 'name', 'name_en', 'school_id', 'grade_levels']);
     }
 
     /**

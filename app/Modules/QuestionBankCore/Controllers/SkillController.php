@@ -5,7 +5,6 @@ namespace App\Modules\QuestionBankCore\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicTerm;
 use App\Models\ActivityLog;
-use App\Models\SubjectLesson;
 use App\Modules\QuestionBankCore\Actions\Import\ParseSkillsExcel;
 use App\Modules\QuestionBankCore\Models\SkillImportBatch;
 use App\Modules\QuestionBankCore\Repositories\Contracts\SkillRepository;
@@ -74,6 +73,7 @@ class SkillController extends Controller
 
         $schoolId = $this->scopedSchoolId();
         $data = $this->validateSkill($request);
+        $data['skill_type'] = 'normal'; // the type field was removed from the form (column kept)
         $data['school_id'] = $schoolId; // scope-stamped (null only for super-admin)
         $data['created_by'] = auth()->id();
 
@@ -97,7 +97,7 @@ class SkillController extends Controller
         abort_unless(auth()->user()->canDo('skills.edit'), 403);
 
         $skill = $this->loadScoped($skillId);
-        $data = $this->validateSkill($request);
+        $data = $this->validateSkill($request, $skill);
 
         $this->skills->update($skill, $data);
         ActivityLog::log('skills.edit', "تعديل مهارة (#{$skill->id})", $skill);
@@ -271,7 +271,7 @@ class SkillController extends Controller
         return response()->json(['weeks' => $this->scope->weeksForSemester($termId)->map(fn ($w) => ['id' => $w->id, 'name' => $w->name])->values()]);
     }
 
-    private function validateSkill(Request $request): array
+    private function validateSkill(Request $request, ?\App\Modules\QuestionBankCore\Models\Skill $existing = null): array
     {
         $schoolId = $this->scopedSchoolId();
         $termIds = $this->termsInScope($schoolId)->pluck('id')->all();
@@ -282,18 +282,23 @@ class SkillController extends Controller
             'grade_level' => ['nullable', 'integer', 'min:1', 'max:12'],
             'semester_id' => ['nullable', 'integer', Rule::in($termIds)],
             'week_id'     => ['nullable', 'integer', Rule::exists('study_weeks', 'id')->where('academic_term_id', (int) $request->input('semester_id'))],
-            'lesson_id'   => ['nullable', 'integer', 'exists:subject_lessons,id'],
-            'skill_type'  => ['required', 'in:normal,ability,tahsili,verbal,quantitative'],
-            'is_tahsili'  => ['nullable', 'boolean'],
-            'is_ability'  => ['nullable', 'boolean'],
             'status'      => ['required', 'in:active,inactive'],
         ], [
             'semester_id.in'  => 'الفصل الدراسي خارج نطاقك.',
             'week_id.exists'  => 'الأسبوع المختار لا يتبع الفصل الدراسي المختار.',
         ]);
 
+        // The grade must be one of the chosen subject's linked grades (an unchanged legacy value is tolerated on edit).
+        if (($data['grade_level'] ?? null) !== null) {
+            $subject = ! empty($data['subject_id']) ? \App\Models\Subject::find($data['subject_id']) : null;
+            $unchanged = $existing && (int) $existing->grade_level === (int) $data['grade_level'] && (int) $existing->subject_id === (int) ($data['subject_id'] ?? 0);
+            if (! $unchanged && ! array_key_exists((int) $data['grade_level'], $this->gradesFor($subject))) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['grade_level' => 'الصف الدراسي غير مرتبط بالمادة المختارة.']);
+            }
+        }
+
         // A cleared select must be written as NULL (the repository update keeps whatever is passed).
-        foreach (['subject_id', 'grade_level', 'semester_id', 'week_id', 'lesson_id'] as $k) {
+        foreach (['subject_id', 'grade_level', 'semester_id', 'week_id'] as $k) {
             $data[$k] = $data[$k] ?? null;
         }
 
@@ -308,24 +313,20 @@ class SkillController extends Controller
             'semesters' => $this->termsInScope($schoolId),
             'grades'    => __('question_banks.grades'),
             'weeks'     => $this->weeksFor((int) old('semester_id', $skill->semester_id) ?: null, $schoolId),
-            'types'     => $this->typeLabels(),
-            'lessons'   => $this->lessonsForSchool($schoolId),
+            'subjectGrades' => $this->scope->subjectsForSchool($schoolId)->mapWithKeys(fn ($s) => [$s->id => $this->gradesFor($s)]),
         ];
     }
 
-    private function lessonsForSchool(?int $schoolId): \Illuminate\Support\Collection
+    /** Grade options of a subject (its linked grade_levels; all grades when none are linked). */
+    private function gradesFor(?\App\Models\Subject $subject): array
     {
-        $subjectIds = $this->scope->subjectsForSchool($schoolId)->pluck('id');
-        if ($subjectIds->isEmpty()) {
-            return collect();
+        if (! $subject) {
+            return [];
         }
+        $all = __('question_banks.grades');
+        $linked = array_map('intval', $subject->grade_levels ?? []);
 
-        return SubjectLesson::query()
-            ->whereHas('unit', fn ($q) => $q->whereIn('subject_id', $subjectIds))
-            ->with('unit:id,subject_id,name_ar')
-            ->orderBy('unit_id')
-            ->orderBy('sort_order')
-            ->get();
+        return $linked === [] ? $all : array_intersect_key($all, array_flip($linked));
     }
 
     private function typeLabels(): array

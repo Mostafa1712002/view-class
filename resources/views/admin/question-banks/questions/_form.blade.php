@@ -82,17 +82,50 @@
             <input type="number" step="0.25" min="0" max="9999" name="points" class="form-control"
                    value="{{ old('points', $question->points ?? 1) }}" required>
         </div>
-        <div class="col-md-3 col-12">
-            <label class="form-label">@lang('questions.form.lesson')</label>
-            <select name="lesson_id" class="form-select">
-                <option value="">@lang('questions.form.lesson_placeholder')</option>
-                @foreach($lessons as $l)
-                    <option value="{{ $l->id }}" {{ (string)old('lesson_id', $question->lesson_id) === (string)$l->id ? 'selected' : '' }}>
-                        {{ $l->name_ar }}
-                    </option>
-                @endforeach
-            </select>
-        </div>
+        @if(! $bank->semester_id)
+            <div class="col-md-6 col-12">
+                <div class="alert alert-warning mb-0">حدّد الفصل الدراسي للبنك أولًا لاختيار الأسبوع والمهارة.
+                    <a href="{{ route('admin.question-banks.edit', $bank->id) }}">تعديل البنك</a></div>
+            </div>
+        @else
+            <div class="col-md-3 col-12">
+                <label class="form-label">الأسبوع</label>
+                <select name="week_id" id="q-week" class="form-select @error('week_id') is-invalid @enderror">
+                    <option value="">لا شيء</option>
+                    @foreach($weeks as $w)
+                        <option value="{{ $w->id }}" @selected((string) old('week_id', $question->week_id) === (string) $w->id)>{{ $w->name }}</option>
+                    @endforeach
+                </select>
+                @error('week_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+            </div>
+            <div class="col-md-3 col-12">
+                <label class="form-label">المهارة</label>
+                <select name="skill_id" id="q-skill" class="form-select @error('skill_id') is-invalid @enderror" data-skills='@json($skills)' data-current="{{ old('skill_id', $question->skill_id) }}">
+                    <option value="">لا شيء</option>
+                </select>
+                @error('skill_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+            </div>
+            <script>
+            (function () {
+                var week = document.getElementById('q-week'), skill = document.getElementById('q-skill');
+                var all = JSON.parse(skill.dataset.skills || '[]'), cur = skill.dataset.current;
+                function fill() {
+                    var keep = skill.value || cur;
+                    skill.innerHTML = '<option value="">لا شيء</option>';
+                    all.forEach(function (k) {
+                        // a skill tied to a week shows only for that week; a skill without a week shows always
+                        if (week.value && k.week_id && String(k.week_id) !== week.value && String(k.id) !== String(cur)) return;
+                        var o = document.createElement('option'); o.value = k.id; o.textContent = k.name;
+                        if (String(k.id) === String(keep)) o.selected = true;
+                        skill.appendChild(o);
+                    });
+                    cur = '';
+                }
+                week.addEventListener('change', fill);
+                fill();
+            })();
+            </script>
+        @endif
         <div class="col-md-2 col-6">
             <label class="form-label">@lang('questions.form.status')</label>
             <select name="status" class="form-select">

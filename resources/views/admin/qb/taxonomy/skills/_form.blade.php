@@ -6,16 +6,15 @@
     <div class="row g-3">
         <div class="col-md-3">
             <label class="form-label">المادة الدراسية</label>
-            <select name="subject_id" class="form-select">
+            <select name="subject_id" id="skill-subject" class="form-select">
                 <option value="">— لا شيء —</option>
                 @foreach($subjects as $s)<option value="{{ $s->id }}" @selected(old('subject_id', $skill->subject_id ?? null) == $s->id)>{{ $s->name }}</option>@endforeach
             </select>
         </div>
         <div class="col-md-3">
             <label class="form-label">الصف الدراسي</label>
-            <select name="grade_level" class="form-select">
+            <select name="grade_level" id="skill-grade" class="form-select" data-all='@json($subjectGrades)' data-current="{{ old('grade_level', $skill->grade_level ?? '') }}">
                 <option value="">— لا شيء —</option>
-                @foreach($grades as $g => $label)<option value="{{ $g }}" @selected((string) old('grade_level', $skill->grade_level ?? '') === (string) $g)>{{ $label }}</option>@endforeach
             </select>
         </div>
         <div class="col-md-3">
@@ -37,35 +36,6 @@
             <input type="text" name="name" class="form-control" value="{{ old('name', $skill->name ?? '') }}" required>
         </div>
         <div class="col-md-3">
-            <label class="form-label">مهارة الدرس</label>
-            <select name="lesson_id" class="form-select">
-                <option value="">— بدون درس —</option>
-                @foreach($lessons as $lesson)
-                    <option value="{{ $lesson->id }}" @selected(old('lesson_id', $skill->lesson_id ?? null) == $lesson->id)>
-                        {{ optional($lesson->unit)->name_ar ? optional($lesson->unit)->name_ar.' — ' : '' }}{{ $lesson->name_ar }}
-                    </option>
-                @endforeach
-            </select>
-        </div>
-        <div class="col-md-3">
-            <label class="form-label">نوع المهارة <span class="text-danger">*</span></label>
-            <select name="skill_type" class="form-select" required>
-                @foreach($types as $k => $label)<option value="{{ $k }}" @selected(old('skill_type', $skill->skill_type ?? 'normal') === $k)>{{ $label }}</option>@endforeach
-            </select>
-        </div>
-        <div class="col-md-3 d-flex align-items-center pt-3">
-            <label class="d-flex align-items-center gap-2 mb-0">
-                <input type="hidden" name="is_ability" value="0">
-                <input type="checkbox" name="is_ability" value="1" @checked(old('is_ability', $skill->is_ability ?? false))> مهارة قدرات
-            </label>
-        </div>
-        <div class="col-md-3 d-flex align-items-center pt-3">
-            <label class="d-flex align-items-center gap-2 mb-0">
-                <input type="hidden" name="is_tahsili" value="0">
-                <input type="checkbox" name="is_tahsili" value="1" @checked(old('is_tahsili', $skill->is_tahsili ?? false))> مهارة تحصيلي
-            </label>
-        </div>
-        <div class="col-md-3">
             <label class="form-label">الحالة</label>
             <select name="status" class="form-select">
                 <option value="active" @selected(old('status', $skill->status ?? 'active') === 'active')>نشط</option>
@@ -81,6 +51,20 @@
 
 <script>
 (function () {
+    var subject = document.getElementById('skill-subject'), grade = document.getElementById('skill-grade');
+    var byId = JSON.parse(grade.dataset.all || '{}');
+    function fillGrades(keep) {
+        var cur = keep ? grade.dataset.current : '';
+        grade.innerHTML = '<option value="">— لا شيء —</option>';
+        var opts = byId[subject.value] || {};
+        Object.keys(opts).forEach(function (k) {
+            var o = document.createElement('option'); o.value = k; o.textContent = opts[k];
+            if (String(k) === String(cur)) o.selected = true;
+            grade.appendChild(o);
+        });
+    }
+    fillGrades(true);
+    subject.addEventListener('change', function () { fillGrades(false); });
     var term = document.getElementById('skill-term'), week = document.getElementById('skill-week');
     term.addEventListener('change', function () {
         week.innerHTML = '<option value="">— لا شيء —</option>';

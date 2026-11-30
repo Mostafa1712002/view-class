@@ -25,7 +25,7 @@
 
     <div class="card">
         <div class="card-body">
-            @include('admin.question-banks.questions._form', ['bank' => $bank, 'question' => $question, 'lessons' => $lessons])
+            @include('admin.question-banks.questions._form', ['bank' => $bank, 'question' => $question, 'weeks' => $weeks, 'skills' => $skills])
         </div>
     </div>
 </div>

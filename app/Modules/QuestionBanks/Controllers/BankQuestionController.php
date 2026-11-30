@@ -5,7 +5,9 @@ namespace App\Modules\QuestionBanks\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
+use App\Models\StudyWeek;
 use App\Models\SubjectLesson;
+use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
@@ -132,9 +134,7 @@ class BankQuestionController extends Controller
             'status' => 'approved',
         ]);
 
-        $lessons = $this->lessonsForBank($bank);
-
-        return view('admin.question-banks.questions.create', compact('bank', 'question', 'lessons'));
+        return view('admin.question-banks.questions.create', ['bank' => $bank, 'question' => $question] + $this->classification($bank, $question));
     }
 
     public function store(Request $request, int $bankId): RedirectResponse
@@ -155,7 +155,8 @@ class BankQuestionController extends Controller
         }
 
         $bank->questions()->create([
-            'lesson_id' => $data['lesson_id'] ?? null,
+            'week_id' => $data['week_id'] ?? null,
+            'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
             'question_code' => $data['question_code'] ?? null,
             'question_content_type' => $this->resolveContentType($data, $attachmentPath, $isFullImage),
@@ -181,9 +182,8 @@ class BankQuestionController extends Controller
         $bank = $this->resolveBank($bankId);
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
         $this->authorizeQuestionModification($question, $bank);
-        $lessons = $this->lessonsForBank($bank);
 
-        return view('admin.question-banks.questions.edit', compact('bank', 'question', 'lessons'));
+        return view('admin.question-banks.questions.edit', ['bank' => $bank, 'question' => $question] + $this->classification($bank, $question));
     }
 
     public function update(Request $request, int $bankId, int $questionId): RedirectResponse
@@ -222,7 +222,7 @@ class BankQuestionController extends Controller
                 ->with('error', __('exam_bank.guard_used_published_edit_blocked'));
         }
 
-        $data = $this->validateQuestion($request, $bank, $question->id);
+        $data = $this->validateQuestion($request, $bank, $question->id, $question);
 
         $attachmentPath = $question->attachment_path;
         if ($request->boolean('remove_attachment') && $attachmentPath) {
@@ -242,7 +242,8 @@ class BankQuestionController extends Controller
         }
 
         $question->update([
-            'lesson_id' => $data['lesson_id'] ?? null,
+            'week_id' => $data['week_id'] ?? null,
+            'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
             'question_code' => $data['question_code'] ?? null,
             'question_content_type' => $this->resolveContentType($data, $attachmentPath, $isFullImage),
@@ -327,7 +328,7 @@ class BankQuestionController extends Controller
         return $bank;
     }
 
-    private function validateQuestion(Request $request, QuestionBank $bank, ?int $ignoreId = null): array
+    private function validateQuestion(Request $request, QuestionBank $bank, ?int $ignoreId = null, ?BankQuestion $existing = null): array
     {
         // A full-image question carries no text head, so the question code is the
         // only way to find it — make it mandatory there and optional otherwise.
@@ -351,7 +352,9 @@ class BankQuestionController extends Controller
             'difficulty' => ['nullable', 'integer', 'min:1', 'max:3'],
             'points' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'status' => ['nullable', 'in:draft,pending_review,approved,rejected,archived'],
-            'lesson_id' => ['nullable', 'integer', 'exists:subject_lessons,id'],
+            // Week must belong to the bank's term; skill to the bank's subject (unchanged legacy skill tolerated on edit).
+            'week_id' => ['nullable', 'integer', Rule::in($this->weeksForBank($bank)->pluck('id')->all())],
+            'skill_id' => ['nullable', 'integer', Rule::in(array_filter([...$this->skillsForBank($bank)->pluck('id')->all(), $existing?->skill_id]))],
             'attachment' => ['nullable', 'file', 'max:10240'],
             'remove_attachment' => ['nullable', 'boolean'],
             'options_ar' => ['nullable', 'array'],
@@ -369,6 +372,8 @@ class BankQuestionController extends Controller
         ], [
             'question_code.required' => __('questions.errors.code_required_image'),
             'question_code.unique'   => __('questions.errors.code_duplicate'),
+            'week_id.in'             => 'الأسبوع المختار لا يتبع الفصل الدراسي للبنك.',
+            'skill_id.in'            => 'المهارة المختارة لا تتبع مادة البنك.',
         ]);
     }
 
@@ -455,5 +460,48 @@ class BankQuestionController extends Controller
             ->orderBy('unit_id')
             ->orderBy('sort_order')
             ->get();
+    }
+
+    /** Data for the week + skill selects of the question form. */
+    private function classification(QuestionBank $bank, BankQuestion $question): array
+    {
+        $skills = $this->skillsForBank($bank);
+        if ($question->skill_id && ! $skills->contains('id', $question->skill_id) && ($own = Skill::find($question->skill_id))) {
+            $skills->push($own);
+        }
+
+        return [
+            'weeks' => $this->weeksForBank($bank),
+            'skills' => $skills->map(fn ($k) => ['id' => $k->id, 'name' => $k->name, 'week_id' => $k->week_id])->values(),
+        ];
+    }
+
+    /** Weeks of the bank's term (empty when the bank has no term). */
+    private function weeksForBank(QuestionBank $bank): \Illuminate\Support\Collection
+    {
+        if (! $bank->semester_id) {
+            return collect();
+        }
+
+        return StudyWeek::query()->where('academic_term_id', $bank->semester_id)->orderBy('sort_order')->get(['id', 'name']);
+    }
+
+    /** Active skills of the bank's subject(s), narrowed by the bank's grade/term when the skill carries them. */
+    private function skillsForBank(QuestionBank $bank): \Illuminate\Support\Collection
+    {
+        $subjectIds = $bank->subjects()->pluck('subjects.id');
+        if ($subjectIds->isEmpty()) {
+            return collect();
+        }
+        $schools = array_filter([$bank->school_id, $this->activeSchoolId()]);
+
+        return Skill::query()
+            ->whereIn('subject_id', $subjectIds)
+            ->where('status', 'active')
+            ->where(fn ($q) => $q->whereNull('school_id')->orWhereIn('school_id', $schools ?: [0]))
+            ->when($bank->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)))
+            ->when($bank->semester_id, fn ($q, $t) => $q->where(fn ($w) => $w->whereNull('semester_id')->orWhere('semester_id', $t)))
+            ->orderBy('name')
+            ->get(['id', 'name', 'week_id']);
     }
 }
