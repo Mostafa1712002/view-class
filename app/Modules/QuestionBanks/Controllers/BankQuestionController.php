@@ -441,7 +441,7 @@ class BankQuestionController extends Controller
      */
     private function lessonsForBank(QuestionBank $bank): \Illuminate\Support\Collection
     {
-        $subjectIds = $bank->subjects()->pluck('subjects.id');
+        $subjectIds = $bank->subjects()->orderBy('subjects.id')->limit(1)->pluck('subjects.id'); // main subject only
         if ($subjectIds->isEmpty()) {
             return collect();
         }

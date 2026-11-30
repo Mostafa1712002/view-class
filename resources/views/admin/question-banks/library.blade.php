@@ -38,7 +38,7 @@
                                 @if($bank->name_en)<small class="text-muted d-block">{{ $bank->name_en }}</small>@endif
                             </td>
                             <td>
-                                @foreach($bank->subjects as $s)
+                                @foreach($bank->subjects->take(1) as $s)
                                     <span class="badge bg-light text-dark">{{ $s->name }}</span>
                                 @endforeach
                             </td>

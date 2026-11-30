@@ -357,13 +357,6 @@
                 @endforeach
             </select>
 
-            <select name="source" class="form-control" onchange="this.form.submit()">
-                <option value="">@lang('question_banks.filter_source') — @lang('question_banks.filter_all')</option>
-                @foreach($sources as $k => $label)
-                    <option value="{{ $k }}" @selected(($filters['source'] ?? '') === $k)>{{ $label }}</option>
-                @endforeach
-            </select>
-
             <select name="subject_id" class="form-control" onchange="this.form.submit()">
                 <option value="">@lang('question_banks.filter_subject') — @lang('question_banks.filter_all')</option>
                 @foreach($subjects as $s)
@@ -462,7 +455,6 @@
                     @php
                         $visibility = $bank->visibility ?? 'private';
                         $status = $bank->status ?? 'active';
-                        $source = $bank->source ?? 'manual';
                         $isGeneral = $visibility === 'public';
                         $canEdit = $bank->is_owner_bank ? $isSuperAdmin : (! $isGeneral || $canManageGeneral);
                     @endphp
@@ -503,12 +495,9 @@
                             @if($bank->subjects->isEmpty())
                                 <span class="qb-secondary">—</span>
                             @else
-                                @foreach($bank->subjects->take(2) as $s)
+                                @foreach($bank->subjects->take(1) as $s)
                                     <span class="qb-pill subject">{{ $s->name }}</span>
                                 @endforeach
-                                @if($bank->subjects->count() > 2)
-                                    <span class="qb-secondary">+{{ $bank->subjects->count() - 2 }}</span>
-                                @endif
                             @endif
                         </td>
                         <td data-label="@lang('question_banks.col_category')">

@@ -66,15 +66,6 @@
             </select>
             @error('status')<div class="invalid-feedback">{{ $message }}</div>@enderror
         </div>
-        <div class="col-md-4 mb-3">
-            <label class="form-label">@lang('question_banks.form.source') <span class="text-danger">*</span></label>
-            <select name="source" class="form-control @error('source') is-invalid @enderror" required>
-                @foreach($sources as $k => $label)
-                    <option value="{{ $k }}" @selected(old('source', $bank->source ?? 'manual') === $k)>{{ $label }}</option>
-                @endforeach
-            </select>
-            @error('source')<div class="invalid-feedback">{{ $message }}</div>@enderror
-        </div>
     </div>
 </div>
 
@@ -129,23 +120,6 @@
                 @endforeach
             </select>
             @error('category_type')<div class="invalid-feedback">{{ $message }}</div>@enderror
-        </div>
-        <div class="col-12 mb-3">
-            <label class="form-label">@lang('question_banks.form.subjects')</label>
-            @php $selectedSubjects = old('subject_ids', $bank->subjects?->pluck('id')->all() ?? []); @endphp
-            @if($subjects->isEmpty())
-                <p class="text-muted small mb-0">—</p>
-            @else
-                <div class="qb-subject-grid">
-                    @foreach($subjects as $subject)
-                        <label class="qb-subject-chip">
-                            <input type="checkbox" name="subject_ids[]" value="{{ $subject->id }}" data-grades="{{ implode(',', (array) $subject->grade_levels) }}"
-                                   {{ in_array($subject->id, $selectedSubjects) ? 'checked' : '' }}>
-                            <span>{{ $subject->name }}@if($subject->name_en) <small class="text-muted">({{ $subject->name_en }})</small>@endif</span>
-                        </label>
-                    @endforeach
-                </div>
-            @endif
         </div>
     </div>
 </div>

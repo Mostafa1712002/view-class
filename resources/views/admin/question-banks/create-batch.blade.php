@@ -134,23 +134,6 @@
                             <div class="invalid-feedback">{{ $message }}</div>
                         @enderror
                     </div>
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label">@lang('question_banks.form.source') <span class="text-danger">*</span></label>
-                        <select name="source"
-                                class="form-control @error('source') is-invalid @enderror"
-                                required>
-                            {{-- Exclude legacy ana_qudurat from batch create --}}
-                            @foreach(array_filter($sources, fn($k) => $k !== 'ana_qudurat', ARRAY_FILTER_USE_KEY) as $k => $label)
-                                <option value="{{ $k }}"
-                                        @selected(old('source', 'manual') === $k)>
-                                    {{ $label }}
-                                </option>
-                            @endforeach
-                        </select>
-                        @error('source')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
                 </div>
             </div>
 

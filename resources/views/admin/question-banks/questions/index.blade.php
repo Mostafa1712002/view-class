@@ -103,7 +103,7 @@
     <div class="content-header-left col-12 mb-2">
         <div class="q-bank-title-row">
             <h2 class="content-header-title mb-0">{{ $bank->name_ar }}</h2>
-            @foreach($bank->subjects as $s)
+            @foreach($bank->subjects->take(1) as $s)
                 <span class="subj-chip">{{ $s->name }}</span>
             @endforeach
         </div>
@@ -145,13 +145,6 @@
                             @lang('question_banks.status_' . $bank->status)
                         </span>
                     </span>
-                    {{-- Source --}}
-                    @if($bank->source)
-                    <span>
-                        <x-svg-icon name="database-fill" :size="16" class="ic-navy" />
-                        @lang('question_banks.source_' . $bank->source)
-                    </span>
-                    @endif
                     {{-- Grade --}}
                     @if($bank->grade_level)
                     <span>

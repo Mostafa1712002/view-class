@@ -144,7 +144,7 @@ class QuestionBankController extends Controller
             $derivedNameEn = $data['name_en'] ?? null;
         }
 
-        $subjectIds  = $singleSubjectId ? [$singleSubjectId] : $request->input('subject_ids', []);
+        $subjectIds  = $singleSubjectId ? [(int) $singleSubjectId] : [];
         $memberRoles = $request->input('member_roles', []);
         $schoolIds   = $data['visibility'] === 'public' ? ($data['school_ids'] ?? []) : [];
 
@@ -156,16 +156,14 @@ class QuestionBankController extends Controller
             'is_library'              => false,
             'visibility'              => $data['visibility'],
             'status'                  => $data['status'],
-            'source'                  => $data['source'],
+            'source'                  => QuestionBank::SOURCE_MANUAL,
             'grade_level'             => $data['grade_level'] ?? null,
             'category_type'           => $data['category_type'] ?? null,
             'is_ana_qudurat_linkable' => (bool) ($data['is_ana_qudurat_linkable'] ?? false),
             'exportable'              => (bool) ($data['exportable'] ?? true),
             // Only a super-admin can carve a bank into the owner («منصة الأول») tier.
             'is_owner_bank'           => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
-            'external_platform'       => $data['source'] === QuestionBank::SOURCE_AL_AWWAL
-                                            ? 'al_awwal'
-                                            : ($data['external_platform'] ?? null),
+            'external_platform'       => $data['external_platform'] ?? null,
             'created_by'              => auth()->id(),
         ];
 
@@ -193,7 +191,6 @@ class QuestionBankController extends Controller
         $data = $request->validate([
             'visibility'    => ['required', 'in:public,private'],
             'status'        => ['required', 'in:active,inactive,under_review,archived'],
-            'source'        => ['required', 'in:manual,al_awwal,library,import'],
             'grade_level'   => ['nullable', 'integer', 'min:1', 'max:12'],
             'term'          => ['nullable', 'string', 'max:100'],
             'subject_ids'   => ['required', 'array', 'min:1'],
@@ -249,11 +246,10 @@ class QuestionBankController extends Controller
                 'is_library'              => false,
                 'visibility'              => $data['visibility'],
                 'status'                  => $data['status'],
-                'source'                  => $data['source'],
+                'source'                  => QuestionBank::SOURCE_MANUAL,
                 'grade_level'             => $data['grade_level'] ?? null,
                 'is_ana_qudurat_linkable' => false,
                 'exportable'              => true,
-                'external_platform'       => $data['source'] === QuestionBank::SOURCE_AL_AWWAL ? 'al_awwal' : null,
                 'metadata'                => $termValue ? ['term' => $termValue] : null,
                 'created_by'              => auth()->id(),
             ];
@@ -314,7 +310,7 @@ class QuestionBankController extends Controller
             abort(403, __('question_banks.error_general_forbidden'));
         }
 
-        $subjectIds = $request->input('subject_ids', []);
+        $subjectIds = ! empty($data['subject_id']) ? [(int) $data['subject_id']] : null;
         $memberRoles = $request->input('member_roles', []);
         $schoolIds = $becomingPublic ? ($data['school_ids'] ?? []) : [];
 
@@ -324,7 +320,6 @@ class QuestionBankController extends Controller
             'description' => $data['description'] ?? null,
             'visibility' => $data['visibility'],
             'status' => $data['status'],
-            'source' => $data['source'],
             'grade_level' => $data['grade_level'] ?? null,
             'category_type' => $data['category_type'] ?? null,
             'is_ana_qudurat_linkable' => (bool) ($data['is_ana_qudurat_linkable'] ?? false),
@@ -544,7 +539,6 @@ class QuestionBankController extends Controller
             // The owner («منصة الأول») tier is carved out of the other tabs.
             'is_owner_bank' => $tab === 'owner',
             'status'     => $statusFromTab,
-            'source'     => $request->get('source'),
             'subject_id' => $request->get('subject_id'),
             'grade_level' => $request->get('grade_level'),
             'creator_id' => $request->get('creator_id'),
@@ -560,15 +554,12 @@ class QuestionBankController extends Controller
             'visibility'              => ['required', 'in:public,private,owner'],
             'is_owner_bank'           => ['nullable', 'boolean'],
             'status'                  => ['required', 'in:active,inactive,under_review,archived'],
-            'source'                  => ['required', 'in:manual,al_awwal,library,import,ana_qudurat'],
             'grade_level'             => ['nullable', 'integer', 'min:1', 'max:12'],
             'category_type'           => ['nullable', 'in:school,qudurat,verbal,quantitative,speed_reading,special_program'],
             'is_ana_qudurat_linkable' => ['nullable', 'boolean'],
             'exportable'              => ['nullable', 'boolean'],
             'external_platform'       => ['nullable', 'string', 'max:100'],
             'subject_id'              => ['nullable', 'integer', 'exists:subjects,id'],
-            'subject_ids'             => ['nullable', 'array'],
-            'subject_ids.*'           => ['integer', 'exists:subjects,id'],
             'member_roles'            => ['nullable', 'array'],
             'member_roles.*'          => ['nullable', 'in:viewer,editor'],
             'school_ids'              => ['nullable', 'array'],
