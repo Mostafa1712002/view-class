@@ -142,8 +142,8 @@ return [
 
     // Tab labels
     'tab_all' => 'الكل',
-    'tab_general' => 'عام (شركة)',
-    'tab_private' => 'خاص (مدرسة)',
+    'tab_general' => 'عام',
+    'tab_private' => 'خاص',
     'tab_owner' => 'الأول بلس',
     'tab_under_review' => 'قيد المراجعة',
 
@@ -152,8 +152,8 @@ return [
     'col_linkable' => 'قابل للربط',
 
     // Scope display
-    'scope_company' => 'شركة — عام',
-    'scope_school' => 'مدرسة — خاص',
+    'scope_company' => 'عام',
+    'scope_school' => 'خاص',
     'scope_owner' => 'الأول بلس',
 
     // Approval notice

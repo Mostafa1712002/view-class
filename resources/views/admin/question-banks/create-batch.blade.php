@@ -106,6 +106,8 @@
                                 class="form-control @error('visibility') is-invalid @enderror"
                                 required>
                             @foreach($visibilities as $k => $label)
+                                {{-- Batch create stores public/private banks only (see storeBatch validation). --}}
+                                @continue($k === 'owner')
                                 <option value="{{ $k }}"
                                         @selected(old('visibility', 'private') === $k)>
                                     {{ $label }}

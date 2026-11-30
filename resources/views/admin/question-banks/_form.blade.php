@@ -49,6 +49,9 @@
             <small class="text-muted d-block mt-1">
                 <strong>@lang('question_banks.visibility_public'):</strong> @lang('question_banks.visibility_public_hint')<br>
                 <strong>@lang('question_banks.visibility_private'):</strong> @lang('question_banks.visibility_private_hint')
+                @if(auth()->user()?->isSuperAdmin())
+                    <br><strong>@lang('question_banks.tab_owner'):</strong> @lang('question_banks.form.is_owner_bank_hint')
+                @endif
                 @if($canManageGeneral)
                     <br><em class="text-warning"><i class="la la-info-circle"></i> @lang('question_banks.notice_general_approved_only')</em>
                 @endif
