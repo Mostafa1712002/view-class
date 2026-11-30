@@ -22,6 +22,9 @@ final class EloquentViewClassSyncRepository implements ViewClassSyncRepository
     /** @var array<string, int|null> */
     private array $roleIds = [];
 
+    /** @var array<string, int> */
+    private array $jobTitles = [];
+
     public function linkedId(string $entity, string|int $externalId): ?int
     {
         return $this->linkRow($entity, $externalId)[0] ?? null;
@@ -57,6 +60,7 @@ final class EloquentViewClassSyncRepository implements ViewClassSyncRepository
     public function forgetCache(): void
     {
         $this->links = [];
+        $this->jobTitles = []; // may have been created inside the rolled-back transaction
     }
 
     public function localIdLinked(string $entity, int $localId): bool
@@ -141,6 +145,9 @@ final class EloquentViewClassSyncRepository implements ViewClassSyncRepository
 
             return is_bool($v) ? (int) $v : $v;
         };
+        if ($current instanceof DateTimeInterface && is_string($new)) {
+            return $current->format(strlen($new) > 10 ? 'Y-m-d H:i:s' : 'Y-m-d') === $new;
+        }
         $a = $norm($current);
         $b = $norm($new);
         if (is_string($a) && is_string($b)) {
@@ -270,6 +277,67 @@ final class EloquentViewClassSyncRepository implements ViewClassSyncRepository
     public function currentTermId(int $yearId): ?int
     {
         return AcademicTerm::where('academic_year_id', $yearId)->where('is_current', true)->value('id');
+    }
+
+    public function jobTitleId(string $slug, ?array $names = null): ?int
+    {
+        if (isset($this->jobTitles[$slug])) {
+            return $this->jobTitles[$slug];
+        }
+        $id = DB::table('job_titles')->whereNull('school_id')->where('slug', $slug)->value('id');
+        if (! $id && $names) {
+            $id = DB::table('job_titles')->insertGetId([
+                'school_id' => null, 'slug' => $slug, 'name_ar' => $names[0], 'name_en' => $names[1], 'is_active' => true,
+                'sort_order' => (int) DB::table('job_titles')->whereNull('school_id')->max('sort_order') + 1,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return $id ? $this->jobTitles[$slug] = (int) $id : null;
+    }
+
+    public function attendanceKeys(array $classIds): array
+    {
+        $keys = [];
+        foreach (array_chunk($classIds, 200) as $chunk) {
+            DB::table('attendances')->whereIn('class_id', $chunk)
+                ->select(['id', 'student_id', 'class_id', 'date', 'period'])
+                ->orderBy('id')->chunk(20000, function ($rows) use (&$keys) {
+                    foreach ($rows as $r) {
+                        $keys[$r->student_id.'|'.$r->class_id.'|'.substr((string) $r->date, 0, 10).'|'.$r->period] = true;
+                    }
+                });
+        }
+
+        return $keys;
+    }
+
+    public function insertIgnore(string $table, array $rows): int
+    {
+        $n = 0;
+        foreach (array_chunk($rows, 1000) as $chunk) {
+            $n += DB::table($table)->insertOrIgnore($chunk);
+        }
+
+        return $n;
+    }
+
+    public function linkMany(string $entity, array $map): void
+    {
+        $rows = [];
+        foreach ($map as $external => $local) {
+            $rows[] = ['platform' => self::PLATFORM, 'entity' => $entity, 'external_id' => (string) $external,
+                'local_id' => $local, 'owned' => true, 'created_at' => now(), 'updated_at' => now()];
+            $this->links[$entity.'|'.$external] = [$local, true];
+        }
+        $this->insertIgnore('source_links', $rows);
+    }
+
+    public function schoolYears(int $schoolId): array
+    {
+        return AcademicYear::where('school_id', $schoolId)->get(['id', 'start_date', 'end_date'])
+            ->map(fn ($y) => ['id' => (int) $y->id, 'start' => $y->start_date->format('Y-m-d'), 'end' => $y->end_date->format('Y-m-d')])
+            ->all();
     }
 
     public function syncAnswers(Model $question, array $rows): bool

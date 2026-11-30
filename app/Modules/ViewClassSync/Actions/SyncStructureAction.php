@@ -2,6 +2,8 @@
 
 namespace App\Modules\ViewClassSync\Actions;
 
+use App\Models\AcademicTerm;
+use App\Models\AcademicYear;
 use App\Models\Book;
 use App\Models\ClassRoom;
 use App\Models\EducationalCompany;
@@ -43,6 +45,7 @@ final class SyncStructureAction
 
             [$yearId, $status] = $this->repo->currentYearId($schoolId, $yearName, $yearStart, $yearEnd, $termName);
             $report->add($sid, 'academic_year', $status);
+            $this->syncYears($src, $sid, $schoolId, $yearId, $report);
 
             $sectionGender = ($s['gender'] ?? null) === 'female' ? 'female' : 'male';
             foreach ($src->grades[$sid] ?? [] as $gradeName => $_) {
@@ -73,8 +76,8 @@ final class SyncStructureAction
                 [, $status] = $this->repo->syncLinked('class', $cid, ClassRoom::class, [
                     'section_id' => $sectionId, 'academic_year_id' => $yearId, 'name' => $c['name'],
                     'grade_level' => $g['grade_level'], 'gender' => $this->schoolGender($s),
-                    'capacity' => max(30, $classSizes[$cid] ?? 0),
-                ], ['is_active' => true]);
+                    'capacity' => max($c['capacity'] ?? 30, $classSizes[$cid] ?? 0, 1),
+                ], ['is_active' => $c['active'] ?? true]);
                 $report->add($sid, 'class', $status);
             }
 
@@ -110,6 +113,46 @@ final class SyncStructureAction
                     'description' => $b['description'], 'source' => 'external_url', 'external_url' => $b['url'],
                 ], ['is_active' => true, 'is_ministry' => false]);
                 $report->add($sid, 'book', $status);
+            }
+        }
+    }
+
+    /**
+     * Past years + every term (years.getList, full layout). The source's current year is
+     * linked to the local current year; past years are created non-current, so the current
+     * year/term the app works with never moves. Needed to date attendance history.
+     */
+    private function syncYears(SnapshotReader $src, int $sid, int $schoolId, int $currentYearId, SyncReport $report): void
+    {
+        foreach ($src->years as $yid => $y) {
+            if ($y['school'] !== $sid) {
+                continue;
+            }
+            if ($y['current']) {
+                if (! $this->repo->linkedId('year', $yid)) {
+                    $this->repo->link('year', $yid, $currentYearId, false);
+                }
+                $localYear = $currentYearId;
+            } else {
+                [, $start, $end] = $this->season($y['title']);
+                [$model, $status] = $this->repo->syncLinked('year', $yid, AcademicYear::class, [
+                    'school_id' => $schoolId, 'name' => $y['title'], 'start_date' => $start, 'end_date' => $end,
+                ], ['is_current' => false, 'is_active' => true]);
+                $report->add($sid, 'academic_year', $status);
+                $localYear = $model->getKey();
+            }
+            foreach ($y['seasons'] as $se) {
+                if ($se['current']) {
+                    if (! $this->repo->linkedId('term', $se['id']) && ($termId = $this->repo->currentTermId($localYear))) {
+                        $this->repo->link('term', $se['id'], $termId, false);
+                    }
+
+                    continue;
+                }
+                [, $status] = $this->repo->syncLinked('term', $se['id'], AcademicTerm::class, [
+                    'academic_year_id' => $localYear, 'name' => $se['title'], 'sort_order' => max(0, $se['sort']),
+                ], ['is_current' => false]);
+                $report->add($sid, 'term', $status);
             }
         }
     }

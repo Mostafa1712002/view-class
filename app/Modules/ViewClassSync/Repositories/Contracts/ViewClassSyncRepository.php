@@ -87,4 +87,19 @@ interface ViewClassSyncRepository
 
     /** Replace a question's answer rows when they differ. Returns true when replaced. */
     public function syncAnswers(Model $question, array $rows): bool;
+
+    /** Global job title id by slug; created (school_id NULL) when missing and $names [ar, en] are given. */
+    public function jobTitleId(string $slug, ?array $names = null): ?int;
+
+    /** @return array<string, true> "student|class|date|period" of the attendance rows of these classes ('' = daily) */
+    public function attendanceKeys(array $classIds): array;
+
+    /** Bulk insert, rows that hit a unique key are ignored. Returns rows inserted. */
+    public function insertIgnore(string $table, array $rows): int;
+
+    /** @param array<string|int, int> $map external id => local id, all owned */
+    public function linkMany(string $entity, array $map): void;
+
+    /** @return list<array{id:int,start:string,end:string}> academic years of a school */
+    public function schoolYears(int $schoolId): array;
 }

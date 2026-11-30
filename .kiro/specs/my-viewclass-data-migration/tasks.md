@@ -13,6 +13,12 @@
 - [x] Local E2E on `vc_sync_test` (fresh migrate + seed), 2026-11-30 snapshot:
       run 1 = 14,182 created / 0 failures (≈19 min, bcrypt dominates); run 2 = 0 created / 0 updated (47 s)
 - [x] Drop local test DBs
+- [x] Phase 2 (full crawl): layout support, graduates, all staff roles → job titles, full classes, years/terms,
+      class periods, attendance, virtual classes, announcements; `SyncViewClassFullLayoutTest` (7/7 pass)
+- [x] Local E2E on fresh `vc_sync_full_test`: 806,233 created / 0 failures; re-run 0 created / 0 updated (1.5 min)
+      — teachers 350 · staff 109 · students 5,045 · graduates 1,032 · parents 1,274 · classes 247 · years 137 · terms 321
+      · class periods 2,381 · attendance 793,726 · virtual classes 774 · announcements 161
+- [ ] Confirm attendance codes 1/2/3 with the client (inferred: absent/present/late)
 - [ ] rawaniedu: backup `rawani` → migrate → `storage:link` → dry run → real run (main session)
 - [ ] Delete the snapshot after the import (minors' national ids)
 

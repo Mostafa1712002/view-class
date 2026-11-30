@@ -25,6 +25,14 @@ final class SyncPeopleAction
 {
     private const ROLE_ORDER = ['student', 'teacher', 'school-admin', 'parent'];
 
+    /** Source roles with no seeded job title: created once, global (school_id NULL), by slug. */
+    private const NEW_TITLES = [
+        'admin_assistant' => ['مساعد إداري', 'Administrative Assistant'],
+        'admissions_officer' => ['مسؤول القبول والتسجيل', 'Admissions Officer'],
+        'coordinator' => ['منسق', 'Coordinator'],
+        'floor_supervisor' => ['مشرف دور', 'Floor Supervisor'],
+    ];
+
     private bool $dryRun = false;
 
     private ?string $dryRunHash = null;
@@ -71,11 +79,19 @@ final class SyncPeopleAction
     {
         [$user, $status, $owned] = $this->resolveUser($p, $report, $entity, $home);
 
+        $jobTitleId = $this->jobTitleId($src, $p);
         if ($owned) {
             [$sectionId, $classId] = $this->homeClass($p, $home);
             $attrs = $this->profileAttributes($p, $home) + ['school_id' => $schoolId];
             if (isset($p['roles']['student'])) {
                 $attrs += ['section_id' => $sectionId, 'class_room_id' => $classId];
+            }
+            if ($p['graduated_at']) {
+                // The app's graduate = graduated_at (Promotion) + inactive (StudentController filters/counts).
+                $attrs += ['graduated_at' => $p['graduated_at'], 'is_active' => false, 'status' => 'inactive'];
+            }
+            if ($jobTitleId) {
+                $attrs['job_title_id'] = $jobTitleId;
             }
             if ($this->repo->applyChanges($user, $attrs) && $status !== 'created') {
                 $status = 'updated';
@@ -97,6 +113,13 @@ final class SyncPeopleAction
         foreach (array_keys($p['admin_schools']) as $sid) {
             if ($localSchool = $this->repo->linkedId('school', $sid)) {
                 $this->repo->ensurePivot('admin_school', ['admin_id' => $user->id, 'school_id' => $localSchool]);
+                // Per-school titles (users.job_title_id holds one): same rows as the teacher permissions screen.
+                foreach (array_keys($p['staff_roles'][$sid] ?? []) as $roleId) {
+                    $this->repo->ensurePivot('teacher_assignments', [
+                        'user_id' => $user->id, 'school_id' => $localSchool, 'role_id' => $this->repo->roleId('school-admin'),
+                        'job_title_id' => $this->repo->jobTitleId(SnapshotReader::STAFF_ROLES[$roleId], self::NEW_TITLES[SnapshotReader::STAFF_ROLES[$roleId]] ?? null),
+                    ]);
+                }
             }
         }
 
@@ -259,8 +282,30 @@ final class SyncPeopleAction
         }
     }
 
+    /** One title per user: the most senior source role (roles.full_list power) across its schools. */
+    private function jobTitleId(SnapshotReader $src, array $p): ?int
+    {
+        $best = null;
+        foreach ($p['staff_roles'] as $roles) {
+            foreach (array_keys($roles) as $roleId) {
+                if ($best === null || [$src->rolePower[$roleId] ?? 0, -$roleId] > [$src->rolePower[$best] ?? 0, -$best]) {
+                    $best = $roleId;
+                }
+            }
+        }
+        if ($best === null) {
+            return null;
+        }
+        $slug = SnapshotReader::STAFF_ROLES[$best];
+
+        return $this->repo->jobTitleId($slug, self::NEW_TITLES[$slug] ?? null);
+    }
+
     private function mainRole(array $p): string
     {
+        if ($p['graduated_at']) {
+            return 'graduate';
+        }
         foreach (self::ROLE_ORDER as $role) {
             if (isset($p['roles'][$role])) {
                 return $role;

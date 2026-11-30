@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Modules\ViewClassSync\Actions\SyncHistoryAction;
 use App\Modules\ViewClassSync\Actions\SyncPeopleAction;
 use App\Modules\ViewClassSync\Actions\SyncQuestionBanksAction;
 use App\Modules\ViewClassSync\Actions\SyncStructureAction;
@@ -24,6 +25,7 @@ class SyncViewClassCommand extends Command
         {--school=* : only these source school ids}
         {--bank=* : only these source question bank ids}
         {--skip-questions : do not touch question banks}
+        {--skip-history : full-crawl snapshot: skip attendance / class periods / virtual classes / announcements}
         {--dry-run : count what would change, write nothing}';
 
     protected $description = 'Import/sync schools, users, subjects, question banks from a my.viewclass.com snapshot';
@@ -35,6 +37,7 @@ class SyncViewClassCommand extends Command
         $structure = app(SyncStructureAction::class, ['repo' => $repo]);
         $people = app(SyncPeopleAction::class, ['repo' => $repo]);
         $banks = app(SyncQuestionBanksAction::class, ['repo' => $repo]);
+        $history = app(SyncHistoryAction::class, ['repo' => $repo]);
 
         $dir = (string) preg_replace('#^~#', (string) getenv('HOME'), (string) $this->argument('dir'));
         $dryRun = (bool) $this->option('dry-run');
@@ -44,7 +47,7 @@ class SyncViewClassCommand extends Command
         $this->info(($dryRun ? '[dry-run] ' : '').'Snapshot: '.count($src->schools).' schools, '.count($src->people).' people, '
             .count($src->banks).' banks');
 
-        $run = function () use ($structure, $people, $banks, $src, $report, $dryRun) {
+        $run = function () use ($structure, $people, $banks, $history, $src, $report, $dryRun) {
             $this->line('· structure');
             DB::transaction(fn () => $structure->execute($src, $report));
             $this->line('· people');
@@ -52,6 +55,10 @@ class SyncViewClassCommand extends Command
             if (! $this->option('skip-questions')) {
                 $this->line('· question banks');
                 $banks->execute($src, $report, $dryRun);
+            }
+            if ($src->fullLayout && ! $this->option('skip-history')) {
+                $this->line('· history (class periods, attendance, virtual classes, announcements)');
+                $history->execute($src, $report, $dryRun);
             }
         };
 
@@ -96,7 +103,8 @@ class SyncViewClassCommand extends Command
         foreach ($report->counts['global'] ?? [] as $entity => $s) {
             $global[] = [$entity, json_encode($s)];
         }
-        foreach (['teacher', 'school-admin', 'student', 'parent'] as $e) {
+        foreach (['teacher', 'school-admin', 'student', 'graduate', 'parent', 'grade', 'class', 'academic_year', 'term',
+            'class_period', 'attendance', 'virtual_class', 'announcement'] as $e) {
             $global[] = ["{$e} (all)", json_encode($report->entityTotals($e))];
         }
         $this->table(['entity', 'counts'], $global);
@@ -107,6 +115,11 @@ class SyncViewClassCommand extends Command
         );
         if ($notes) {
             $this->table(['note', 'n'], $notes);
+        }
+        if ($src->fullLayout) {
+            // No target module here (clinic tables were dropped; no CRM / report-archive / coaching module).
+            $this->line('Archived only (kept in the snapshot, not imported): clinics.medicalReports, Coaching, Support,'
+                .' CustomerRM, adminreport.getReports, templates (certificates), rests, special_libraries, question banks (no questions in this layout).');
         }
         foreach (array_slice($report->failures, 0, 50) as $f) {
             $this->error($f);

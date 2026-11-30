@@ -68,4 +68,38 @@ The migrations don't run on sqlite, so run against a scratch MySQL DB (RefreshDa
 `DB_CONNECTION=mysql DB_DATABASE=<scratch> php artisan test --filter=SyncViewClassCommandTest`.
 
 ## Not imported
-Graduated students, staff roles other than the two admin roles, bank↔subject link (bank subjects are company-level and match no school subject), book files/covers (URL only), history (marks, attendance, …).
+Bank↔subject link (bank subjects are company-level and match no school subject), book files/covers (URL only).
+Phase 1 skipped graduates, other staff roles and history; phase 2 below imports them.
+
+## Phase 2 — full crawl (`snap-2026-11-30-full`, user: «عاوز كل حاجة تتنقل، حتى المتخرجين»)
+Layout: `<school>/table__<endpoint>.json` (DataTables rows) + `data__<endpoint>.json` (`[ok, payload]`), no `schools.json`,
+no `questions/`. `SnapshotReader` detects it and maps the old names (`students.json` → `table__student.getAll#graduated.json`, …);
+the old layout keeps working. Banks are not read from this layout (bank list only, no questions).
+Tests: `SyncViewClassFullLayoutTest` (same scratch-DB rule).
+
+| Source | Target | Key |
+|---|---|---|
+| student.getAll#graduated rows with `graduated` set | user + role student, `graduated_at` = source graduation date, `is_active=0`, `status=inactive`, no class (the app's graduate = Promotion's `graduated_at`; inactive keeps them out of active counts). Graduated in one school but active in another → stays an active student | source_links `user` |
+| users.users_list#all roles | role ids 3,4,5,6,7,9,13,14,16,19,23,25 → `school-admin` + `admin_school` + `users.job_title_id` (most senior by `roles.full_list` power) + one `teacher_assignments` row per school/title (the app's staff model, AdminController). 6 الموجه الطلابي → `counselor`. 13/23/25/7 have no seeded title → created global by slug (`admin_assistant`, `admissions_officer`, `coordinator`, `floor_supervisor`). 8 معلم → teacher; 11 ولي أمر → ignored (parents list). Never super-admin | source_links `user`; job_titles slug |
+| schools.getClasses (empty classes too) | sections + classes (capacity, is_active) | `grade` / `class` |
+| years.getList | past `academic_years` (non-current, Aug 1–Jun 30) + `academic_terms`; the source current year/term is linked to the local current ones (never moved) | `year` / `term` |
+| Lectures.index | `class_periods` | unique (school, teacher, class, subject) |
+| attendees.period.report | `attendances` (period rows) | unique (student, class, date, period) |
+| attendees.day.report | `attendances` period NULL (= the app's daily attendance) | deduped in code (NULL escapes the unique key) |
+| smart_class.index | `virtual_classes` (target: students of the parsed classes; past → ended) | `virtual_class` |
+| Advertisement.index | `announcements` per school (published only if active and not ended; every notify flag off) | `announcement` = `<school>:<id>` |
+
+Attendance:
+- `attendance_type` has no labels in the source. Inferred: 2 present, 1 absent, 3 late (the period report is a full roll call,
+  ~99% of enrolled per session; many students have only type-2 rows; only type 1 is ever excused). `excused=1` → `excused`.
+  Constant `SyncHistoryAction::ATTENDANCE_STATUS` — **to confirm with the client**.
+- `period_id` = a class timetable slot reused across dates. Its number = the ordinal in its name when free in that class,
+  else 21, 22, … (105k rows have no slot name). Kept in source_links `period` so later snapshots reuse it.
+- teacher = row author, else the Lectures teacher of subject+class; year = the school year containing the date.
+- `notified_parent = 1` so `attendance:send-daily-absence-messages` never picks history up. 1,000-row batch inserts.
+
+Archived only (no target module, or not meaningful here): clinics.medicalReports (clinic tables were dropped 2026-06-15; health
+data is not moved into free-text notes), Coaching (training programs, no per-student shape for counseling_cases), Support (tickets
+to the old vendor), CustomerRM (same parents + call counters), adminreport.getReports (generated letters), templates (2 certificate
+backgrounds on the old CDN), rests (2), special_libraries (1). Empty in the source: behavior, assessments, preparations (weekly
+plans), registerforms, canteen, the other clinic lists.

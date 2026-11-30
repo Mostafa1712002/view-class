@@ -25,6 +25,11 @@ php artisan vc:sync-viewclass ~/vc-snapshot/<date>                # real run
 php artisan vc:sync-viewclass ~/vc-snapshot/<date> --school=416   # one school (repeatable); --bank=<id> limits question banks
 ```
 
-Rules (details: `.kiro/specs/my-viewclass-data-migration/design.md`): students with `graduated = null` only;
-existing users are matched by national id / username and never get a new password; question images are
+A full-crawl snapshot (`<school>/table__*.json` + `data__*.json`) is detected automatically and also brings
+graduates, every staff role (job titles), the full class list, past years/terms, class periods, attendance history,
+virtual classes and announcements (`--skip-history` leaves the history out). It has no questions: import banks from a
+pull.py snapshot.
+
+Rules (details: `.kiro/specs/my-viewclass-data-migration/design.md`): graduates are imported inactive with
+`graduated_at`; existing users are matched by national id / username and never get a new password; question images are
 downloaded to the public disk (`php artisan storage:link` must exist); nothing is sent to anyone.
