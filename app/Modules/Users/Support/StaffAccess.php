@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Route;
  * MODULES: permission group => [index route, route-name prefixes]. Read by
  * CheckRole (entry gate) and the sidebar (staff menu), so both always agree.
  * Deliberately absent (self-escalation / tenant-wide): users.admins, roles,
- * job titles, settings, impersonation, libraries (role_permission-gated),
- * and exams/lessons/sms/schedules (their controllers deny non-admins inside), maintenance, activity logs, exports.
+ * job titles, settings, impersonation, maintenance, activity logs, exports,
+ * SMS provider setup (admin.sms-services, super-admin only).
  */
 final class StaffAccess
 {
@@ -59,7 +59,18 @@ final class StaffAccess
         'special_education'  => ['manage.special-education.index', ['manage.special-education.']],
         'special_programs'   => ['manage.special-programs.index', ['manage.special-programs.']],
         'weekly-plans'       => ['manage.weekly-plans.index', ['manage.weekly-plans.']],
+        'exams'              => ['admin.exams.index', ['admin.exams.', 'admin.exam-schedule.', 'admin.qb.exams.']],
+        'lessons'            => ['admin.lessons.index', ['admin.lessons.', 'admin.class-periods.']],
+        'schedules'          => ['manage.schedules.index', ['manage.schedules.', 'admin.school-schedule.']],
+        'libraries'          => ['admin.libraries.public.index', ['admin.libraries.']],
+        'sms'                => ['admin.sms.send', ['admin.sms.']],
     ];
+
+    /** Groups whose every route carries its own finer `permission:` / canDo check: the gate only needs `.view`. */
+    private const VIEW_GATED = ['sms'];
+
+    /** Menu entries whose index page needs more than `{group}.view`. */
+    private const MENU_PERMISSION = ['sms' => 'sms.send'];
 
     /** Roles that bypass this gate (they keep their normal access). */
     private const PRIVILEGED = ['super-admin', 'school-admin', 'teacher', 'student', 'parent'];
@@ -69,6 +80,16 @@ final class StaffAccess
         $slugs = $user->roles->pluck('slug'); // loaded once per request, canDo() calls this a lot
 
         return $slugs->contains(self::ROLE) && $slugs->intersect(self::PRIVILEGED)->isEmpty();
+    }
+
+    /**
+     * A staff-only user inside a page the gate already let them into: controllers that
+     * branch on "school admin vs own teacher data" treat them as the school's admin,
+     * scoped to users.school_id (never null → never all schools).
+     */
+    public static function actsAsSchoolAdmin(User $user): bool
+    {
+        return $user->school_id !== null && self::isStaffOnly($user);
     }
 
     /** Strict: only what the job title explicitly holds — no default-allow, no role grants. */
@@ -95,13 +116,16 @@ final class StaffAccess
         if ($module === null) {
             return null;
         }
+        if (in_array($module, self::VIEW_GATED, true)) {
+            return "{$module}.view";
+        }
         $action = substr($routeName, strrpos($routeName, '.') + 1);
         $read = in_array(strtoupper($method), ['GET', 'HEAD'], true);
 
         return $module.'.'.match (true) {
             in_array($action, ['create', 'store'], true) => 'create',
             in_array($action, ['edit', 'update'], true) => 'edit',
-            $action === 'destroy' => 'delete',
+            $action === 'destroy' || strtoupper($method) === 'DELETE' => 'delete',
             $read => 'view',
             default => 'edit', // ponytail: other writes need .edit; map finer actions here if a title needs them
         };
@@ -119,7 +143,7 @@ final class StaffAccess
     {
         $items = [];
         foreach (self::MODULES as $group => [$index, $prefixes]) {
-            if (Route::has($index) && self::granted($user, "{$group}.view")) {
+            if (Route::has($index) && self::granted($user, self::MENU_PERMISSION[$group] ?? "{$group}.view")) {
                 $items[] = [PermissionCatalog::MODULES[$group]['label'] ?? $group, route($index), $prefixes[0].'*'];
             }
         }

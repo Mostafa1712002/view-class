@@ -9,7 +9,7 @@ class LessonRequest extends FormRequest
     public function authorize(): bool
     {
         $user = $this->user();
-        return $user && ($user->isSuperAdmin() || $user->isSchoolAdmin());
+        return $user && ($user->isSuperAdmin() || $user->isSchoolAdmin() || \App\Modules\Users\Support\StaffAccess::actsAsSchoolAdmin($user));
     }
 
     public function rules(): array

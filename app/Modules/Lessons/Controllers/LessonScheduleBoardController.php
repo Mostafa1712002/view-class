@@ -19,7 +19,7 @@ class LessonScheduleBoardController extends Controller
     protected function authorizeAccess(): void
     {
         $user = auth()->user();
-        if (!$user || (!$user->isSuperAdmin() && !$user->isSchoolAdmin())) {
+        if (!$user || (!$user->isSuperAdmin() && !$user->isSchoolAdmin() && !\App\Modules\Users\Support\StaffAccess::actsAsSchoolAdmin($user))) {
             abort(403, trans('lessons_admin.errors.unauthorized'));
         }
     }

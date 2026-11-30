@@ -27,7 +27,11 @@ class RolePermission
             return redirect()->route('login');
         }
 
-        if ($user->isSuperAdmin() || $user->hasPermission($permission)) {
+        // Staff («موظف») hold no role grants: their job title is the only source (StaffAccess).
+        $staffOk = \App\Modules\Users\Support\StaffAccess::isStaffOnly($user) && $user->school_id !== null
+            && \App\Modules\Users\Support\StaffAccess::granted($user, $permission);
+
+        if ($user->isSuperAdmin() || $user->hasPermission($permission) || $staffOk) {
             return $next($request);
         }
 

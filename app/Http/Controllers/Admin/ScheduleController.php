@@ -27,7 +27,7 @@ class ScheduleController extends Controller
     protected function authorizeAccess()
     {
         $user = auth()->user();
-        if (!$user->isSuperAdmin() && !$user->isSchoolAdmin()) {
+        if (!$user->isSuperAdmin() && !$user->isSchoolAdmin() && !\App\Modules\Users\Support\StaffAccess::actsAsSchoolAdmin($user)) {
             abort(403, 'غير مصرح لك بالوصول');
         }
     }

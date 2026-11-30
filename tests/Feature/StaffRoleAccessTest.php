@@ -88,12 +88,48 @@ class StaffRoleAccessTest extends TestCase
         $broken = [];
         foreach (\App\Modules\Users\Support\StaffAccess::MODULES as $group => [$index]) {
             $without = $this->actingAs($this->staff([]))->get(route($index))->status();
-            $with = $this->actingAs($this->staff(["{$group}.view"]))->get(route($index))->status();
+            $with = $this->actingAs($this->staff(["{$group}.view", ...($group === 'sms' ? ['sms.send'] : [])]))->get(route($index))->status();
             if ($without !== 403 || $with === 403) {
                 $broken[] = "{$index}: without={$without} with={$with}";
             }
         }
         $this->assertSame([], $broken);
+    }
+
+    public function test_staff_exam_list_shows_the_whole_school_but_no_other_school(): void
+    {
+        $mine = School::factory()->create();
+        $user = $this->staff(['exams.view'], $mine->id);
+        $exam = function (int $school, string $title) {
+            $section = \App\Models\Section::factory()->create(['school_id' => $school]);
+            $class = \App\Models\ClassRoom::factory()->create(['section_id' => $section->id]);
+            \App\Models\Exam::factory()->create(['title' => $title, 'class_id' => $class->id,
+                'academic_year_id' => \App\Models\AcademicYear::factory()->create(['school_id' => $school])->id]);
+        };
+        $exam($mine->id, 'اختبار_مدرستي');
+        $exam(School::factory()->create()->id, 'اختبار_أخرى');
+
+        $this->actingAs($user)->get(route('admin.exams.index'))
+            ->assertOk()->assertSee('اختبار_مدرستي')->assertDontSee('اختبار_أخرى');
+    }
+
+    public function test_role_permission_routes_follow_the_title_and_delete_needs_delete(): void
+    {
+        $this->actingAs($this->staff(['libraries.view']))->get(route('admin.libraries.public.index'))->assertOk();
+        $this->actingAs($this->staff([]))->get(route('admin.libraries.public.index'))->assertForbidden();
+        $this->actingAs($this->staff(['libraries.view']))->get(route('admin.libraries.public.create'))->assertForbidden();
+
+        $this->assertSame('lessons.delete', \App\Modules\Users\Support\StaffAccess::permissionFor('admin.lessons.time-slots.destroy-all', 'DELETE'));
+        $this->assertSame('sms.view', \App\Modules\Users\Support\StaffAccess::permissionFor('admin.sms.templates.store', 'POST'));
+        $this->assertNull(\App\Modules\Users\Support\StaffAccess::permissionFor('admin.sms-services.index', 'GET'));
+    }
+
+    public function test_sms_pages_still_need_their_own_permission(): void
+    {
+        $user = $this->staff(['sms.view']);
+
+        $this->actingAs($user)->get(route('admin.sms.send'))->assertForbidden();          // needs sms.send too
+        $this->actingAs($this->staff(['sms.view', 'sms.send']))->get(route('admin.sms.send'))->assertOk();
     }
 
     public function test_backfill_attaches_staff_to_titled_users_without_a_role(): void

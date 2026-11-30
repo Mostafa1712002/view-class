@@ -30,6 +30,14 @@ class ExamController extends Controller
      * /teacher, admin.exams otherwise. Lets the shared exam views work from both
      * route groups without the teacher hitting the admin-only CheckRole gate.
      */
+    /** School admins and staff («موظف») the gate let in see every exam of their school; teachers only their own. */
+    private function managesSchoolExams(): bool
+    {
+        $user = Auth::user();
+
+        return $user->hasAnyRole(['super-admin', 'school-admin']) || \App\Modules\Users\Support\StaffAccess::actsAsSchoolAdmin($user);
+    }
+
     private function routePrefix(): string
     {
         return request()->routeIs('teacher.exams.*') ? 'teacher.exams' : 'admin.exams';
@@ -46,7 +54,7 @@ class ExamController extends Controller
             ->when($schoolId, fn ($q) => $q->whereHas('classRoom.section', fn ($s) => $s->where('school_id', $schoolId)));
 
         // Filter by teacher for non-admin users
-        if (!Auth::user()->hasAnyRole(['super-admin', 'school-admin'])) {
+        if (!$this->managesSchoolExams()) {
             $query->where('teacher_id', Auth::id());
         }
 
@@ -84,7 +92,7 @@ class ExamController extends Controller
         // Stats — show the same totals regardless of filters so tiles stay stable.
         $statsBase = Exam::query()
             ->when($schoolId, fn ($q) => $q->whereHas('classRoom.section', fn ($s) => $s->where('school_id', $schoolId)));
-        if (! Auth::user()->hasAnyRole(['super-admin', 'school-admin'])) {
+        if (! $this->managesSchoolExams()) {
             $statsBase->where('teacher_id', Auth::id());
         }
         $stats = [
@@ -455,7 +463,7 @@ class ExamController extends Controller
         abort_if($schoolId !== null && (int) $examSchoolId !== $schoolId, 404);
 
         $query = GradeReport::where('school_id', $examSchoolId);
-        if (! Auth::user()->hasAnyRole(['super-admin', 'school-admin'])) {
+        if (! $this->managesSchoolExams()) {
             abort_unless((int) $exam->teacher_id === Auth::id(), 403);
             $query->whereIn('class_id', $this->teachingClassIds(Auth::id()));
         }
@@ -525,7 +533,7 @@ class ExamController extends Controller
         }
 
         // Ownership: non-admins may only manage their own exams.
-        if (! Auth::user()->hasAnyRole(['super-admin', 'school-admin'])
+        if (! $this->managesSchoolExams()
             && $exam->teacher_id !== Auth::id()) {
             abort(403, 'هذا الاختبار لا يخصك.');
         }
