@@ -61,6 +61,9 @@ return [
     'category_speed_reading' => 'Speed reading',
     'category_none' => 'Uncategorized',
 
+    'required_subject' => 'Select a subject.',
+    'required_grade' => 'Select a grade.',
+    'required_term' => 'Select a term.',
     'grade_any' => 'Any',
     'grades' => [
         1 => 'Grade 1',
@@ -99,8 +102,11 @@ return [
         'grade_level' => 'Grade level',
         'category_type' => 'Content category',
         'subjects' => 'Linked subjects',
-        'editors' => 'Teachers allowed to add questions',
-        'viewers' => 'Teachers allowed to view only',
+        'editors' => 'Add & edit',
+        'viewers' => 'View only',
+        'member_in_both' => 'An account cannot be in both «View only» and «Add & edit».',
+        'member_search' => 'Search by name...',
+        'members_hint' => 'Pick several accounts. An account chosen in one field is removed from the other.',
         'role_none' => 'None',
         'role_viewer' => 'Viewer',
         'role_editor' => 'Editor',

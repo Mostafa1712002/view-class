@@ -25,9 +25,26 @@ final class AwwalPlusAccess
 
     public function canWriteBank(?User $user, QuestionBank $bank, ?int $activeSchoolId): bool
     {
-        return ! $bank->is_owner_bank
+        return $this->memberAllowsWrite($user, $bank) && (! $bank->is_owner_bank
             || $user?->isSuperAdmin()
-            || ($user && $bank->category_type !== QuestionBank::CATEGORY_SPECIAL_PROGRAM && $this->schoolAllowed($activeSchoolId));
+            || ($user && $bank->category_type !== QuestionBank::CATEGORY_SPECIAL_PROGRAM && $this->schoolAllowed($activeSchoolId)));
+    }
+
+    /**
+     * Bank-level «إضافة وتعديل» list: once a bank names people, only its editors, the creator,
+     * a super-admin and (when not listed as view-only) a school-admin may add or change content.
+     */
+    public function memberAllowsWrite(?User $user, QuestionBank $bank): bool
+    {
+        if (! $user || ! $bank->hasMemberList() || $user->isSuperAdmin() || (int) $bank->created_by === $user->id) {
+            return true;
+        }
+
+        return match ($bank->memberRoleOf($user)) {
+            'editor' => true,
+            'viewer' => false,
+            default => $user->isSchoolAdmin(),
+        };
     }
 
     public function canModifyQuestion(?User $user, BankQuestion $question, QuestionBank $bank, ?int $activeSchoolId): bool
@@ -42,13 +59,13 @@ final class AwwalPlusAccess
 
     public function canManageBank(?User $user, QuestionBank $bank): bool
     {
-        return ! $bank->is_owner_bank || $user?->isSuperAdmin();
+        return $this->memberAllowsWrite($user, $bank) && (! $bank->is_owner_bank || $user?->isSuperAdmin());
     }
 
     private function canModifyContent(?User $user, BankQuestion|Passage $content, QuestionBank $bank, ?int $activeSchoolId): bool
     {
-        return ! $bank->is_owner_bank
+        return $this->memberAllowsWrite($user, $bank) && (! $bank->is_owner_bank
             || $user?->isSuperAdmin()
-            || ($this->canWriteBank($user, $bank, $activeSchoolId) && $activeSchoolId !== null && (int) $content->creator?->school_id === $activeSchoolId);
+            || ($this->canWriteBank($user, $bank, $activeSchoolId) && $activeSchoolId !== null && (int) $content->creator?->school_id === $activeSchoolId));
     }
 }

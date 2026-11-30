@@ -121,6 +121,35 @@ class QuestionBank extends Model
         });
     }
 
+    /**
+     * Hide banks whose owner picked specific people («اطلاع فقط» / «إضافة وتعديل»)
+     * from everyone else, unless the bank is general (public). Admins and the creator always see them.
+     */
+    public function scopeAccessibleTo(Builder $query, ?User $user): Builder
+    {
+        if (! $user || $user->isSuperAdmin() || $user->isSchoolAdmin()) {
+            return $query;
+        }
+
+        return $query->where(fn (Builder $q) => $q
+            ->where('question_banks.visibility', self::VISIBILITY_PUBLIC)
+            ->orWhere('question_banks.created_by', $user->id)
+            ->orWhereDoesntHave('members')
+            ->orWhereHas('members', fn (Builder $m) => $m->where('users.id', $user->id)));
+    }
+
+    /** Role of $user on this bank's explicit list: 'viewer', 'editor' or null. */
+    public function memberRoleOf(User $user): ?string
+    {
+        return $this->members->firstWhere('id', $user->id)?->pivot->role;
+    }
+
+    /** True when owners restricted the bank to a named list (any viewer/editor chosen). */
+    public function hasMemberList(): bool
+    {
+        return $this->members->isNotEmpty();
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

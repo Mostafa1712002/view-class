@@ -142,10 +142,10 @@
                 <h3 class="qb-form-section__title">@lang('question_banks.form.section_education')</h3>
                 <div class="row">
                     <div class="col-md-6 mb-3">
-                        <label class="form-label">@lang('question_banks.batch_grade')</label>
+                        <label class="form-label">@lang('question_banks.batch_grade') <span class="text-danger">*</span></label>
                         <select name="grade_level" data-grade-source="subject_ids[]"
-                                class="form-control @error('grade_level') is-invalid @enderror">
-                            <option value="">@lang('question_banks.grade_any')</option>
+                                class="form-control @error('grade_level') is-invalid @enderror" required>
+                            <option value="">—</option>
                             @foreach($grades as $g => $label)
                                 <option value="{{ $g }}"
                                         @selected((string) old('grade_level') === (string) $g)>
@@ -158,7 +158,7 @@
                         @enderror
                     </div>
                     <div class="col-md-6 mb-3">
-                        <label class="form-label">@lang('question_banks.batch_term')</label>
+                        <label class="form-label">@lang('question_banks.batch_term') <span class="text-danger">*</span></label>
                         @include('admin.question-banks._term-select', ['selected' => old('semester_id')])
                     </div>
                 </div>

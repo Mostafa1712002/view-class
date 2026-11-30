@@ -18,6 +18,7 @@ use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class QuestionBankController extends Controller
@@ -148,7 +149,7 @@ class QuestionBankController extends Controller
         }
 
         $subjectIds  = $singleSubjectId ? [(int) $singleSubjectId] : [];
-        $memberRoles = $request->input('member_roles', []);
+        $memberRoles = $this->memberRolesFromRequest($data);
         $schoolIds   = $data['visibility'] === 'public' ? ($data['school_ids'] ?? []) : [];
 
         $payload = [
@@ -191,14 +192,14 @@ class QuestionBankController extends Controller
         $data = $request->validate([
             'visibility'    => ['required', 'in:public,private'],
             'status'        => ['required', 'in:active,inactive,under_review,archived'],
-            'grade_level'   => ['nullable', 'integer', 'min:1', 'max:12'],
-            'semester_id'   => ['nullable', 'integer', $this->termRule()],
+            'grade_level'   => ['required', 'integer', 'min:1', 'max:12'],
+            'semester_id'   => ['required', 'integer', $this->termRule()],
             'subject_ids'   => ['required', 'array', 'min:1'],
             'subject_ids.*' => ['integer', $subjectScope],
             'school_ids'    => ['nullable', 'array'],
             'school_ids.*'  => ['integer', 'exists:schools,id'],
             'skip_existing' => ['nullable', 'boolean'],
-        ]);
+        ], $this->requiredMessages());
 
         if ($data['visibility'] === 'public' && ! $this->canManageGeneralBanks()) {
             abort(403, __('question_banks.error_general_forbidden'));
@@ -310,7 +311,7 @@ class QuestionBankController extends Controller
         }
 
         $subjectIds = ! empty($data['subject_id']) ? [(int) $data['subject_id']] : null;
-        $memberRoles = $request->input('member_roles', []);
+        $memberRoles = $this->memberRolesFromRequest($data);
         $schoolIds = $becomingPublic ? ($data['school_ids'] ?? []) : [];
 
         $this->banks->update($bank, [
@@ -548,21 +549,54 @@ class QuestionBankController extends Controller
 
     private function validateBank(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name_ar'                 => ['nullable', 'string', 'max:255'],
             'name_en'                 => ['nullable', 'string', 'max:255'],
             'description'             => ['nullable', 'string', 'max:1000'],
             'visibility'              => ['required', 'in:public,private,owner'],
             'is_owner_bank'           => ['nullable', 'boolean'],
             'status'                  => ['required', 'in:active,inactive,under_review,archived'],
-            'grade_level'             => ['nullable', 'integer', 'min:1', 'max:12'],
-            'semester_id'             => ['nullable', 'integer', $this->termRule()],
-            'subject_id'              => ['nullable', 'integer', 'exists:subjects,id'],
-            'member_roles'            => ['nullable', 'array'],
-            'member_roles.*'          => ['nullable', 'in:viewer,editor'],
+            'grade_level'             => ['required', 'integer', 'min:1', 'max:12'],
+            'semester_id'             => ['required', 'integer', $this->termRule()],
+            'subject_id'              => ['required', 'integer', 'exists:subjects,id'],
+            'viewer_ids'              => ['nullable', 'array'],
+            'viewer_ids.*'            => ['integer', Rule::in($this->memberCandidateIds())],
+            'editor_ids'              => ['nullable', 'array'],
+            'editor_ids.*'            => ['integer', Rule::in($this->memberCandidateIds())],
             'school_ids'              => ['nullable', 'array'],
             'school_ids.*'            => ['integer', 'exists:schools,id'],
-        ]);
+        ], $this->requiredMessages());
+
+        // One account cannot be both view-only and add/edit.
+        if (array_intersect($data['viewer_ids'] ?? [], $data['editor_ids'] ?? [])) {
+            throw ValidationException::withMessages(['editor_ids' => __('question_banks.form.member_in_both')]);
+        }
+
+        return $data;
+    }
+
+    /** @return array<int,string> user id => 'viewer'|'editor' */
+    private function memberRolesFromRequest(array $data): array
+    {
+        return collect($data['viewer_ids'] ?? [])->mapWithKeys(fn ($id) => [(int) $id => 'viewer'])
+            ->union(collect($data['editor_ids'] ?? [])->mapWithKeys(fn ($id) => [(int) $id => 'editor']))
+            ->all();
+    }
+
+    private function memberCandidateIds(): array
+    {
+        return $this->teachersForSchool($this->activeSchoolId())->pluck('id')->all();
+    }
+
+    private function requiredMessages(): array
+    {
+        return [
+            'subject_id.required'  => __('question_banks.required_subject'),
+            'subject_ids.required' => __('question_banks.required_subject'),
+            'subject_ids.min'      => __('question_banks.required_subject'),
+            'grade_level.required' => __('question_banks.required_grade'),
+            'semester_id.required' => __('question_banks.required_term'),
+        ];
     }
 
     /**
@@ -614,7 +648,7 @@ class QuestionBankController extends Controller
         $query->whereHas('roles', function ($q) {
             $q->whereIn('slug', ['teacher', 'school-admin', 'super-admin']);
         });
-        return $query->orderBy('name')->limit(200)->get();
+        return $query->orderBy('name')->get();
     }
 
     /**

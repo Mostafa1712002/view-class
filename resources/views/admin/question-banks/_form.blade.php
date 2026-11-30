@@ -102,9 +102,9 @@
     <h3 class="qb-form-section__title">@lang('question_banks.form.section_education')</h3>
     <div class="row">
         <div class="col-md-6 mb-3">
-            <label class="form-label">@lang('question_banks.form.grade_level')</label>
-            <select name="grade_level" data-grade-source="subject_id" class="form-control @error('grade_level') is-invalid @enderror">
-                <option value="">@lang('question_banks.grade_any')</option>
+            <label class="form-label">@lang('question_banks.form.grade_level') <span class="text-danger">*</span></label>
+            <select name="grade_level" data-grade-source="subject_id" class="form-control @error('grade_level') is-invalid @enderror" required>
+                <option value="">—</option>
                 @foreach($grades as $g => $label)
                     <option value="{{ $g }}" @selected((string)old('grade_level', $bank->grade_level) === (string)$g)>{{ $label }}</option>
                 @endforeach
@@ -112,7 +112,7 @@
             @error('grade_level')<div class="invalid-feedback">{{ $message }}</div>@enderror
         </div>
         <div class="col-md-6 mb-3">
-            <label class="form-label">@lang('question_banks.batch_term')</label>
+            <label class="form-label">@lang('question_banks.batch_term') <span class="text-danger">*</span></label>
             @include('admin.question-banks._term-select', ['selected' => old('semester_id', $bank->semester_id)])
         </div>
     </div>
@@ -120,40 +120,51 @@
 
 <div class="qb-form-section">
     <h3 class="qb-form-section__title">@lang('question_banks.form.section_permissions')</h3>
+    @php
+        $viewerIds = collect(old('viewer_ids', $bank->exists ? $bank->members->where('pivot.role', 'viewer')->pluck('id')->all() : []))->map(fn ($i) => (int) $i)->all();
+        $editorIds = collect(old('editor_ids', $bank->exists ? $bank->members->where('pivot.role', 'editor')->pluck('id')->all() : []))->map(fn ($i) => (int) $i)->all();
+    @endphp
     <div class="row">
-        <div class="col-12 mb-2">
-            <small class="text-muted">@lang('question_banks.form.editors') / @lang('question_banks.form.viewers')</small>
-        </div>
-        @php
-            $memberRoles = old('member_roles', []);
-            if (empty($memberRoles) && $bank->exists) {
-                foreach ($bank->members as $m) { $memberRoles[$m->id] = $m->pivot->role; }
-            }
-        @endphp
-        @if($teachers->isEmpty())
-            <div class="col-12"><p class="text-muted small">—</p></div>
-        @else
-            @foreach($teachers as $teacher)
-                <div class="col-md-4 mb-2">
-                    <div class="qb-teacher-row">
-                        <span class="qb-teacher-name">{{ $teacher->name ?? $teacher->username }}</span>
-                        <select name="member_roles[{{ $teacher->id }}]" class="form-select form-select-sm">
-                            <option value="" {{ ($memberRoles[$teacher->id] ?? '') === '' ? 'selected' : '' }}>
-                                @lang('question_banks.form.role_none')
-                            </option>
-                            <option value="viewer" {{ ($memberRoles[$teacher->id] ?? '') === 'viewer' ? 'selected' : '' }}>
-                                @lang('question_banks.form.role_viewer')
-                            </option>
-                            <option value="editor" {{ ($memberRoles[$teacher->id] ?? '') === 'editor' ? 'selected' : '' }}>
-                                @lang('question_banks.form.role_editor')
-                            </option>
-                        </select>
-                    </div>
-                </div>
-            @endforeach
-        @endif
+        <div class="col-12 mb-2"><small class="text-muted">@lang('question_banks.form.members_hint')</small></div>
+        @foreach(['viewer_ids' => ['viewers', $viewerIds], 'editor_ids' => ['editors', $editorIds]] as $field => [$labelKey, $picked])
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="qb-{{ $field }}">@lang('question_banks.form.'.$labelKey)</label>
+                <select name="{{ $field }}[]" id="qb-{{ $field }}" multiple
+                        class="form-control qb-member-select @error($field) is-invalid @enderror"
+                        data-placeholder="@lang('question_banks.form.member_search')">
+                    @foreach($teachers as $teacher)
+                        <option value="{{ $teacher->id }}" @selected(in_array($teacher->id, $picked))>{{ $teacher->name ?? $teacher->username }}</option>
+                    @endforeach
+                </select>
+                @error($field)<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+            </div>
+        @endforeach
     </div>
 </div>
+
+@push('styles')
+<style>.qb-member-select + .select2 .select2-search--inline, .qb-member-select + .select2 .select2-search__field { width: 100% !important; margin: 0 !important; height: 32px; line-height: 32px; padding: 0 6px; }
+.qb-member-select + .select2 .select2-selection--multiple { min-height: 40px; }
+.qb-member-pair .select2-results__option[aria-disabled=true] { display: none; }</style>
+@endpush
+
+@push('scripts')
+<script>
+jQuery(function ($) {
+    var $v = $('#qb-viewer_ids'), $e = $('#qb-editor_ids');
+    $('.qb-member-select').select2({ theme: 'bootstrap4', width: '100%', dir: document.documentElement.dir || 'rtl', closeOnSelect: false });
+    $('.qb-member-select').each(function () { $(this).data('select2').$dropdown.addClass('qb-member-pair'); });
+    // An account picked in one field disappears from the other.
+    function hideTaken($from, $to) {
+        var taken = $from.val() || [];
+        $to.find('option').each(function () { this.disabled = taken.indexOf(this.value) !== -1; });
+    }
+    function sync() { hideTaken($v, $e); hideTaken($e, $v); }
+    $v.add($e).on('change', sync);
+    sync();
+});
+</script>
+@endpush
 
 <script>
 (function () {

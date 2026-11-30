@@ -98,7 +98,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             ->with(['subjects', 'members', 'sharedSchools:id,name,name_en', 'school:id,name,name_en', 'creator:id,name,username'])
             ->whereKey($id);
 
-        return $query->visibleToSchool($schoolId, includeOwner: true, includeLibrary: true)->first();
+        return $query->visibleToSchool($schoolId, includeOwner: true, includeLibrary: true)->accessibleTo(auth()->user())->first();
     }
 
     public function create(array $payload, array $subjectIds, array $memberRoles, array $schoolIds = []): QuestionBank
@@ -266,7 +266,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     private function baseQuery(?int $schoolId): Builder
     {
-        return QuestionBank::query()->where('is_library', false)->visibleToSchool($schoolId, includeOwner: true);
+        return QuestionBank::query()->where('is_library', false)->visibleToSchool($schoolId, includeOwner: true)->accessibleTo(auth()->user());
     }
 
     /**
