@@ -93,6 +93,26 @@ use App\Modules\Whatsapp\Repositories\Contracts\WhatsappSettingsRepository;
 use App\Modules\Whatsapp\Repositories\EloquentWhatsappSettingsRepository;
 use App\Modules\Whatsapp\Repositories\Contracts\RecipientRepository;
 use App\Modules\Whatsapp\Repositories\EloquentRecipientRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\TeacherReportRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentTeacherReportRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\TeacherActivityRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentTeacherActivityRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\TeacherScheduleRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentTeacherScheduleRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\StudentDetailsRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentStudentDetailsRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\PerformanceReportRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentPerformanceReportRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\PointsReportRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentPointsReportRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\LoginReportRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentLoginReportRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\AttendanceReportRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentAttendanceReportRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\PreferenceRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentPreferenceRepository;
+use App\Modules\ReportsCenter\Repositories\Contracts\ScopeRepository as ReportScopeRepository;
+use App\Modules\ReportsCenter\Repositories\EloquentScopeRepository as EloquentReportScopeRepository;
 use App\Modules\Attendance\Repositories\Contracts\AttendanceRepository;
 use App\Modules\Attendance\Repositories\EloquentAttendanceRepository;
 use App\Modules\Announcements\Repositories\Contracts\AnnouncementRepository;
@@ -152,6 +172,13 @@ class RepositoryServiceProvider extends ServiceProvider
         SurveyRepository::class                  => EloquentSurveyRepository::class,
         WhatsappSettingsRepository::class        => EloquentWhatsappSettingsRepository::class,
         RecipientRepository::class               => EloquentRecipientRepository::class,
+        StudentDetailsRepository::class => EloquentStudentDetailsRepository::class,
+        PerformanceReportRepository::class => EloquentPerformanceReportRepository::class,
+        PointsReportRepository::class => EloquentPointsReportRepository::class,
+        LoginReportRepository::class => EloquentLoginReportRepository::class,
+        AttendanceReportRepository::class => EloquentAttendanceReportRepository::class,
+        PreferenceRepository::class => EloquentPreferenceRepository::class,
+        ReportScopeRepository::class => EloquentReportScopeRepository::class,
         AttendanceRepository::class              => EloquentAttendanceRepository::class,
         AnnouncementRepository::class            => EloquentAnnouncementRepository::class,
         ParentsContactRepository::class          => EloquentParentsContactRepository::class,
@@ -194,6 +221,10 @@ class RepositoryServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        $this->app->bind(TeacherReportRepository::class, EloquentTeacherReportRepository::class);
+        $this->app->bind(TeacherActivityRepository::class, EloquentTeacherActivityRepository::class);
+        $this->app->bind(TeacherScheduleRepository::class, EloquentTeacherScheduleRepository::class);
+
         $this->app->singleton(JwtService::class, fn () => JwtService::create());
     }
 }

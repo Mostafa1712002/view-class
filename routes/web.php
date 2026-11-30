@@ -1314,6 +1314,7 @@ require __DIR__.'/../app/Modules/QuestionBankCore/Routes/web.php';
 
 // === Sprint 10 — Attendance subsystem (#261/#262/#263 student, #264 teacher, #265 QR) ===
 require __DIR__.'/../app/Modules/Attendance/Routes/web.php';
+require __DIR__.'/../app/Modules/ReportsCenter/Routes/web.php';
 require __DIR__.'/../app/Modules/TeacherAttendance/Routes/web.php';
 require __DIR__.'/../app/Modules/Qr/Routes/web.php';
 

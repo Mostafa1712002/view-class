@@ -28,8 +28,9 @@ final class LoginAction
             throw new AccountDisabledException();
         }
 
+        $tokens = $this->issueTokens->execute($user, $dto->userAgent, $dto->ipAddress);
         $this->users->recordLogin($user);
 
-        return $this->issueTokens->execute($user, $dto->userAgent, $dto->ipAddress);
+        return $tokens;
     }
 }

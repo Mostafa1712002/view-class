@@ -782,6 +782,18 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                 @else
                 <li class="nav-item {{ request()->routeIs('my.surveys.*') ? 'active' : '' }}" data-section="support"><a href="{{ Route::has('my.surveys.index') ? route('my.surveys.index') : '#' }}"><x-svg-icon name="bar-chart-line" class="vc-ico" /><span class="menu-title">@lang('shell.nav_surveys')</span></a></li>
                 @endif
+                @if($canViewReports && ($sidebarUser?->isSuperAdmin() || $sidebarUser?->isSchoolAdmin()))
+                <li class="nav-item has-sub {{ request()->routeIs('admin.reports-center.*') ? 'active open' : '' }}" data-section="support">
+                    <a href="#"><x-svg-icon name="clipboard-data" class="vc-ico" /><span class="menu-title">@lang('reports_center.center')</span></a>
+                    <ul class="menu-content">
+                        @foreach(['students', 'teachers'] as $reportsAudience)
+                            <li class="{{ request()->routeIs('admin.reports-center.*') && request()->route('audience') === $reportsAudience ? 'active' : '' }}">
+                                <a href="{{ route('admin.reports-center.landing', $reportsAudience) }}"><x-svg-icon :name="$reportsAudience === 'students' ? 'people' : 'person-badge'" class="vc-ico" /><span class="menu-item">{{ __('reports_center.'.$reportsAudience) }}</span></a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </li>
+                @endif
                 <li class="nav-item has-sub {{ request()->routeIs('admin.reports.*') || request()->routeIs('admin.attendance.reports.*') || request()->routeIs('admin.teacher-attendance.*') || request()->routeIs('admin.eval-reports.*') || request()->routeIs('admin.job-performance.*') || request()->routeIs('admin.eval-audit.*') ? 'active open' : '' }}" data-section="support">
                     <a href="#"><x-svg-icon name="bar-chart" class="vc-ico" /><span class="menu-title">@lang('shell.nav_reports')</span></a>
                     <ul class="menu-content">

@@ -117,7 +117,7 @@ class MailboxController extends Controller
             $mail->update(['attachment_path' => $path]);
         }
 
-        $this->syncRecipients($mail, (array) $request->validated('to'), $isDraft);
+        $this->mailbox->syncRecipients($mail, (array) $request->validated('to'), $isDraft);
 
         if ($isDraft) {
             return redirect()
@@ -172,7 +172,7 @@ class MailboxController extends Controller
 
         // Recipient rows are rebuilt from the submitted list.
         $message->recipients()->delete();
-        $this->syncRecipients($message, (array) $request->validated('to'), $isDraft);
+        $this->mailbox->syncRecipients($message, (array) $request->validated('to'), $isDraft);
 
         if ($isDraft) {
             return redirect()
@@ -439,40 +439,6 @@ class MailboxController extends Controller
             'classes'            => $classes,
             'gradeLevels'        => range(1, 12),
         ];
-    }
-
-    /**
-     * Create recipient rows + a per-recipient notification for a sent message.
-     *
-     * @param  array<int|string>  $recipientIds
-     */
-    private function syncRecipients(InternalMail $mail, array $recipientIds, bool $isDraft): void
-    {
-        $recipientIds = array_values(array_unique(array_filter(
-            array_map('intval', $recipientIds),
-            fn ($id) => $id > 0
-        )));
-
-        foreach ($recipientIds as $recipientId) {
-            InternalMailRecipient::create([
-                'mail_id'      => $mail->id,
-                'recipient_id' => $recipientId,
-            ]);
-
-            // #180: a sent message generates a notification for the recipient.
-            if (! $isDraft) {
-                \App\Models\Notification::create([
-                    'user_id'     => $recipientId,
-                    'type'        => 'message_received',
-                    'title'       => __('mailbox.notify.title'),
-                    'body'        => $mail->subject,
-                    'icon'        => 'la la-envelope',
-                    'color'       => $mail->importance === 'urgent' ? 'danger' : ($mail->importance === 'important' ? 'warning' : 'info'),
-                    'action_url'  => route('my.mailbox.show', $mail->id),
-                    'action_text' => __('mailbox.notify.action'),
-                ]);
-            }
-        }
     }
 
     /**

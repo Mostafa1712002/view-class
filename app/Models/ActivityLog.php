@@ -85,7 +85,18 @@ class ActivityLog extends Model
 
     public static function logLogin(User $user): self
     {
-        return static::log('login', "تسجيل دخول: {$user->name}", $user);
+        $userAgent = Request::userAgent();
+
+        return static::create([
+            'user_id' => $user->id,
+            'school_id' => $user->school_id,
+            'action' => 'login',
+            'model_type' => $user::class,
+            'model_id' => $user->id,
+            'description' => "تسجيل دخول: {$user->name}",
+            'ip_address' => Request::ip(),
+            'user_agent' => $userAgent === null ? null : mb_substr($userAgent, 0, 255),
+        ]);
     }
 
     public static function logLogout(User $user): self

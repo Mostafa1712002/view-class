@@ -4,6 +4,7 @@ namespace App\Modules\Mail\Repositories;
 
 use App\Models\InternalMail;
 use App\Models\InternalMailRecipient;
+use App\Models\Notification;
 use App\Models\User;
 use App\Modules\Mail\Repositories\Contracts\MailboxRepository;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -12,6 +13,40 @@ use Illuminate\Support\Facades\DB;
 
 class EloquentMailboxRepository implements MailboxRepository
 {
+    /**
+     * Create recipient rows + a per-recipient notification for a sent message.
+     *
+     * @param  array<int|string>  $recipientIds
+     */
+    public function syncRecipients(InternalMail $mail, array $recipientIds, bool $isDraft): void
+    {
+        $recipientIds = array_values(array_unique(array_filter(
+            array_map('intval', $recipientIds),
+            fn ($id) => $id > 0
+        )));
+
+        foreach ($recipientIds as $recipientId) {
+            InternalMailRecipient::create([
+                'mail_id'      => $mail->id,
+                'recipient_id' => $recipientId,
+            ]);
+
+            // #180: a sent message generates a notification for the recipient.
+            if (! $isDraft) {
+                Notification::create([
+                    'user_id'     => $recipientId,
+                    'type'        => 'message_received',
+                    'title'       => __('mailbox.notify.title'),
+                    'body'        => $mail->subject,
+                    'icon'        => 'la la-envelope',
+                    'color'       => $mail->importance === 'urgent' ? 'danger' : ($mail->importance === 'important' ? 'warning' : 'info'),
+                    'action_url'  => route('my.mailbox.show', $mail->id),
+                    'action_text' => __('mailbox.notify.action'),
+                ]);
+            }
+        }
+    }
+
     public function getFolder(int $userId, string $folder, array $filters = []): LengthAwarePaginator
     {
         $perPage = 20;

@@ -2,10 +2,13 @@
 
 namespace App\Modules\Mail\Repositories\Contracts;
 
+use App\Models\InternalMail;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface MailboxRepository
 {
+    public function syncRecipients(InternalMail $mail, array $recipientIds, bool $isDraft): void;
+
     /**
      * Get a paginated list of messages for the given folder.
      *

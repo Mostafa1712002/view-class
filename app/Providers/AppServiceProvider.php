@@ -24,6 +24,12 @@ class AppServiceProvider extends ServiceProvider
 
         \Illuminate\Support\Facades\Event::listen(\App\Modules\SpecialPrograms\Events\ProgramAttemptCompleted::class, \App\Modules\SpecialPrograms\Listeners\AwardProgramPoints::class);
 
+        $this->loadMigrationsFrom(app_path('Modules/ReportsCenter/Database/Migrations'));
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Auth\Events\Login::class,
+            \App\Modules\ReportsCenter\Listeners\RecordLogin::class,
+        );
+
         RateLimiter::for('auth-login', fn (Request $request) => [
             Limit::perMinute(5)->by($request->ip()),
         ]);
