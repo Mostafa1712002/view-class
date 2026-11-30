@@ -17,14 +17,21 @@ final class EloquentTeacherActivityRepository implements TeacherActivityReposito
         $metrics = [];
         foreach ($kinds as $kind) {
             $fields = ['owner.id as teacher_id', 'item.subject_id', 'subject.name as subject', 'section.id as section_id', 'section.name as grade'];
-            $query = $this->source($filters, $teachers, $kind, $kind === 'preps' ? ['prepared' => 1] : [])->select($fields);
-            $query->selectRaw('COUNT(*) as item_count');
-            if ($interactions && in_array($kind, ['exams', 'assignments', 'virtual-classes'], true)) {
+            $perItem = $this->source($filters, $teachers, $kind, $kind === 'preps' ? ['prepared' => 1] : [])->select($fields);
+            $withInteractions = $interactions && in_array($kind, ['exams', 'assignments', 'virtual-classes'], true);
+            if ($withInteractions) {
                 [$submitted, $targets] = $this->participation($filters, $kind);
-                $query->selectRaw('SUM(('.$submitted->toSql().')) as responses', $submitted->getBindings())
-                    ->selectRaw('SUM(('.$targets->toSql().')) as targets', $targets->getBindings());
+                $perItem->selectSub($submitted, 'responses')->selectSub($targets, 'targets');
             }
-            $metrics[$kind] = $query->groupBy('owner.id', 'item.subject_id', 'subject.name', 'section.id', 'section.name')
+            // Per-item subqueries are summed OUTSIDE the derived table: MariaDB (rawani) rejects
+            // SUM((subquery containing a nested subquery)) in a grouped query with error 1140.
+            $query = DB::query()->fromSub($perItem, 'per_item')
+                ->select('teacher_id', 'subject_id', 'subject', 'section_id', 'grade')
+                ->selectRaw('COUNT(*) as item_count');
+            if ($withInteractions) {
+                $query->selectRaw('SUM(responses) as responses, SUM(targets) as targets');
+            }
+            $metrics[$kind] = $query->groupBy('teacher_id', 'subject_id', 'subject', 'section_id', 'grade')
                 ->get()->groupBy('teacher_id');
         }
 
