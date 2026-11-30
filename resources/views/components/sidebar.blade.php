@@ -1045,7 +1045,8 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                 $scCalActive    = request()->routeIs('manage.school-calendar.*') || request()->routeIs('my.calendar.*');
             @endphp
             {{-- admins already reach it from «الدعم والتقارير» --}}
-            @if(!($isStaff && $canViewCalendar))
+            {{-- «موظف» gets the calendar from the staff menu when the title grants calendar.view --}}
+            @if(!($isStaff && $canViewCalendar) && !($sidebarUser && \App\Modules\Users\Support\StaffAccess::isStaffOnly($sidebarUser)))
             <li class="nav-item {{ $scCalActive ? 'active' : '' }}">
                 <a href="{{ $scCalRoute }}" data-label="@lang('shell.nav_calendar')"><x-svg-icon name="calendar-week" class="vc-ico" /><span class="menu-title">@lang('shell.nav_calendar')</span></a>
             </li>
