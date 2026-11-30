@@ -179,7 +179,8 @@ final class SnapshotReader
         }
 
         foreach ($this->json("{$sid}/parents.json") as $pa) {
-            $p = &$this->person((int) $pa['id'], 'parent', $this->personAttrs($pa));
+            $isMother = collect($pa['childs'] ?? [])->contains('relation', 'mother');
+            $p = &$this->person((int) $pa['id'], 'parent', $this->personAttrs($pa) + ['gender' => $isMother ? 'female' : 'male']);
             $p['parent_schools'][$sid] = true;
             foreach ($pa['childs'] ?? [] as $c) {
                 $p['children'][(int) $c['id']] ??= $c['relation'] === 'mother' ? 'mother' : 'father';

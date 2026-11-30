@@ -112,6 +112,7 @@ class SyncViewClassCommandTest extends TestCase
         $this->assertDatabaseHas('parent_student', ['parent_id' => $father->id, 'student_id' => $student->id, 'relationship' => 'father', 'is_primary' => 1]);
         $this->assertDatabaseHas('parent_student', ['parent_id' => $mother->id, 'student_id' => $student->id, 'relationship' => 'mother']);
         $this->assertSame('female', $mother->gender);
+        $this->assertSame('male', $father->gender); // girls' school, but the source says father
     }
 
     public function test_dry_run_writes_nothing(): void
