@@ -23,7 +23,7 @@ use Throwable;
  */
 final class SyncPeopleAction
 {
-    private const ROLE_ORDER = ['student', 'teacher', 'school-admin', 'staff', 'parent']; // 'staff' is no local role: job title only
+    private const ROLE_ORDER = ['student', 'teacher', 'school-admin', 'staff', 'parent']; // 'staff' = local «موظف» role: access from the job title only
 
     /** Source roles with no seeded job title: created once, global (school_id NULL), by slug. */
     private const NEW_TITLES = [

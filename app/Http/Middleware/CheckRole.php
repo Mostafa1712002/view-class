@@ -14,7 +14,13 @@ class CheckRole
             return redirect()->route('login');
         }
 
-        if (!$request->user()->hasAnyRole($roles)) {
+        $user = $request->user();
+        // Staff («موظف») ride on school-admin pages only, and only where their
+        // job title grants the page's permission (StaffAccess, fail-closed).
+        $staffOk = in_array('school-admin', $roles, true)
+            && \App\Modules\Users\Support\StaffAccess::allows($user, $request->route()?->getName(), $request->method());
+
+        if (!$staffOk && !$user->hasAnyRole($roles)) {
             abort(403, 'غير مصرح لك بالوصول إلى هذه الصفحة');
         }
 

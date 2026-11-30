@@ -43,10 +43,10 @@ class SyncViewClassFullLayoutTest extends TestCase
         $this->assertNull($moved->graduated_at);
         $this->assertTrue(DB::table('class_student')->where('student_id', $moved->id)->exists());
 
-        // staff: only manager/leader/vice get school-admin; others = job title, no role at all
+        // staff: only manager/leader/vice get school-admin; others = job title + the «موظف» staff role
         $counselor = User::where('username', 'counselor1')->firstOrFail();
         $this->assertSame('counselor', $counselor->jobTitle->slug);
-        $this->assertSame(0, $counselor->roles()->count());
+        $this->assertSame(['staff'], $counselor->roles()->pluck('slug')->all());
         $this->assertFalse(DB::table('admin_school')->where('admin_id', $counselor->id)->exists());
         $multi = User::where('username', 'multi1')->firstOrFail(); // supervisor in 900, vice in 901
         $this->assertSame('vice', $multi->jobTitle->slug); // power 50 > 10
@@ -54,7 +54,7 @@ class SyncViewClassFullLayoutTest extends TestCase
         $this->assertSame(1, DB::table('admin_school')->where('admin_id', $multi->id)->count());
         $clerk = User::where('username', 'clerk1')->firstOrFail();
         $this->assertSame('admin_assistant', $clerk->jobTitle->slug);
-        $this->assertSame(0, $clerk->roles()->count());
+        $this->assertSame(['staff'], $clerk->roles()->pluck('slug')->all());
 
         // full class list: the empty class too
         $this->assertTrue(DB::table('classes')->where('name', 'فارغ')->exists());

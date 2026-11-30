@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users\Controllers;
 
+use App\Modules\Users\Support\StaffAccess;
 use App\Http\Controllers\Controller;
 use App\Models\JobTitle;
 use App\Models\Role;
@@ -151,12 +152,15 @@ class AdminController extends Controller
                 'is_active' => true,
                 'status' => 'active',
             ], $this->profileAttributes($data))));
-            $role = Role::where('slug', 'school-admin')->first();
+            // Non-admin titles (counselor, supervisor, canteen…) become «موظف»:
+            // access from the job title only. Manager/vice/custom titles stay school-admin.
+            $isStaff = in_array($user->jobTitle?->slug, StaffAccess::STAFF_TITLE_SLUGS, true);
+            $role = Role::where('slug', $isStaff ? StaffAccess::ROLE : 'school-admin')->first();
             if ($role) {
                 $user->roles()->syncWithoutDetaching($role);
             }
             // Link the admin to the schools it manages (super-admin only, card #307).
-            if (auth()->user()?->isSuperAdmin() && ! empty($data['school_ids'])) {
+            if (! $isStaff && auth()->user()?->isSuperAdmin() && ! empty($data['school_ids'])) {
                 $user->managedSchools()->sync($data['school_ids']);
             }
         });

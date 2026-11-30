@@ -300,6 +300,11 @@ class User extends Authenticatable
             return true;
         }
 
+        // Staff-only users: exactly what their job title grants, no defaults.
+        if (\App\Modules\Users\Support\StaffAccess::isStaffOnly($this)) {
+            return \App\Modules\Users\Support\StaffAccess::granted($this, $permission);
+        }
+
         // Legacy role-based check (permission_role table)
         if ($this->hasPermission($permission)) {
             return true;

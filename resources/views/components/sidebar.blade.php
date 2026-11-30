@@ -1004,6 +1004,20 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
 
             @endif {{-- /isStaff --}}
 
+            {{-- «موظف» (staff role): only the modules the job title grants (StaffAccess). --}}
+            @if($sidebarUser && \App\Modules\Users\Support\StaffAccess::isStaffOnly($sidebarUser))
+                @foreach(\App\Modules\Users\Support\StaffAccess::menu($sidebarUser) as [$staffLabel, $staffUrl, $staffActive])
+                <li class="nav-item {{ request()->routeIs($staffActive) ? 'active' : '' }}">
+                    <a href="{{ $staffUrl }}" data-label="{{ $staffLabel }}"><x-svg-icon name="grid" class="vc-ico" /><span class="menu-title">{{ $staffLabel }}</span></a>
+                </li>
+                @endforeach
+                @can('viewAny', \App\Modules\Counseling\Models\CounselingCase::class)
+                <li class="nav-item {{ request()->routeIs('manage.counseling.*') ? 'active' : '' }}">
+                    <a href="{{ route('manage.counseling.index') }}" data-label="@lang('shell.nav_counseling')"><x-svg-icon name="compass" class="vc-ico" /><span class="menu-title">@lang('shell.nav_counseling')</span></a>
+                </li>
+                @endcan
+            @endif
+
             {{-- ── Items visible to all authenticated users ── --}}
 
             {{-- Students get "شهاداتي" inside their own تقارير group; show the
