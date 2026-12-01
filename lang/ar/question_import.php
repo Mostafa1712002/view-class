@@ -16,11 +16,12 @@ return [
     'col_notes'     => 'ملاحظات',
 
     'col_notes_code'        => 'رمز مرجعي للسؤال',
-    'col_notes_text'        => 'يُتخطى إذا كان السؤال صورة كاملة مع كود',
+    'col_notes_content_type' => 'يقبل Excel الأسئلة النصية فقط. أضف الأسئلة التي تحتوي على صورة من نموذج إضافة السؤال.',
+    'col_notes_text'        => 'نص السؤال بالعربية (إلزامي للأسئلة النصية والمختلطة)',
     'col_notes_options'     => 'لأسئلة الاختيار من متعدد فقط',
     'col_notes_explanation' => 'شرح الإجابة (اختياري)',
-    'col_notes_grade'       => 'الصف الدراسي (رقم)',
-    'col_notes_semester'    => 'الفصل الدراسي (رقم)',
+    'col_notes_week'        => 'اسم الأسبوع في الفصل الدراسي للبنك',
+    'col_notes_skill'       => 'اسم المهارة في الأسبوع المحدد ومادة البنك',
 
     'history_title'    => 'سجل الاستيراد',
     'history_filename' => 'اسم الملف',
@@ -86,7 +87,8 @@ return [
     'validation' => [
         'invalid_type'         => 'نوع السؤال غير مسموح به: :value',
         'invalid_content_type' => 'نوع المحتوى غير مسموح به: :value',
-        'missing_text'         => 'نص السؤال مطلوب.',
+        'invalid_week'         => 'الأسبوع «:value» غير موجود أو اسمه مكرر في الفصل الدراسي للبنك.',
+        'image_unsupported'    => 'هذا السؤال يتطلب صورة. أضفه من نموذج إضافة السؤال لأن استيراد Excel لا يدعم الصور.',
         'invalid_difficulty'   => 'مستوى الصعوبة غير صحيح: :value',
         'missing_correct_answer'=> 'الإجابة الصحيحة مطلوبة لهذا النوع من الأسئلة.',
     ],

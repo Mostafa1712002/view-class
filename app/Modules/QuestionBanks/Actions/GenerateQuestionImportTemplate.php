@@ -3,6 +3,8 @@
 namespace App\Modules\QuestionBanks\Actions;
 
 use App\Models\QuestionBank;
+use App\Modules\QuestionBanks\Support\QuestionBankClassification;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -25,10 +27,11 @@ final class GenerateQuestionImportTemplate
 
         $this->buildQuestionsSheet($spreadsheet, $bank);
         $this->buildInstructionsSheet($spreadsheet);
-        $this->buildAllowedValuesSheet($spreadsheet, $bank);
+        $this->buildAllowedValuesSheet($spreadsheet);
+        $spreadsheet->setActiveSheetIndex(0);
 
         // Write to a temp file and return the path
-        $tempFile = tempnam(sys_get_temp_dir(), 'qb_template_') . '.xlsx';
+        $tempFile = tempnam(sys_get_temp_dir(), 'qb_template_');
         $writer = new Xlsx($spreadsheet);
         $writer->save($tempFile);
 
@@ -52,8 +55,8 @@ final class GenerateQuestionImportTemplate
             'correct_answer',
             'difficulty',
             'explanation',
-            'grade',
-            'semester',
+            'week',
+            'skill',
         ];
 
         // Header row
@@ -86,14 +89,15 @@ final class GenerateQuestionImportTemplate
             'A',            // correct_answer (A|B|C|D or true|false)
             'سهل',          // difficulty
             '',             // explanation
-            '5',            // grade
-            '1',            // semester
+            (new QuestionBankClassification($bank))->weeks()->first()?->name ?? '', // week
+            '',             // skill
         ];
 
         foreach ($sample as $i => $value) {
-            $sheet->setCellValue(
+            $sheet->setCellValueExplicit(
                 \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1) . '2',
-                $value
+                $value,
+                DataType::TYPE_STRING
             );
         }
 
@@ -118,8 +122,8 @@ final class GenerateQuestionImportTemplate
             ['1. افتح ورقة "Questions" وأضف أسئلتك بدءًا من الصف الثاني.', ''],
             ['2. عمود question_code: كود مرجعي اختياري للسؤال (مثل: Q001).', ''],
             ['3. عمود question_type: نوع السؤال. القيم المسموح بها في ورقة "Allowed Values".', ''],
-            ['4. عمود question_content_type: نوع محتوى السؤال (text | image | mixed).', ''],
-            ['5. عمود question_text: نص السؤال. إلزامي ما لم يكن السؤال صورة كاملة (full_image).', ''],
+            ['4. عمود question_content_type: استخدم text. أضف الأسئلة التي تحتوي على صورة من نموذج إضافة السؤال.', ''],
+            ['5. عمود question_text: نص السؤال بالعربية، وهو إلزامي للأسئلة النصية والمختلطة.', ''],
             ['6. أعمدة option_a إلى option_d: خيارات الإجابة لأسئلة الاختيار من متعدد (mcq).', ''],
             ['7. عمود correct_answer:', ''],
             ['   - لأسئلة mcq: أدخل A أو B أو C أو D.', ''],
@@ -127,13 +131,12 @@ final class GenerateQuestionImportTemplate
             ['   - لأسئلة short/essay: أدخل الإجابة النموذجية.', ''],
             ['8. عمود difficulty: مستوى الصعوبة. القيم: سهل | متوسط | صعب.', ''],
             ['9. عمود explanation: شرح الإجابة (اختياري).', ''],
-            ['10. عمود grade: الصف الدراسي (رقم).', ''],
-            ['11. عمود semester: الفصل الدراسي (رقم).', ''],
+            ['10. عمود week: اسم الأسبوع كما يظهر في الفصل الدراسي للبنك (اختياري).', ''],
+            ['11. عمود skill: اسم المهارة كما يظهر في الأسبوع المحدد ومادة البنك (اختياري).', ''],
             ['', ''],
             ['ملاحظات مهمة:', ''],
             ['- لا تحذف الصف الأول (صف العناوين).', ''],
             ['- لا تغيّر أسماء الأعمدة.', ''],
-            ['- للأسئلة الصورية الكاملة (full_image): يمكن ترك question_text فارغًا مع ملء question_code.', ''],
             ['- الحد الأقصى لحجم الملف: 10 ميجابايت.', ''],
         ];
 
@@ -149,7 +152,7 @@ final class GenerateQuestionImportTemplate
         $sheet->getColumnDimension('A')->setWidth(80);
     }
 
-    private function buildAllowedValuesSheet(Spreadsheet $spreadsheet, QuestionBank $bank): void
+    private function buildAllowedValuesSheet(Spreadsheet $spreadsheet): void
     {
         $sheet = $spreadsheet->createSheet();
         $sheet->setTitle('Allowed Values');
@@ -165,8 +168,8 @@ final class GenerateQuestionImportTemplate
             [null, null],
             ['عمود question_content_type — القيم المسموح بها', null],
             ['text', 'سؤال نصي'],
-            ['image', 'سؤال بالصورة'],
-            ['mixed', 'نصي + صوري'],
+            ['image', 'يتطلب صورة عبر نموذج إضافة السؤال'],
+            ['mixed', 'يتطلب نصًا وصورة عبر نموذج إضافة السؤال'],
             [null, null],
             ['عمود difficulty — القيم المسموح بها', null],
             ['سهل', '1'],

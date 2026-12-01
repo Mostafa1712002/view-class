@@ -5,10 +5,9 @@ namespace App\Modules\QuestionBanks\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
-use App\Models\StudyWeek;
 use App\Models\User;
-use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
@@ -69,6 +68,20 @@ class BankQuestionController extends Controller
             $query->where('status', $status);
         }
 
+        $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
+        $weeks = $classification->weeks();
+        $skills = $classification->skills($weeks);
+
+        if ($request->filled('skill_id')) {
+            $weekId = filter_var($request->input('week_id'), FILTER_VALIDATE_INT);
+            $skillId = filter_var($request->input('skill_id'), FILTER_VALIDATE_INT);
+            abort_unless(
+                $weekId && $skillId && $skills->where('week_id', $weekId)->contains('id', $skillId),
+                422,
+                __('questions.errors.skill_week_mismatch')
+            );
+        }
+
         foreach (['week_id', 'skill_id', 'created_by'] as $field) {
             if ($id = $request->integer($field)) {
                 $query->where($field, $id);
@@ -76,8 +89,6 @@ class BankQuestionController extends Controller
         }
 
         $questions = $query->paginate(25)->withQueryString();
-        $weeks = $this->weeksForBank($bank);
-        $skills = $this->skillsForBank($bank);
         $creators = User::query()
             ->whereIn('id', $bank->questions()->select('created_by')->distinct())
             ->orderBy('name')
@@ -153,7 +164,6 @@ class BankQuestionController extends Controller
             'question_content_type' => $data['question_content_type'],
             'is_full_image_question' => false,
             'body_ar' => $data['body_ar'] ?? '',
-            'body_en' => $data['body_en'] ?? null,
             'answer_data' => $this->extractAnswerData($data, $request),
             'difficulty' => $data['difficulty'] ?? 1,
             'points' => $data['points'] ?? 1,
@@ -235,7 +245,6 @@ class BankQuestionController extends Controller
             'question_content_type' => $data['question_content_type'],
             'is_full_image_question' => false,
             'body_ar' => $data['body_ar'] ?? '',
-            'body_en' => $data['body_en'] ?? null,
             'answer_data' => $this->extractAnswerData($data, $request),
             'difficulty' => $data['difficulty'] ?? 1,
             'points' => $data['points'] ?? 1,
@@ -319,6 +328,9 @@ class BankQuestionController extends Controller
         $hasExistingImage = $existing?->attachment_path && ! $request->boolean('remove_attachment');
         $contentType = $this->resolveContentType($request->input('question_content_type'), $hasExistingImage || $request->hasFile('attachment'));
         $isImage = $contentType === 'image';
+        $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
+        $weeks = $classification->weeks();
+        $selectedWeek = $weeks->where('id', $request->integer('week_id'));
 
         $data = $request->validate([
             'type' => ['required', 'in:'.implode(',', BankQuestion::TYPES)],
@@ -332,13 +344,11 @@ class BankQuestionController extends Controller
             ],
             'question_content_type' => ['nullable', 'in:text,image,mixed'],
             'body_ar' => [$isImage ? 'nullable' : 'required', 'string'],
-            'body_en' => ['nullable', 'string'],
             'difficulty' => ['nullable', 'integer', 'min:1', 'max:3'],
             'points' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'status' => ['nullable', 'in:draft,pending_review,approved,rejected,archived'],
-            // Week must belong to the bank's term; skill to the bank's subject (unchanged legacy skill tolerated on edit).
-            'week_id' => ['nullable', 'integer', Rule::in($this->weeksForBank($bank)->pluck('id')->all())],
-            'skill_id' => ['nullable', 'integer', Rule::in(array_filter([...$this->skillsForBank($bank)->pluck('id')->all(), $existing?->skill_id]))],
+            'week_id' => ['nullable', 'integer', Rule::in($weeks->pluck('id')->all())],
+            'skill_id' => ['nullable', 'integer', Rule::in($classification->skills($selectedWeek, $existing?->skill_id)->pluck('id')->all())],
             'attachment' => [Rule::requiredIf($contentType !== 'text' && ! $hasExistingImage), 'nullable', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240'],
             'remove_attachment' => ['nullable', 'boolean'],
             'options_ar' => ['nullable', 'array'],
@@ -354,11 +364,12 @@ class BankQuestionController extends Controller
             'blanks.*' => ['nullable', 'string'],
             'short_answer' => ['nullable', 'string'],
         ], [
+            'body_ar.required'      => __('questions.errors.body_ar_required'),
             'attachment.required'  => __('questions.errors.image_required'),
             'question_code.required' => __('questions.errors.code_required_image'),
             'question_code.unique'   => __('questions.errors.code_duplicate'),
             'week_id.in'             => 'الأسبوع المختار لا يتبع الفصل الدراسي للبنك.',
-            'skill_id.in'            => 'المهارة المختارة لا تتبع مادة البنك.',
+            'skill_id.in'            => __('questions.errors.skill_week_mismatch'),
         ]);
         $data['question_content_type'] = $contentType;
 
@@ -422,43 +433,12 @@ class BankQuestionController extends Controller
     /** Data for the week + skill selects of the question form. */
     private function classification(QuestionBank $bank, BankQuestion $question): array
     {
-        $skills = $this->skillsForBank($bank);
-        if ($question->skill_id && ! $skills->contains('id', $question->skill_id) && ($own = Skill::find($question->skill_id))) {
-            $skills->push($own);
-        }
+        $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
+        $weeks = $classification->weeks();
 
         return [
-            'weeks' => $this->weeksForBank($bank),
-            'skills' => $skills->map(fn ($k) => ['id' => $k->id, 'name' => $k->name, 'week_id' => $k->week_id])->values(),
+            'weeks' => $weeks,
+            'skills' => $classification->skills($weeks, $question->skill_id),
         ];
-    }
-
-    /** Weeks of the bank's term (empty when the bank has no term). */
-    private function weeksForBank(QuestionBank $bank): \Illuminate\Support\Collection
-    {
-        if (! $bank->semester_id) {
-            return collect();
-        }
-
-        return StudyWeek::query()->where('academic_term_id', $bank->semester_id)->orderBy('sort_order')->get(['id', 'name']);
-    }
-
-    /** Active skills of the bank's subject(s), narrowed by the bank's grade/term when the skill carries them. */
-    private function skillsForBank(QuestionBank $bank): \Illuminate\Support\Collection
-    {
-        $subjectIds = $bank->subjects()->pluck('subjects.id');
-        if ($subjectIds->isEmpty()) {
-            return collect();
-        }
-        $schools = array_filter([$bank->school_id, $this->activeSchoolId()]);
-
-        return Skill::query()
-            ->whereIn('subject_id', $subjectIds)
-            ->where('status', 'active')
-            ->where(fn ($q) => $q->whereNull('school_id')->orWhereIn('school_id', $schools ?: [0]))
-            ->when($bank->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)))
-            ->when($bank->semester_id, fn ($q, $t) => $q->where(fn ($w) => $w->whereNull('semester_id')->orWhere('semester_id', $t)))
-            ->orderBy('name')
-            ->get(['id', 'name', 'week_id']);
     }
 }

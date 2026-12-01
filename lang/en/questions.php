@@ -87,6 +87,8 @@ return [
     'errors' => [
         'code_required_image' => 'Please enter a question code so it can be found when an error is reported.',
         'code_duplicate'      => 'This question code is already used in this bank — please enter a different one.',
+        'body_ar_required'    => 'Arabic question text is required for text and mixed questions.',
+        'skill_week_mismatch' => 'The selected skill must belong to the selected week and a subject of this bank.',
         'image_required'      => 'Attach an image for this question.',
     ],
 
@@ -105,8 +107,7 @@ return [
         'attachment_help' => 'Image up to 10 MB',
         'remove_attachment' => 'Remove the current attachment',
         'body_ar' => 'Question text (Arabic)',
-        'body_ar_help' => 'Not required if the question is a full image',
-        'body_en' => 'Question text (English — optional)',
+        'no_skill' => 'None',
         'code' => 'Question code',
         'code_placeholder' => 'e.g. Q-1024',
         'code_help' => 'Required for image questions. Unique within the bank.',

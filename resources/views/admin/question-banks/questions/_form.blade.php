@@ -1,5 +1,8 @@
 @php
     $isEdit = isset($question) && $question->exists;
+    $contentType = old('question_content_type', $question->question_content_type ?? 'text');
+    $hasStoredImage = $isEdit && $question->attachment_path;
+    $imageRequired = in_array($contentType, ['image', 'mixed'], true) && (! $hasStoredImage || old('remove_attachment'));
     $isRtl = app()->getLocale() === 'ar';
     $typesList = ['true_false','mcq','essay','matching','fill_blank','short'];
     $answer = $question->answer_data ?? [];
@@ -89,7 +92,7 @@
             </div>
         @else
             <div class="col-md-3 col-12">
-                <label class="form-label">الأسبوع</label>
+                <label class="form-label" for="q-week">@lang('questions.filters.week')</label>
                 <select name="week_id" id="q-week" class="custom-select @error('week_id') is-invalid @enderror">
                     <option value="">لا شيء</option>
                     @foreach($weeks as $w)
@@ -98,33 +101,16 @@
                 </select>
                 @error('week_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
             </div>
-            <div class="col-md-3 col-12">
-                <label class="form-label">المهارة</label>
-                <select name="skill_id" id="q-skill" class="custom-select @error('skill_id') is-invalid @enderror" data-skills='@json($skills)' data-current="{{ old('skill_id', $question->skill_id) }}">
-                    <option value="">لا شيء</option>
-                </select>
-                @error('skill_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
-            </div>
-            <script>
-            (function () {
-                var week = document.getElementById('q-week'), skill = document.getElementById('q-skill');
-                var all = JSON.parse(skill.dataset.skills || '[]'), cur = skill.dataset.current;
-                function fill() {
-                    var keep = skill.value || cur;
-                    skill.innerHTML = '<option value="">لا شيء</option>';
-                    all.forEach(function (k) {
-                        // a skill tied to a week shows only for that week; a skill without a week shows always
-                        if (week.value && k.week_id && String(k.week_id) !== week.value && String(k.id) !== String(cur)) return;
-                        var o = document.createElement('option'); o.value = k.id; o.textContent = k.name;
-                        if (String(k.id) === String(keep)) o.selected = true;
-                        skill.appendChild(o);
-                    });
-                    cur = '';
-                }
-                week.addEventListener('change', fill);
-                fill();
-            })();
-            </script>
+            @include('admin.question-banks.questions._skill_select', [
+                'weekId' => 'q-week',
+                'skillId' => 'q-skill',
+                'selectedWeek' => old('week_id', $question->week_id),
+                'selectedSkill' => old('skill_id', $question->skill_id),
+                'columnClass' => 'col-md-3 col-12',
+                'selectClass' => $errors->has('skill_id') ? 'is-invalid' : '',
+                'label' => __('questions.filters.skill'),
+                'placeholder' => __('questions.form.no_skill'),
+            ])
         @endif
         <div class="col-md-2 col-6">
             <label class="form-label">@lang('questions.form.status')</label>
@@ -141,8 +127,8 @@
     {{-- Question code and content type --}}
     <div class="form-row mt-1">
         <div class="col-md-3 col-6">
-            <label class="form-label">@lang('questions.form.code')</label>
-            <input type="text" name="question_code" maxlength="60"
+            <label class="form-label" for="q-code">@lang('questions.form.code') <span class="text-danger" id="q-code-required" @if($contentType !== 'image') hidden @endif>*</span></label>
+            <input type="text" name="question_code" id="q-code" maxlength="60" @required($contentType === 'image')
                    class="form-control @error('question_code') is-invalid @enderror"
                    value="{{ old('question_code', $question->question_code ?? '') }}"
                    placeholder="@lang('questions.form.code_placeholder')">
@@ -153,7 +139,7 @@
             <label class="form-label">@lang('questions.form.content_type')</label>
             <select name="question_content_type" id="q-content-type" class="custom-select">
                 @foreach(['text','image','mixed'] as $ct)
-                    <option value="{{ $ct }}" {{ old('question_content_type', $question->question_content_type ?? 'text') === $ct ? 'selected' : '' }}>
+                    <option value="{{ $ct }}" {{ $contentType === $ct ? 'selected' : '' }}>
                         @lang('questions.content_type.'.$ct)
                     </option>
                 @endforeach
@@ -161,52 +147,55 @@
         </div>
     </div>
 
-    <div class="mt-3" id="q-attachment">
-        <label class="form-label" for="q-attachment-file">@lang('questions.form.attachment')</label>
+    <div class="mt-3" id="q-attachment" @if($contentType === 'text') hidden @endif>
+        <label class="form-label" for="q-attachment-file">@lang('questions.form.attachment') <span class="text-danger" id="q-attachment-required" @if(! $imageRequired) hidden @endif>*</span></label>
         <input type="file" name="attachment" id="q-attachment-file" accept="image/*"
-               class="form-control @error('attachment') is-invalid @enderror" style="max-width: 360px">
+               class="form-control @error('attachment') is-invalid @enderror" style="max-width: 360px"
+               @required($imageRequired) @disabled($contentType === 'text')>
         @error('attachment')<div class="invalid-feedback">{{ $message }}</div>@enderror
         <span class="helper">@lang('questions.form.attachment_help')</span>
-        @if($isEdit && $question->attachment_path)
+        @if($hasStoredImage)
             <a href="{{ asset('storage/'.$question->attachment_path) }}" target="_blank" class="btn btn-sm btn-outline-info">
                 <i class="la la-paperclip"></i> {{ basename($question->attachment_path) }}
             </a>
             <label class="d-block small">
-                <input type="checkbox" name="remove_attachment" value="1" @checked(old('remove_attachment'))>
+                <input type="checkbox" name="remove_attachment" id="q-remove-attachment" value="1" @checked(old('remove_attachment')) @disabled($contentType === 'text')>
                 @lang('questions.form.remove_attachment')
             </label>
         @endif
     </div>
 
-    <div id="q-body">
-        <div class="mt-3">
-            <label class="form-label" for="q-body-ar">@lang('questions.form.body_ar') <span class="text-danger">*</span></label>
-            <textarea name="body_ar" id="q-body-ar" rows="4" class="form-control @error('body_ar') is-invalid @enderror">{{ old('body_ar', $question->body_ar ?? '') }}</textarea>
-            @error('body_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
-        </div>
-
-        <div class="mt-3">
-            <label class="form-label" for="q-body-en">@lang('questions.form.body_en')</label>
-            <textarea name="body_en" id="q-body-en" rows="2" class="form-control">{{ old('body_en', $question->body_en ?? '') }}</textarea>
-        </div>
+    <div class="mt-3" id="q-body" @if($contentType === 'image') hidden @endif>
+        <label class="form-label" for="q-body-ar">@lang('questions.form.body_ar') <span class="text-danger">*</span></label>
+        <textarea name="body_ar" id="q-body-ar" rows="4" class="form-control @error('body_ar') is-invalid @enderror"
+                  @required($contentType !== 'image') @disabled($contentType === 'image')>{{ old('body_ar', $question->body_ar ?? '') }}</textarea>
+        @error('body_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
 
     <script>
     (function () {
         var type = document.getElementById('q-content-type');
-        var body = document.getElementById('q-body');
-        var attachment = document.getElementById('q-attachment');
-        function toggleBlock(block, hide) {
-            block.hidden = hide;
-            block.querySelectorAll('input, textarea').forEach(function (input) {
-                input.disabled = hide;
-            });
-        }
+        var code = document.getElementById('q-code');
+        var body = document.getElementById('q-body-ar');
+        var attachment = document.getElementById('q-attachment-file');
+        var remove = document.getElementById('q-remove-attachment');
+
         function syncContentType() {
-            toggleBlock(body, type.value === 'image');
-            toggleBlock(attachment, type.value === 'text');
+            var needsText = type.value !== 'image';
+            var needsImage = type.value !== 'text';
+
+            code.required = type.value === 'image';
+            document.getElementById('q-code-required').hidden = !code.required;
+            document.getElementById('q-body').hidden = body.disabled = !needsText;
+            body.required = needsText;
+            document.getElementById('q-attachment').hidden = attachment.disabled = !needsImage;
+            attachment.required = needsImage && (!remove || remove.checked);
+            document.getElementById('q-attachment-required').hidden = !attachment.required;
+            if (remove) remove.disabled = !needsImage;
         }
+
         type.addEventListener('change', syncContentType);
+        if (remove) remove.addEventListener('change', syncContentType);
         syncContentType();
     })();
     </script>

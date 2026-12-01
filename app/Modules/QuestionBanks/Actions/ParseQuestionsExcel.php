@@ -2,7 +2,10 @@
 
 namespace App\Modules\QuestionBanks\Actions;
 
+use App\Models\QuestionBank;
+use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 
 /**
  * Parses an uploaded question_bank_import_template.xlsx into row arrays.
@@ -29,8 +32,8 @@ final class ParseQuestionsExcel
         'correct_answer'        => 'correct_answer',
         'difficulty'            => 'difficulty',
         'explanation'           => 'explanation',
-        'grade'                 => 'grade',
-        'semester'              => 'semester',
+        'week'                  => 'week',
+        'skill'                 => 'skill',
     ];
 
     private const ALLOWED_TYPES = ['mcq', 'true_false', 'short', 'essay', 'matching', 'fill_blank'];
@@ -54,7 +57,7 @@ final class ParseQuestionsExcel
      *
      * @throws \RuntimeException|\InvalidArgumentException on unreadable/wrong-format files.
      */
-    public function execute(UploadedFile $file): array
+    public function execute(UploadedFile $file, QuestionBank $bank, ?int $schoolId = null): array
     {
         $ext  = strtolower($file->getClientOriginalExtension() ?: $file->extension());
         $path = $file->getRealPath();
@@ -74,12 +77,14 @@ final class ParseQuestionsExcel
         $header    = array_map(fn ($v) => $this->normalizeHeader((string) ($v ?? '')), $rawHeader);
         $colIndex  = $this->buildColumnIndex($header);
 
-        // Require at minimum: question_type and (question_text or question_code)
-        foreach (['question_type'] as $req) {
-            if (! array_key_exists($req, $colIndex)) {
-                throw new \RuntimeException(__('question_import.errors.bad_format'));
-            }
+        if (! isset($colIndex['question_type'])) {
+            throw new \RuntimeException(__('question_import.errors.bad_format'));
         }
+
+        $classification = new QuestionBankClassification($bank, $schoolId);
+        $weeks = $classification->weeks();
+        $weeksByName = $weeks->groupBy(fn ($week) => $this->normalizeName($week->name));
+        $skillsByWeek = $classification->skills($weeks)->groupBy('week_id');
 
         $rows      = [];
         $rowNumber = 1; // header was row 1
@@ -88,7 +93,7 @@ final class ParseQuestionsExcel
             if ($this->isEmptyRow($raw)) {
                 continue;
             }
-            $rows[] = $this->buildRow($rowNumber, $colIndex, $raw);
+            $rows[] = $this->buildRow($rowNumber, $colIndex, $raw, $weeksByName, $skillsByWeek);
         }
 
         return $rows;
@@ -142,7 +147,7 @@ final class ParseQuestionsExcel
         return $map;
     }
 
-    private function buildRow(int $rowNumber, array $colIndex, array $raw): array
+    private function buildRow(int $rowNumber, array $colIndex, array $raw, Collection $weeksByName, Collection $skillsByWeek): array
     {
         $get = function (string $key) use ($colIndex, $raw): ?string {
             if (! array_key_exists($key, $colIndex)) {
@@ -170,8 +175,8 @@ final class ParseQuestionsExcel
             'correct_answer'       => $get('correct_answer'),
             'difficulty_raw'       => $get('difficulty'),
             'explanation'          => $get('explanation'),
-            'grade'                => $get('grade'),
-            'semester'             => $get('semester'),
+            'week'                 => $get('week'),
+            'skill'                => $get('skill'),
             'status'               => 'valid',
             'errors'               => [],
         ];
@@ -189,16 +194,28 @@ final class ParseQuestionsExcel
 
         // question_content_type
         $contentType = strtolower(trim((string) ($row['question_content_type'] ?? 'text')));
-        if (! in_array($contentType, self::ALLOWED_CONTENT_TYPES, true)) {
-            $errors[] = __('question_import.validation.invalid_content_type', ['value' => $contentType]);
-        } else {
-            $row['question_content_type'] = $contentType;
+        $row['question_content_type'] = $contentType;
+        $errors = array_merge($errors, self::contentErrors($contentType, $row['question_text']));
+
+        $row['week_id'] = null;
+        if ($row['week'] !== null) {
+            $matches = $weeksByName->get($this->normalizeName($row['week']), collect());
+            if ($matches->count() === 1) {
+                $row['week_id'] = $matches->first()->id;
+            } else {
+                $errors[] = __('question_import.validation.invalid_week', ['value' => $row['week']]);
+            }
         }
 
-        // question_text — required unless full_image (content_type=image + code present)
-        $isFullImage = ($contentType === 'image' && ! empty($row['question_code']));
-        if (! $isFullImage && empty($row['question_text'])) {
-            $errors[] = __('question_import.validation.missing_text');
+        $row['skill_id'] = null;
+        if ($row['skill'] !== null) {
+            $matches = $skillsByWeek->get($row['week_id'], collect())
+                ->filter(fn ($skill) => $this->normalizeName($skill->name) === $this->normalizeName($row['skill']));
+            if ($matches->count() === 1) {
+                $row['skill_id'] = $matches->first()->id;
+            } else {
+                $errors[] = __('questions.errors.skill_week_mismatch');
+            }
         }
 
         // difficulty
@@ -224,6 +241,28 @@ final class ParseQuestionsExcel
         }
 
         return $row;
+    }
+
+    public static function contentErrors(string $contentType, ?string $text): array
+    {
+        if (! in_array($contentType, self::ALLOWED_CONTENT_TYPES, true)) {
+            return [__('question_import.validation.invalid_content_type', ['value' => $contentType])];
+        }
+
+        $errors = [];
+        if ($contentType !== 'image' && trim($text ?? '') === '') {
+            $errors[] = __('questions.errors.body_ar_required');
+        }
+        if ($contentType !== 'text') {
+            $errors[] = __('question_import.validation.image_unsupported');
+        }
+
+        return $errors;
+    }
+
+    private function normalizeName(string $value): string
+    {
+        return mb_strtolower(trim($value));
     }
 
     private function buildAnswerData(string $type, array $row): ?array

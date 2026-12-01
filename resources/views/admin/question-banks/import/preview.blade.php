@@ -25,7 +25,7 @@
             <div class="card text-center" style="background:#ecfdf5;">
                 <div class="card-body">
                     <div class="text-muted">@lang('question_import.preview.summary_valid')</div>
-                    <h2 class="fw-bold mb-0" style="color:#16a34a;">{{ $counts['valid'] ?? 0 }}</h2>
+                    <h2 class="font-weight-bold mb-0" style="color:#16a34a;">{{ $counts['valid'] ?? 0 }}</h2>
                 </div>
             </div>
         </div>
@@ -33,7 +33,7 @@
             <div class="card text-center" style="background:#fef2f2;">
                 <div class="card-body">
                     <div class="text-muted">@lang('question_import.preview.summary_invalid')</div>
-                    <h2 class="fw-bold mb-0" style="color:#dc2626;">{{ $counts['invalid'] ?? 0 }}</h2>
+                    <h2 class="font-weight-bold mb-0" style="color:#dc2626;">{{ $counts['invalid'] ?? 0 }}</h2>
                 </div>
             </div>
         </div>
@@ -41,7 +41,7 @@
             <div class="card text-center">
                 <div class="card-body">
                     <div class="text-muted">@lang('question_import.preview.summary_total')</div>
-                    <h2 class="fw-bold mb-0">{{ count($rows) }}</h2>
+                    <h2 class="font-weight-bold mb-0">{{ count($rows) }}</h2>
                 </div>
             </div>
         </div>
@@ -49,7 +49,7 @@
             <div class="card text-center" style="background:#eff6ff;">
                 <div class="card-body">
                     <div class="text-muted">@lang('question_import.preview.summary_bank')</div>
-                    <h5 class="fw-bold mb-0" style="color:#1d4ed8;">{{ $bank->name_ar }}</h5>
+                    <h5 class="font-weight-bold mb-0" style="color:#1d4ed8;">{{ $bank->name_ar }}</h5>
                 </div>
             </div>
         </div>
@@ -73,7 +73,10 @@
                             <th>@lang('question_import.preview.col_row')</th>
                             <th>@lang('question_import.preview.col_status')</th>
                             <th>@lang('question_import.preview.col_type')</th>
+                            <th>@lang('questions.filters.content_type')</th>
                             <th>@lang('question_import.preview.col_text')</th>
+                            <th>@lang('questions.filters.week')</th>
+                            <th>@lang('questions.filters.skill')</th>
                             <th>@lang('question_import.preview.col_difficulty')</th>
                             <th>@lang('question_import.preview.col_errors')</th>
                         </tr>
@@ -89,9 +92,12 @@
                                     </span>
                                 </td>
                                 <td>{{ $r['question_type'] ?? '' }}</td>
+                                <td>{{ $r['question_content_type'] ?? 'text' }}</td>
                                 <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                                     {{ Str::limit($r['question_text'] ?? $r['question_code'] ?? '—', 60) }}
                                 </td>
+                                <td>{{ $r['week'] ?? '—' }}</td>
+                                <td>{{ $r['skill'] ?? '—' }}</td>
                                 <td>{{ $r['difficulty_raw'] ?? '' }}</td>
                                 <td class="text-danger small">
                                     @if(!empty($r['errors']))

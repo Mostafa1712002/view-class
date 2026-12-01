@@ -30,7 +30,7 @@
 
     {{-- Header banner --}}
     <div class="card" style="background:linear-gradient(135deg,#1d4ed8,#2563eb);color:#fff;">
-        <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="card-body d-flex justify-content-between align-items-center flex-wrap">
             <h4 class="mb-0"><i class="la la-file-excel"></i> @lang('question_import.upload_card_title')</h4>
             <a href="{{ route('admin.question-banks.questions.import.template', $bank->id) }}"
                class="btn btn-light btn-sm">
@@ -86,14 +86,14 @@
                         <tbody>
                             <tr><td>question_code</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_code')</td></tr>
                             <tr><td>question_type</td><td><span class="text-danger">*</span></td><td>mcq | true_false | short | essay | matching | fill_blank</td></tr>
-                            <tr><td>question_content_type</td><td>@lang('common.no')</td><td>text | image | mixed (default: text)</td></tr>
+                            <tr><td>question_content_type</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_content_type')</td></tr>
                             <tr><td>question_text</td><td><span class="text-danger">*</span></td><td>@lang('question_import.col_notes_text')</td></tr>
                             <tr><td>option_a … option_d</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_options')</td></tr>
                             <tr><td>correct_answer</td><td>@lang('common.no')</td><td>A|B|C|D أو true|false أو النص</td></tr>
                             <tr><td>difficulty</td><td>@lang('common.no')</td><td>سهل | متوسط | صعب</td></tr>
                             <tr><td>explanation</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_explanation')</td></tr>
-                            <tr><td>grade</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_grade')</td></tr>
-                            <tr><td>semester</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_semester')</td></tr>
+                            <tr><td>week</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_week')</td></tr>
+                            <tr><td>skill</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_skill')</td></tr>
                         </tbody>
                     </table>
                 </div>

@@ -16,11 +16,12 @@ return [
     'col_notes'     => 'Notes',
 
     'col_notes_code'        => 'Reference code for the question',
-    'col_notes_text'        => 'Skipped if full-image question with a code',
+    'col_notes_content_type' => 'Excel supports text questions. Use the add question form for questions with images.',
+    'col_notes_text'        => 'Arabic question text (required for text and mixed questions)',
     'col_notes_options'     => 'For MCQ questions only',
     'col_notes_explanation' => 'Answer explanation (optional)',
-    'col_notes_grade'       => 'Grade level (number)',
-    'col_notes_semester'    => 'Semester (number)',
+    'col_notes_week'        => 'Week name in the bank’s term',
+    'col_notes_skill'       => 'Skill name in the selected week and a subject of this bank',
 
     'history_title'    => 'Import History',
     'history_filename' => 'Filename',
@@ -86,7 +87,8 @@ return [
     'validation' => [
         'invalid_type'          => 'Invalid question type: :value',
         'invalid_content_type'  => 'Invalid content type: :value',
-        'missing_text'          => 'Question text is required.',
+        'invalid_week'         => 'Week “:value” was not found or has a duplicate name in the bank’s term.',
+        'image_unsupported'    => 'This question requires an image. Use the add question form, since Excel import does not support images.',
         'invalid_difficulty'    => 'Invalid difficulty level: :value',
         'missing_correct_answer'=> 'Correct answer is required for this question type.',
     ],

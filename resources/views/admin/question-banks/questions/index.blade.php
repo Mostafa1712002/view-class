@@ -228,15 +228,16 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-2 col-6 mb-2">
-                        <label class="form-label" for="filter-skill">@lang('questions.filters.skill')</label>
-                        <select name="skill_id" id="filter-skill" class="custom-select custom-select-sm">
-                            <option value="">@lang('questions.filters.all')</option>
-                            @foreach($skills as $item)
-                                <option value="{{ $item->id }}" data-week="{{ $item->week_id }}" @selected((string) request('skill_id') === (string) $item->id)>{{ $item->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
+                    @include('admin.question-banks.questions._skill_select', [
+                        'weekId' => 'filter-week',
+                        'skillId' => 'filter-skill',
+                        'selectedWeek' => request('week_id'),
+                        'selectedSkill' => request('skill_id'),
+                        'columnClass' => 'col-md-2 col-6 mb-2',
+                        'selectClass' => 'custom-select-sm',
+                        'label' => __('questions.filters.skill'),
+                        'placeholder' => __('questions.filters.all'),
+                    ])
                     {{-- Difficulty --}}
                     <div class="col-md-2 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.difficulty')</label>
@@ -487,18 +488,6 @@ function showImgLightbox(src) {
 
 /* ── preview modal ── */
 document.addEventListener('DOMContentLoaded', function () {
-    var week = document.getElementById('filter-week');
-    var skill = document.getElementById('filter-skill');
-    function filterSkills() {
-        Array.from(skill.options).forEach(function (option) {
-            option.hidden = Boolean(week.value && option.dataset.week && option.dataset.week !== week.value);
-            option.disabled = option.hidden;
-        });
-        if (skill.selectedOptions[0]?.disabled) skill.value = '';
-    }
-    week.addEventListener('change', filterSkills);
-    filterSkills();
-
     var modalEl = document.getElementById('previewModal');
     var body    = document.getElementById('previewBody');
     if (!modalEl || !body) return;

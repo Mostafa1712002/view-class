@@ -88,7 +88,7 @@ class QuestionImportController extends Controller
         ]);
 
         try {
-            $rows = $parser->execute($file);
+            $rows = $parser->execute($file, $bank, $this->activeSchoolId());
         } catch (\Throwable $e) {
             $batch->update(['status' => 'failed']);
 
@@ -130,7 +130,7 @@ class QuestionImportController extends Controller
                 ->withErrors(['file' => __('question_import.errors.no_preview')]);
         }
 
-        $result = $importer->executeFromPreview($previewRows, $batch);
+        $result = $importer->executeFromPreview($previewRows, $batch, $this->activeSchoolId());
 
         return view('admin.question-banks.import.result', compact('bank', 'batch', 'result'));
     }
