@@ -54,7 +54,13 @@
                     @php $shownPassageId = $passage?->id; @endphp
                     <div class="border rounded p-3 mb-3">
                         <div class="d-flex justify-content-between">
-                            <h6 class="mb-2">{{ $loop->iteration }}. {{ $q->question }}</h6>
+                            <h6 class="mb-2">
+                                {{ $loop->iteration }}.
+                                @if($q->image_path)
+                                    <img src="{{ asset('storage/'.$q->image_path) }}" class="img-fluid d-block my-2" alt="صورة السؤال">
+                                @endif
+                                {{ $q->question }}
+                            </h6>
                             @if($ans->is_correct === true)
                                 <span class="badge bg-success">صحيحة</span>
                             @elseif($ans->is_correct === false)

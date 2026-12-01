@@ -70,6 +70,9 @@
                         <div class="d-flex justify-content-between">
                             <h6 class="mb-3">
                                 <span class="badge bg-secondary me-2">{{ $index + 1 }}</span>
+                                @if($question->image_path)
+                                    <img src="{{ asset('storage/'.$question->image_path) }}" class="img-fluid d-block my-2" alt="صورة السؤال">
+                                @endif
                                 {{ $question->question }}
                             </h6>
                             <span class="text-muted small">{{ $question->marks }} درجة</span>

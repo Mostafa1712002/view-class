@@ -7,6 +7,7 @@ use App\Models\BankQuestion;
 use App\Models\Exam;
 use App\Models\ExamQuestion;
 use App\Models\QuestionBank;
+use App\Models\StudyWeek;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\Request;
@@ -188,7 +189,7 @@ class ExamQuestionController extends Controller
     public function bankPicker(Request $request, Exam $exam)
     {
         $banks = $this->matchingBanks($exam)
-            ->with('school:id,name')
+            ->with('school:id,name', 'term:id,name')
             ->withCount(['questions' => fn ($q) => $q->where('status', BankQuestion::STATUS_APPROVED)])
             ->when($request->get('q'), fn ($q, $term) => $q->where('name_ar', 'like', '%' . $term . '%'))
             ->when($request->get('tier'), fn ($q, $tier) => match ($tier) {
@@ -200,14 +201,21 @@ class ExamQuestionController extends Controller
             ->orderBy('name_ar')
             ->get();
 
-        $weeks = $exam->semester_id
-            ? \App\Models\StudyWeek::where('academic_term_id', $exam->semester_id)->orderBy('sort_order')->get(['id', 'name'])
-            : collect();
+        $weeksByTerm = StudyWeek::whereIn('academic_term_id', $banks->pluck('semester_id')->filter()->unique())
+            ->orderBy('sort_order')->get(['id', 'academic_term_id', 'name'])->groupBy('academic_term_id');
+        $weekCounts = BankQuestion::query()
+            ->whereIn('question_bank_id', $banks->modelKeys())
+            ->where('status', BankQuestion::STATUS_APPROVED)
+            ->whereNotNull('week_id')
+            ->selectRaw('question_bank_id, week_id, COUNT(*) as total')
+            ->groupBy('question_bank_id', 'week_id')
+            ->get()->groupBy('question_bank_id')
+            ->map(fn ($counts) => $counts->pluck('total', 'week_id'));
 
         $exam->load('subject:id,name', 'term:id,name');
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'weeks', 'routePrefix'));
+        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'weeksByTerm', 'weekCounts', 'routePrefix'));
     }
 
     /**
@@ -219,8 +227,16 @@ class ExamQuestionController extends Controller
         $data = $request->validate([
             'bank_ids'   => ['required', 'array', 'min:1'],
             'bank_ids.*' => ['integer'],
-            'week_ids'   => ['nullable', 'array'],
-            'week_ids.*' => ['integer'],
+            'weeks'      => ['bail', 'array', function ($attribute, $value, $fail) {
+                foreach (array_keys($value) as $bankId) {
+                    if (! ctype_digit((string) $bankId) || $bankId < 1) {
+                        $fail('الأسابيع المختارة يجب أن ترتبط ببنك أسئلة.');
+                        break;
+                    }
+                }
+            }],
+            'weeks.*'   => ['array'],
+            'weeks.*.*' => ['integer'],
             'count'      => ['required', 'integer', 'min:1', 'max:200'],
             'easy'       => ['required', 'integer', 'min:0', 'max:100'],
             'medium'     => ['required', 'integer', 'min:0', 'max:100'],
@@ -232,17 +248,25 @@ class ExamQuestionController extends Controller
             return back()->withInput()->withErrors(['easy' => 'مجموع نسب المستويات يجب أن يساوي 100%.']);
         }
 
-        // Only banks the actor may see that match the exam's subject/grade/term.
-        $bankIds = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->pluck('id')->all();
-        if (! $bankIds) {
+        $banks = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->get(['id', 'semester_id']);
+        if ($banks->isEmpty()) {
             return back()->withInput()->withErrors(['bank_ids' => 'البنوك المختارة غير متاحة لهذا الاختبار.']);
         }
 
+        $chosenWeeks = collect($data['weeks'] ?? []);
+        $weekTerms = StudyWeek::whereIn('id', $chosenWeeks->flatten()->unique())->pluck('academic_term_id', 'id');
+
         $pool = BankQuestion::query()
-            ->whereIn('question_bank_id', $bankIds)
+            ->where(function ($query) use ($banks, $chosenWeeks, $weekTerms) {
+                foreach ($banks as $bank) {
+                    $weeks = collect($chosenWeeks->get($bank->id, []))
+                        ->filter(fn ($id) => $bank->semester_id && $weekTerms->get($id) == $bank->semester_id);
+                    $query->orWhere(fn ($branch) => $branch->where('question_bank_id', $bank->id)
+                        ->when($weeks->isNotEmpty(), fn ($q) => $q->whereIn('week_id', $weeks)));
+                }
+            })
             ->where('status', BankQuestion::STATUS_APPROVED)
             ->whereIn('type', BankQuestion::TYPES)
-            ->when($data['week_ids'] ?? null, fn ($q, $weeks) => $q->whereIn('week_id', $weeks))
             ->whereNotIn('id', $exam->questions()->whereNotNull('source_bank_question_id')->pluck('source_bank_question_id')->all())
             ->get()
             ->shuffle();
@@ -302,15 +326,12 @@ class ExamQuestionController extends Controller
     {
         $bankIds = $this->banks->visibleBankIds($this->resolveExamSchool($exam));
         $subjectName = $exam->subject?->name;
-        $termName = $exam->term?->name;
 
         return QuestionBank::query()
             ->whereIn('id', $bankIds ?: [0])
             ->when($subjectName, fn ($q) => $q->where(fn ($w) => $w->whereDoesntHave('subjects')
                 ->orWhereHas('subjects', fn ($s) => $s->where('subjects.name', $subjectName))))
-            ->when($exam->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)))
-            ->when($termName, fn ($q) => $q->where(fn ($w) => $w->whereNull('semester_id')
-                ->orWhereHas('term', fn ($t) => $t->where('name', $termName))));
+            ->when($exam->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)));
     }
 
     /** Copy bank questions into exam_questions (same mapping as before); returns how many were added. */
@@ -327,6 +348,7 @@ class ExamQuestionController extends Controller
 
             $exam->questions()->create([
                 'question'                => $bq->body_ar ?? $bq->body_en ?? '',
+                'image_path'              => in_array($bq->question_content_type, ['image', 'mixed'], true) ? $bq->attachment_path : null,
                 'type'                    => $examType,
                 'options'                 => $options,
                 'correct_answer'          => $correctAnswer,

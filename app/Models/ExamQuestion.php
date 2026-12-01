@@ -12,6 +12,7 @@ class ExamQuestion extends Model
     protected $fillable = [
         'exam_id',
         'question',
+        'image_path',
         'type',
         'options',
         'correct_answer',

@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
 use App\Models\StudyWeek;
-use App\Models\SubjectLesson;
+use App\Models\User;
 use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
@@ -16,7 +16,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class BankQuestionController extends Controller
@@ -34,7 +33,7 @@ class BankQuestionController extends Controller
         $bank = $this->resolveBank($bankId);
 
         $query = $bank->questions()
-            ->with(['lesson', 'creator'])
+            ->with(['week', 'skill', 'creator'])
             ->latest();
 
         // Legacy text search (body_ar / body_en)
@@ -70,26 +69,19 @@ class BankQuestionController extends Controller
             $query->where('status', $status);
         }
 
-        // Source filter
-        if ($source = $request->get('source')) {
-            $query->where('source', 'like', "%{$source}%");
-        }
-
-        // Lesson filter
-        if ($lessonId = $request->get('lesson_id')) {
-            $query->where('lesson_id', $lessonId);
-        }
-
-        // Image flags
-        if ($request->boolean('has_image')) {
-            $query->whereNotNull('attachment_path');
-        }
-        if ($request->boolean('full_image_only')) {
-            $query->where('is_full_image_question', true);
+        foreach (['week_id', 'skill_id', 'created_by'] as $field) {
+            if ($id = $request->integer($field)) {
+                $query->where($field, $id);
+            }
         }
 
         $questions = $query->paginate(25)->withQueryString();
-        $lessons = $this->lessonsForBank($bank);
+        $weeks = $this->weeksForBank($bank);
+        $skills = $this->skillsForBank($bank);
+        $creators = User::query()
+            ->whereIn('id', $bank->questions()->select('created_by')->distinct())
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         // Per-type counts for the bank header
         $typeCounts = $bank->questions()
@@ -101,12 +93,17 @@ class BankQuestionController extends Controller
         // or owner («منصة الأول») bank.
         $promotionTargets = collect();
         if (auth()->user()?->isSuperAdmin()) {
-            $promotionTargets = \App\Models\QuestionBank::query()
+            $subjectNames = $bank->subjects->pluck('name');
+            $promotionTargets = QuestionBank::query()
+                ->with('term:id,name')
+                ->when($subjectNames->isNotEmpty(), fn ($q) => $q->whereHas('subjects',
+                    fn ($subjects) => $subjects->whereIn('subjects.name', $subjectNames)))
+                ->when($bank->grade_level !== null, fn ($q) => $q->where('grade_level', $bank->grade_level))
                 ->where('is_library', false)
                 ->where('id', '!=', $bank->id)
                 ->where(fn ($q) => $q->where('is_owner_bank', true)->orWhere('visibility', 'public'))
                 ->orderBy('name_ar')
-                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility']);
+                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', 'semester_id']);
         }
 
         $access = new AwwalPlusAccess;
@@ -115,7 +112,7 @@ class BankQuestionController extends Controller
         $canWrite = $access->canWriteBank($user, $bank, $schoolId);
         $canModify = fn (BankQuestion $question) => $access->canModifyQuestion($user, $question, $bank, $schoolId);
 
-        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'lessons', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify'));
+        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify'));
     }
 
     public function create(Request $request, int $bankId): View
@@ -148,20 +145,14 @@ class BankQuestionController extends Controller
             $attachmentPath = $request->file('attachment')->store('bank-questions/'.$bank->id, 'public');
         }
 
-        $isFullImage = $request->boolean('is_full_image_question');
-        // A full-image question must actually carry an image.
-        if ($isFullImage && ! $attachmentPath) {
-            throw ValidationException::withMessages(['attachment' => __('questions.errors.image_required')]);
-        }
-
         $bank->questions()->create([
             'week_id' => $data['week_id'] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
             'question_code' => $data['question_code'] ?? null,
-            'question_content_type' => $this->resolveContentType($data, $attachmentPath, $isFullImage),
-            'is_full_image_question' => $isFullImage,
-            'body_ar' => $data['body_ar'] ?? null,
+            'question_content_type' => $data['question_content_type'],
+            'is_full_image_question' => false,
+            'body_ar' => $data['body_ar'] ?? '',
             'body_en' => $data['body_en'] ?? null,
             'answer_data' => $this->extractAnswerData($data, $request),
             'difficulty' => $data['difficulty'] ?? 1,
@@ -236,19 +227,14 @@ class BankQuestionController extends Controller
             $attachmentPath = $request->file('attachment')->store('bank-questions/'.$bank->id, 'public');
         }
 
-        $isFullImage = $request->boolean('is_full_image_question');
-        if ($isFullImage && ! $attachmentPath) {
-            throw ValidationException::withMessages(['attachment' => __('questions.errors.image_required')]);
-        }
-
         $question->update([
             'week_id' => $data['week_id'] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
             'question_code' => $data['question_code'] ?? null,
-            'question_content_type' => $this->resolveContentType($data, $attachmentPath, $isFullImage),
-            'is_full_image_question' => $isFullImage,
-            'body_ar' => $data['body_ar'] ?? null,
+            'question_content_type' => $data['question_content_type'],
+            'is_full_image_question' => false,
+            'body_ar' => $data['body_ar'] ?? '',
             'body_en' => $data['body_en'] ?? null,
             'answer_data' => $this->extractAnswerData($data, $request),
             'difficulty' => $data['difficulty'] ?? 1,
@@ -330,14 +316,14 @@ class BankQuestionController extends Controller
 
     private function validateQuestion(Request $request, QuestionBank $bank, ?int $ignoreId = null, ?BankQuestion $existing = null): array
     {
-        // A full-image question carries no text head, so the question code is the
-        // only way to find it — make it mandatory there and optional otherwise.
-        $isFullImage = $request->boolean('is_full_image_question');
+        $hasExistingImage = $existing?->attachment_path && ! $request->boolean('remove_attachment');
+        $contentType = $this->resolveContentType($request->input('question_content_type'), $hasExistingImage || $request->hasFile('attachment'));
+        $isImage = $contentType === 'image';
 
-        return $request->validate([
+        $data = $request->validate([
             'type' => ['required', 'in:'.implode(',', BankQuestion::TYPES)],
             'question_code' => [
-                $isFullImage ? 'required' : 'nullable',
+                $isImage ? 'required' : 'nullable',
                 'string', 'max:60',
                 // Codes must be unique within the same bank (#213).
                 Rule::unique('bank_questions', 'question_code')
@@ -345,9 +331,7 @@ class BankQuestionController extends Controller
                     ->ignore($ignoreId),
             ],
             'question_content_type' => ['nullable', 'in:text,image,mixed'],
-            'is_full_image_question' => ['nullable', 'boolean'],
-            // Text head is required unless the whole question is an image.
-            'body_ar' => [$isFullImage ? 'nullable' : 'required', 'string'],
+            'body_ar' => [$isImage ? 'nullable' : 'required', 'string'],
             'body_en' => ['nullable', 'string'],
             'difficulty' => ['nullable', 'integer', 'min:1', 'max:3'],
             'points' => ['nullable', 'numeric', 'min:0', 'max:9999'],
@@ -355,7 +339,7 @@ class BankQuestionController extends Controller
             // Week must belong to the bank's term; skill to the bank's subject (unchanged legacy skill tolerated on edit).
             'week_id' => ['nullable', 'integer', Rule::in($this->weeksForBank($bank)->pluck('id')->all())],
             'skill_id' => ['nullable', 'integer', Rule::in(array_filter([...$this->skillsForBank($bank)->pluck('id')->all(), $existing?->skill_id]))],
-            'attachment' => ['nullable', 'file', 'max:10240'],
+            'attachment' => [Rule::requiredIf($contentType !== 'text' && ! $hasExistingImage), 'nullable', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240'],
             'remove_attachment' => ['nullable', 'boolean'],
             'options_ar' => ['nullable', 'array'],
             'options_ar.*' => ['nullable', 'string'],
@@ -370,27 +354,22 @@ class BankQuestionController extends Controller
             'blanks.*' => ['nullable', 'string'],
             'short_answer' => ['nullable', 'string'],
         ], [
+            'attachment.required'  => __('questions.errors.image_required'),
             'question_code.required' => __('questions.errors.code_required_image'),
             'question_code.unique'   => __('questions.errors.code_duplicate'),
             'week_id.in'             => 'الأسبوع المختار لا يتبع الفصل الدراسي للبنك.',
             'skill_id.in'            => 'المهارة المختارة لا تتبع مادة البنك.',
         ]);
+        $data['question_content_type'] = $contentType;
+
+        return $data;
     }
 
-    /**
-     * Resolve the stored content type. An explicit choice wins; otherwise we
-     * infer it: full-image → image, text + an attachment → mixed, else text.
-     */
-    private function resolveContentType(array $data, ?string $attachmentPath, bool $isFullImage): string
+    private function resolveContentType(mixed $explicit, bool $hasImage): string
     {
-        $explicit = $data['question_content_type'] ?? null;
-        if (in_array($explicit, ['text', 'image', 'mixed'], true)) {
-            return $explicit;
-        }
-        if ($isFullImage) {
-            return 'image';
-        }
-        return $attachmentPath ? 'mixed' : 'text';
+        return in_array($explicit, ['text', 'image', 'mixed'], true)
+            ? $explicit
+            : ($hasImage ? 'mixed' : 'text');
     }
 
     private function extractAnswerData(array $data, Request $request): ?array
@@ -438,28 +417,6 @@ class BankQuestionController extends Controller
                 return ['blanks' => $blanks];
         }
         return null;
-    }
-
-    /**
-     * Lessons available for the lesson-link picker. Limited to subjects
-     * attached to this bank so the dropdown is meaningful.
-     */
-    private function lessonsForBank(QuestionBank $bank): \Illuminate\Support\Collection
-    {
-        $subjectIds = $bank->subjects()->orderBy('subjects.id')->limit(1)->pluck('subjects.id'); // main subject only
-        if ($subjectIds->isEmpty()) {
-            return collect();
-        }
-
-        return SubjectLesson::query()
-            ->whereHas('unit', function ($q) use ($subjectIds) {
-                $q->whereIn('subject_id', $subjectIds);
-            })
-            ->with('unit:id,subject_id,name_ar')
-            ->select('id', 'unit_id', 'name_ar', 'name_en')
-            ->orderBy('unit_id')
-            ->orderBy('sort_order')
-            ->get();
     }
 
     /** Data for the week + skill selects of the question form. */

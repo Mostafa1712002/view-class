@@ -86,7 +86,7 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
 
         $url = route('admin.exams.questions.bank-picker', $exam);
         $this->get($url)->assertOk()->assertSee('بنكي الخاص')->assertSee('بنك عام لمدرسة أخرى')->assertSee('بنك الأول القديم')
-            ->assertDontSee('بنك خاص لمدرسة أخرى')->assertDontSee('بنك صف آخر')->assertDontSee('بنك مادة أخرى')->assertDontSee('بنك عام لفصل آخر');
+            ->assertDontSee('بنك خاص لمدرسة أخرى')->assertDontSee('بنك صف آخر')->assertDontSee('بنك مادة أخرى')->assertSee('بنك عام لفصل آخر - الفصل الثاني')->assertSee($other->name);
         $this->get($url.'?tier=owner')->assertSee('بنك الأول القديم')->assertDontSee('بنكي الخاص');
         $this->get($url.'?tier=public')->assertSee('بنك عام لمدرسة أخرى')->assertDontSee('بنكي الخاص');
         $this->get($url.'?q=الخاص')->assertSee('بنكي الخاص')->assertDontSee('بنك عام لمدرسة أخرى');
@@ -106,7 +106,7 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
         $this->questions($bank, 1, 5, $w2->id); // other week must never be picked
         $this->actingAs($this->createSchoolAdmin($school));
         $route = route('admin.exams.questions.add-from-bank', $exam);
-        $base = ['bank_ids' => [$bank->id], 'week_ids' => [$w1->id], 'count' => 10];
+        $base = ['bank_ids' => [$bank->id], 'weeks' => [$bank->id => [$w1->id]], 'count' => 10];
 
         $this->post($route, $base + ['easy' => 50, 'medium' => 30, 'hard' => 30])->assertSessionHasErrors('easy');
 
@@ -125,6 +125,29 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
         $all = $exam->questions()->pluck('source_bank_question_id');
         $this->assertCount(11, $all);
         $this->assertSame($all->count(), $all->unique()->count());
+
+        [$otherSchool, $otherSubject, $otherTerm] = $this->setupSchool();
+        $otherBank = $this->makeBank($otherSchool, $otherSubject, $otherTerm, 'بنك عام آخر', ['visibility' => 'public']);
+        $otherWeek = $w1->replicate()->fill(['academic_term_id' => $otherTerm->id, 'name' => 'أسبوع المدرسة الأخرى']);
+        $otherWeek->save();
+        $image = $otherBank->questions()->create([
+            'type' => 'essay', 'body_ar' => '', 'question_content_type' => 'image', 'attachment_path' => 'bank-questions/image.png',
+            'status' => 'approved', 'difficulty' => 1, 'week_id' => $otherWeek->id,
+        ]);
+        $this->questions($otherBank, 1, 1, $w1->id);
+
+        $this->get(route('admin.exams.questions.bank-picker', $exam))->assertOk()
+            ->assertSee('name="weeks['.$otherBank->id.'][]" value="'.$otherWeek->id.'"', false);
+        $this->post($route, [
+            'bank_ids' => [$bank->id, $otherBank->id],
+            'weeks' => [$bank->id => [$w1->id], $otherBank->id => [$otherWeek->id, $w1->id]],
+            'count' => 10, 'easy' => 100, 'medium' => 0, 'hard' => 0,
+        ])->assertSessionHasNoErrors();
+        $this->assertCount(12, $exam->questions()->get());
+        $copied = $exam->questions()->where('source_bank_question_id', $image->id)->firstOrFail();
+        $this->assertSame($image->attachment_path, $copied->image_path);
+        $this->assertSame('', $copied->question);
+        $this->get(route('admin.exams.questions.index', $exam))->assertOk()->assertSee('storage/'.$image->attachment_path);
 
         // A bank outside the exam's scope is refused.
         $foreign = $this->makeBank(School::factory()->create(), $subject, $term, 'غريب');

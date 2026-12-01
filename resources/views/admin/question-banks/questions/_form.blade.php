@@ -56,10 +56,10 @@
         <i class="la la-info-circle"></i> @lang('questions.form.sections.info')
     </div>
 
-    <div class="row g-3">
+    <div class="form-row">
         <div class="col-md-3 col-6">
             <label class="form-label">@lang('questions.form.type') <span class="text-danger">*</span></label>
-            <select name="type" id="qtype" class="form-select" required>
+            <select name="type" id="qtype" class="custom-select" required>
                 @foreach($typesList as $t)
                     <option value="{{ $t }}" {{ old('type', $question->type) === $t ? 'selected' : '' }}>
                         @lang('questions.types.'.$t)
@@ -69,7 +69,7 @@
         </div>
         <div class="col-md-2 col-6">
             <label class="form-label">@lang('questions.form.difficulty') <span class="text-danger">*</span></label>
-            <select name="difficulty" class="form-select">
+            <select name="difficulty" class="custom-select">
                 @foreach([1,2,3] as $d)
                     <option value="{{ $d }}" {{ (int)old('difficulty', $question->difficulty ?? 1) === $d ? 'selected' : '' }}>
                         @lang('questions.difficulty.'.$d)
@@ -90,7 +90,7 @@
         @else
             <div class="col-md-3 col-12">
                 <label class="form-label">الأسبوع</label>
-                <select name="week_id" id="q-week" class="form-select @error('week_id') is-invalid @enderror">
+                <select name="week_id" id="q-week" class="custom-select @error('week_id') is-invalid @enderror">
                     <option value="">لا شيء</option>
                     @foreach($weeks as $w)
                         <option value="{{ $w->id }}" @selected((string) old('week_id', $question->week_id) === (string) $w->id)>{{ $w->name }}</option>
@@ -100,7 +100,7 @@
             </div>
             <div class="col-md-3 col-12">
                 <label class="form-label">المهارة</label>
-                <select name="skill_id" id="q-skill" class="form-select @error('skill_id') is-invalid @enderror" data-skills='@json($skills)' data-current="{{ old('skill_id', $question->skill_id) }}">
+                <select name="skill_id" id="q-skill" class="custom-select @error('skill_id') is-invalid @enderror" data-skills='@json($skills)' data-current="{{ old('skill_id', $question->skill_id) }}">
                     <option value="">لا شيء</option>
                 </select>
                 @error('skill_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
@@ -128,7 +128,7 @@
         @endif
         <div class="col-md-2 col-6">
             <label class="form-label">@lang('questions.form.status')</label>
-            <select name="status" class="form-select">
+            <select name="status" class="custom-select">
                 @foreach(\App\Models\BankQuestion::STATUSES as $s)
                     <option value="{{ $s }}" {{ old('status', $question->status ?? 'approved') === $s ? 'selected' : '' }}>
                         @lang('questions.status.'.$s)
@@ -138,8 +138,8 @@
         </div>
     </div>
 
-    {{-- #213: question code + content type + full-image toggle --}}
-    <div class="row g-3 mt-1">
+    {{-- Question code and content type --}}
+    <div class="form-row mt-1">
         <div class="col-md-3 col-6">
             <label class="form-label">@lang('questions.form.code')</label>
             <input type="text" name="question_code" maxlength="60"
@@ -151,7 +151,7 @@
         </div>
         <div class="col-md-3 col-6">
             <label class="form-label">@lang('questions.form.content_type')</label>
-            <select name="question_content_type" id="q-content-type" class="form-select">
+            <select name="question_content_type" id="q-content-type" class="custom-select">
                 @foreach(['text','image','mixed'] as $ct)
                     <option value="{{ $ct }}" {{ old('question_content_type', $question->question_content_type ?? 'text') === $ct ? 'selected' : '' }}>
                         @lang('questions.content_type.'.$ct)
@@ -159,47 +159,57 @@
                 @endforeach
             </select>
         </div>
-        <div class="col-md-4 col-12 d-flex align-items-end">
-            <label class="d-flex align-items-center gap-2 mb-2">
-                <input type="hidden" name="is_full_image_question" value="0">
-                <input type="checkbox" name="is_full_image_question" id="q-full-image" value="1"
-                       {{ old('is_full_image_question', $question->is_full_image_question ?? false) ? 'checked' : '' }}>
-                @lang('questions.form.is_full_image')
+    </div>
+
+    <div class="mt-3" id="q-attachment">
+        <label class="form-label" for="q-attachment-file">@lang('questions.form.attachment')</label>
+        <input type="file" name="attachment" id="q-attachment-file" accept="image/*"
+               class="form-control @error('attachment') is-invalid @enderror" style="max-width: 360px">
+        @error('attachment')<div class="invalid-feedback">{{ $message }}</div>@enderror
+        <span class="helper">@lang('questions.form.attachment_help')</span>
+        @if($isEdit && $question->attachment_path)
+            <a href="{{ asset('storage/'.$question->attachment_path) }}" target="_blank" class="btn btn-sm btn-outline-info">
+                <i class="la la-paperclip"></i> {{ basename($question->attachment_path) }}
+            </a>
+            <label class="d-block small">
+                <input type="checkbox" name="remove_attachment" value="1" @checked(old('remove_attachment'))>
+                @lang('questions.form.remove_attachment')
             </label>
+        @endif
+    </div>
+
+    <div id="q-body">
+        <div class="mt-3">
+            <label class="form-label" for="q-body-ar">@lang('questions.form.body_ar') <span class="text-danger">*</span></label>
+            <textarea name="body_ar" id="q-body-ar" rows="4" class="form-control @error('body_ar') is-invalid @enderror">{{ old('body_ar', $question->body_ar ?? '') }}</textarea>
+            @error('body_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
+        </div>
+
+        <div class="mt-3">
+            <label class="form-label" for="q-body-en">@lang('questions.form.body_en')</label>
+            <textarea name="body_en" id="q-body-en" rows="2" class="form-control">{{ old('body_en', $question->body_en ?? '') }}</textarea>
         </div>
     </div>
 
-    <div class="mt-3">
-        <details>
-            <summary>{{ __('questions.form.attachment') }}</summary>
-            <div class="mt-2 attach-row">
-                <input type="file" name="attachment" class="form-control" style="max-width: 360px">
-                <span class="helper">@lang('questions.form.attachment_help')</span>
-                @if($isEdit && $question->attachment_path)
-                    <a href="{{ asset('storage/'.$question->attachment_path) }}" target="_blank" class="btn btn-sm btn-outline-info">
-                        <i class="la la-paperclip"></i> {{ basename($question->attachment_path) }}
-                    </a>
-                    <label class="d-flex align-items-center gap-1 small">
-                        <input type="checkbox" name="remove_attachment" value="1"> @lang('questions.form.remove_attachment')
-                    </label>
-                @endif
-            </div>
-        </details>
-    </div>
-
-    <div class="mt-3">
-        <label class="form-label">@lang('questions.form.body_ar') <span class="text-danger" id="body-ar-req">*</span>
-            <span class="helper">@lang('questions.form.body_ar_help')</span></label>
-        {{-- Not HTML-required: a full-image question has no text head (server validates conditionally). --}}
-        <textarea name="body_ar" rows="4" class="form-control @error('body_ar') is-invalid @enderror">{{ old('body_ar', $question->body_ar ?? '') }}</textarea>
-        @error('body_ar')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-        @error('body_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
-    </div>
-
-    <div class="mt-3">
-        <label class="form-label">@lang('questions.form.body_en')</label>
-        <textarea name="body_en" rows="2" class="form-control">{{ old('body_en', $question->body_en ?? '') }}</textarea>
-    </div>
+    <script>
+    (function () {
+        var type = document.getElementById('q-content-type');
+        var body = document.getElementById('q-body');
+        var attachment = document.getElementById('q-attachment');
+        function toggleBlock(block, hide) {
+            block.hidden = hide;
+            block.querySelectorAll('input, textarea').forEach(function (input) {
+                input.disabled = hide;
+            });
+        }
+        function syncContentType() {
+            toggleBlock(body, type.value === 'image');
+            toggleBlock(attachment, type.value === 'text');
+        }
+        type.addEventListener('change', syncContentType);
+        syncContentType();
+    })();
+    </script>
 
     <!-- Answer block — toggled by type -->
     <div id="answer-block">
@@ -236,12 +246,12 @@
         <!-- True / false -->
         <div data-answer-for="true_false" class="answer-pane" style="display:none">
             <label class="form-label">@lang('questions.form.true_false.correct') <span class="text-danger">*</span></label>
-            <div class="d-flex gap-3">
-                <label class="d-flex align-items-center gap-2 p-2 px-3 rounded border" style="cursor:pointer">
+            <div class="d-flex">
+                <label class="d-flex align-items-center mr-2 p-2 px-3 rounded border" style="cursor:pointer">
                     <input type="radio" name="correct" value="true" {{ $tfCorrect === 'true' ? 'checked' : '' }}>
                     <span>@lang('questions.form.true_false.true')</span>
                 </label>
-                <label class="d-flex align-items-center gap-2 p-2 px-3 rounded border" style="cursor:pointer">
+                <label class="d-flex align-items-center mr-2 p-2 px-3 rounded border" style="cursor:pointer">
                     <input type="radio" name="correct" value="false" {{ $tfCorrect === 'false' ? 'checked' : '' }}>
                     <span>@lang('questions.form.true_false.false')</span>
                 </label>

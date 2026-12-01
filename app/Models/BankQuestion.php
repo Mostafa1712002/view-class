@@ -116,6 +116,11 @@ class BankQuestion extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function week(): BelongsTo
+    {
+        return $this->belongsTo(StudyWeek::class);
+    }
+
     /**
      * Skill taxonomy link (QB rebuild #248). Additive — legacy code ignores it.
      */

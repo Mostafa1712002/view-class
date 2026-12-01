@@ -109,7 +109,12 @@
                                 </div>
                             </div>
 
-                            <p class="mb-2 fw-bold">{{ $question->question }}</p>
+                            @if($question->image_path)
+                                <img src="{{ asset('storage/'.$question->image_path) }}" class="img-fluid d-block mb-2" alt="صورة السؤال">
+                            @endif
+                            @if(filled($question->question))
+                                <p class="mb-2 font-weight-bold">{{ $question->question }}</p>
+                            @endif
 
                             @if($question->type === 'multiple_choice' && $question->options)
                                 <div class="row">

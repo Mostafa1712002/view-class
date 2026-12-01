@@ -13,7 +13,7 @@
 <style>
     /* ── filters ── */
     .q-filters .form-label { font-size: 12px; font-weight: 600; color: #475569; }
-    .q-filters .form-select, .q-filters .form-control { font-size: 14px; }
+    .q-filters .custom-select, .q-filters .form-control { font-size: 14px; }
 
     /* ── table ── */
     .q-table td { vertical-align: middle; }
@@ -122,12 +122,12 @@
 
     {{-- ══ Bank Header Card ══ --}}
     <div class="bank-header-card mb-3">
-        <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+        <div class="d-flex flex-wrap align-items-start justify-content-between">
             <div>
                 <h3 class="bank-title">
                     {{ $bank->name_ar }}
                     @if($bank->name_en && $bank->name_en !== $bank->name_ar)
-                        <small class="text-muted fw-normal" style="font-size:14px;margin-{{ $isRtl ? 'right' : 'left' }}:6px;">{{ $bank->name_en }}</small>
+                        <small class="text-muted font-weight-normal" style="font-size:14px;margin-{{ $isRtl ? 'right' : 'left' }}:6px;">{{ $bank->name_en }}</small>
                     @endif
                 </h3>
                 <div class="bank-meta mt-2">
@@ -160,9 +160,9 @@
                 </div>
                 {{-- Per-type chips --}}
                 @if($typeCounts->isNotEmpty())
-                <div class="d-flex flex-wrap gap-2 mt-2">
+                <div class="d-flex flex-wrap mt-2">
                     @foreach($typeCounts as $tKey => $tCount)
-                    <span class="type-stat-chip">@lang('questions.types.'.$tKey): <span>{{ $tCount }}</span></span>
+                    <span class="type-stat-chip mr-2 mb-1">@lang('questions.types.'.$tKey): <span>{{ $tCount }}</span></span>
                     @endforeach
                 </div>
                 @endif
@@ -171,7 +171,7 @@
                 @if($canWrite && ! auth()->user()?->isTeacher())
                 {{-- Add question dropdown --}}
                 <div class="dropdown">
-                    <button class="btn btn-primary btn-sm dropdown-toggle" data-toggle="dropdown" data-bs-toggle="dropdown" type="button">
+                    <button class="btn btn-primary btn-sm dropdown-toggle" data-toggle="dropdown" type="button">
                         <x-svg-icon name="plus-lg" :size="16" /> @lang('questions.add_btn')
                     </button>
                     <ul class="dropdown-menu add-type-menu">
@@ -208,21 +208,49 @@
     <div class="card mb-2">
         <div class="card-body py-2">
             <form action="{{ route('admin.question-banks.questions.index', $bank->id) }}" method="GET" class="q-filters">
-                <div class="row g-2 align-items-end">
+                <div class="form-row align-items-end">
                     {{-- Text search --}}
-                    <div class="col-md-3 col-12">
+                    <div class="col-md-3 col-12 mb-2">
                         <label class="form-label">@lang('questions.filters.search')</label>
                         <input type="search" name="q" value="{{ request('q') }}" class="form-control form-control-sm" placeholder="@lang('questions.filters.search')">
                     </div>
                     {{-- Code search --}}
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-2 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.code')</label>
                         <input type="search" name="code" value="{{ request('code') }}" class="form-control form-control-sm" placeholder="Q-001">
                     </div>
+                    <div class="col-md-2 col-6 mb-2">
+                        <label class="form-label" for="filter-week">@lang('questions.filters.week')</label>
+                        <select name="week_id" id="filter-week" class="custom-select custom-select-sm">
+                            <option value="">@lang('questions.filters.all')</option>
+                            @foreach($weeks as $item)
+                                <option value="{{ $item->id }}" @selected((string) request('week_id') === (string) $item->id)>{{ $item->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-2 col-6 mb-2">
+                        <label class="form-label" for="filter-skill">@lang('questions.filters.skill')</label>
+                        <select name="skill_id" id="filter-skill" class="custom-select custom-select-sm">
+                            <option value="">@lang('questions.filters.all')</option>
+                            @foreach($skills as $item)
+                                <option value="{{ $item->id }}" data-week="{{ $item->week_id }}" @selected((string) request('skill_id') === (string) $item->id)>{{ $item->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    {{-- Difficulty --}}
+                    <div class="col-md-2 col-6 mb-2">
+                        <label class="form-label">@lang('questions.filters.difficulty')</label>
+                        <select name="difficulty" class="custom-select custom-select-sm">
+                            <option value="">@lang('questions.filters.all')</option>
+                            @foreach([1,2,3] as $d)
+                                <option value="{{ $d }}" {{ (string)request('difficulty') === (string)$d ? 'selected' : '' }}>@lang('questions.difficulty.'.$d)</option>
+                            @endforeach
+                        </select>
+                    </div>
                     {{-- Type --}}
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-2 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.type')</label>
-                        <select name="type" class="form-select form-select-sm">
+                        <select name="type" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
                             @foreach($typesList as $t)
                                 <option value="{{ $t }}" {{ request('type') === $t ? 'selected' : '' }}>@lang('questions.types.'.$t)</option>
@@ -230,66 +258,37 @@
                         </select>
                     </div>
                     {{-- Content type --}}
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-2 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.content_type')</label>
-                        <select name="content_type" class="form-select form-select-sm">
+                        <select name="content_type" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
                             @foreach($contentTypes as $ct)
                                 <option value="{{ $ct }}" {{ request('content_type') === $ct ? 'selected' : '' }}>@lang('questions.content_type.'.$ct)</option>
                             @endforeach
                         </select>
                     </div>
-                    {{-- Difficulty --}}
-                    <div class="col-md-1 col-6">
-                        <label class="form-label">@lang('questions.filters.difficulty')</label>
-                        <select name="difficulty" class="form-select form-select-sm">
-                            <option value="">@lang('questions.filters.all')</option>
-                            @foreach([1,2,3] as $d)
-                                <option value="{{ $d }}" {{ (string)request('difficulty') === (string)$d ? 'selected' : '' }}>@lang('questions.difficulty.'.$d)</option>
-                            @endforeach
-                        </select>
-                    </div>
                     {{-- Status --}}
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-2 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.status')</label>
-                        <select name="status" class="form-select form-select-sm">
+                        <select name="status" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
                             @foreach(\App\Models\BankQuestion::STATUSES as $s)
                                 <option value="{{ $s }}" {{ request('status') === $s ? 'selected' : '' }}>@lang('questions.status.'.$s)</option>
                             @endforeach
                         </select>
                     </div>
-                </div>
-                <div class="row g-2 align-items-end mt-1">
-                    {{-- Lesson --}}
-                    <div class="col-md-3 col-12">
-                        <label class="form-label">@lang('questions.filters.lesson')</label>
-                        <select name="lesson_id" class="form-select form-select-sm">
+                    <div class="col-md-2 col-6 mb-2">
+                        <label class="form-label" for="filter-created_by">@lang('questions.filters.creator')</label>
+                        <select name="created_by" id="filter-created_by" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
-                            @foreach($lessons as $l)
-                                <option value="{{ $l->id }}" {{ (string)request('lesson_id') === (string)$l->id ? 'selected' : '' }}>{{ $l->name_ar }}</option>
+                            @foreach($creators as $item)
+                                <option value="{{ $item->id }}" @selected((string) request('created_by') === (string) $item->id)>{{ $item->name }}</option>
                             @endforeach
                         </select>
                     </div>
-                    {{-- Source text --}}
-                    <div class="col-md-2 col-6">
-                        <label class="form-label">@lang('questions.filters.source')</label>
-                        <input type="search" name="source" value="{{ request('source') }}" class="form-control form-control-sm" placeholder="@lang('questions.filters.source')">
-                    </div>
-                    {{-- Checkboxes --}}
-                    <div class="col-md-3 col-12 d-flex align-items-end gap-3 pb-1">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="has_image" id="chkHasImage" value="1" {{ request('has_image') ? 'checked' : '' }}>
-                            <label class="form-check-label" for="chkHasImage" style="font-size:13px;">@lang('questions.filters.has_image')</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="full_image_only" id="chkFullImg" value="1" {{ request('full_image_only') ? 'checked' : '' }}>
-                            <label class="form-check-label" for="chkFullImg" style="font-size:13px;">@lang('questions.filters.full_image_only')</label>
-                        </div>
-                    </div>
                     {{-- Buttons --}}
-                    <div class="col-md-2 col-12 d-flex gap-1">
-                        <button class="btn btn-primary btn-sm flex-fill"><x-svg-icon name="funnel-fill" :size="16" /> @lang('questions.filters.title')</button>
+                    <div class="col-md-2 col-12 d-flex mb-2">
+                        <button class="btn btn-primary btn-sm flex-fill mr-1"><x-svg-icon name="funnel-fill" :size="16" /> @lang('questions.filters.title')</button>
                         <a class="btn btn-outline-secondary btn-sm" href="{{ route('admin.question-banks.questions.index', $bank->id) }}" title="@lang('questions.filters.reset')"><x-svg-icon name="x-circle-fill" :size="16" /></a>
                     </div>
                 </div>
@@ -299,7 +298,7 @@
 
     {{-- ══ Questions Table Card ══ --}}
     <div class="card">
-        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
             <div class="text-muted small">
                 {{ $questions->total() }} @lang('questions.index_title')
             </div>
@@ -310,7 +309,7 @@
             <select id="qbPromoteDest" class="form-control" style="max-width:340px;">
                 <option value="">@lang('question_banks.promote_pick_dest')</option>
                 @foreach($promotionTargets as $t)
-                    <option value="{{ $t->id }}">{{ $t->name_ar }} — {{ $t->is_owner_bank ? __('question_banks.scope_owner') : __('question_banks.scope_company') }}</option>
+                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }}@if($t->term){{ ' - '.$t->term->name }}@endif</option>
                 @endforeach
             </select>
             <button type="button" class="btn btn-primary" onclick="qbPromoteSelected()">
@@ -336,29 +335,29 @@
             <table class="table table-hover align-middle mb-0 q-table">
                 <thead class="thead-light">
                     <tr>
-                        <th style="width:40px;"></th>
-                        <th style="width:110px;">@lang('questions.columns.code')</th>
-                        <th style="width:120px;">@lang('questions.columns.type')</th>
-                        <th>@lang('questions.columns.body')</th>
-                        <th style="width:90px;">@lang('questions.columns.content_type')</th>
-                        <th style="width:75px;">@lang('questions.columns.difficulty')</th>
-                        <th style="width:110px;">@lang('questions.columns.status')</th>
-                        <th style="width:65px;">@lang('questions.columns.points')</th>
-                        <th style="width:130px;">@lang('questions.columns.lesson')</th>
-                        <th style="width:110px;">@lang('questions.columns.creator')</th>
-                        <th style="width:95px;">@lang('questions.columns.created_at')</th>
-                        <th style="width:130px;">@lang('questions.columns.actions')</th>
+                        <th scope="col">@lang('questions.columns.select')</th>
+                        <th scope="col">@lang('questions.columns.code')</th>
+                        <th scope="col">@lang('questions.columns.body')</th>
+                        <th scope="col">@lang('questions.columns.skill')</th>
+                        <th scope="col">@lang('questions.columns.week')</th>
+                        <th scope="col">@lang('questions.columns.difficulty')</th>
+                        <th scope="col">@lang('questions.columns.points')</th>
+                        <th scope="col">@lang('questions.columns.type')</th>
+                        <th scope="col">@lang('questions.columns.content_type')</th>
+                        <th scope="col">@lang('questions.columns.status')</th>
+                        <th scope="col">@lang('questions.columns.creator')</th>
+                        <th scope="col">@lang('questions.columns.created_at')</th>
+                        <th scope="col">@lang('questions.columns.actions')</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($questions as $q)
                         @php
                             $ctype = $q->question_content_type ?? 'text';
-                            $isFull = $q->is_full_image_question;
                         @endphp
                         <tr>
                             {{-- Checkbox --}}
-                            <td><input type="checkbox" class="form-check-input q-row-check" value="{{ $q->id }}"></td>
+                            <td><input type="checkbox" class="q-row-check" aria-label="@lang('questions.columns.select')" value="{{ $q->id }}"></td>
 
                             {{-- Code --}}
                             <td>
@@ -369,50 +368,19 @@
                                 @endif
                             </td>
 
-                            {{-- Type --}}
-                            <td><span class="badge badge-type">@lang('questions.types.'.$q->type)</span></td>
-
-                            {{-- Question preview (content-type aware) --}}
                             <td>
                                 <div class="q-body-preview">
-                                    @if($isFull)
-                                        {{-- Full-image: show code prominently --}}
-                                        @if($q->question_code)
-                                            <div><strong class="code-pill" style="font-size:13px;">{{ $q->question_code }}</strong></div>
-                                        @endif
-                                        @if($q->attachment_path)
-                                            <img src="{{ asset('storage/' . $q->attachment_path) }}"
-                                                 loading="lazy"
-                                                 class="q-thumb mt-1"
-                                                 alt=""
-                                                 onclick="showImgLightbox(this.src)">
-                                        @endif
-                                    @elseif($ctype === 'image')
-                                        {{-- Image-only question --}}
-                                        @if($q->attachment_path)
-                                            <img src="{{ asset('storage/' . $q->attachment_path) }}"
-                                                 loading="lazy"
-                                                 class="q-thumb"
-                                                 alt=""
-                                                 onclick="showImgLightbox(this.src)">
-                                        @else
-                                            <span class="text-muted small"><x-svg-icon name="image" :size="16" class="ic-muted" /> @lang('questions.no_image')</span>
-                                        @endif
-                                    @elseif($ctype === 'mixed')
-                                        {{-- Mixed: text + image badge --}}
-                                        {{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar), 100) }}
-                                        @if($q->attachment_path)
-                                            <span class="badge badge-info ms-1" style="font-size:10px;"><x-svg-icon name="image" :size="12" /> @lang('questions.has_image')</span>
-                                        @endif
-                                    @else
-                                        {{-- Text: plain excerpt --}}
-                                        {{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar), 140) }}
+                                    @if($ctype !== 'text' && $q->attachment_path)
+                                        <img src="{{ asset('storage/' . $q->attachment_path) }}" loading="lazy"
+                                             class="q-thumb d-block mb-1" alt="" onclick="showImgLightbox(this.src)">
+                                    @endif
+                                    @if($ctype !== 'image')
+                                        {{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar ?? $q->body_en ?? ''), 140) }}
                                     @endif
                                 </div>
                             </td>
-
-                            {{-- Content type --}}
-                            <td><span class="badge badge-ctype">@lang('questions.content_type.'.$ctype)</span></td>
+                            <td>{{ $q->skill?->name ?? '—' }}</td>
+                            <td>{{ $q->week?->name ?? '—' }}</td>
 
                             {{-- Difficulty --}}
                             <td>
@@ -423,16 +391,10 @@
                                 @endif
                             </td>
 
-                            {{-- Status --}}
-                            <td><span class="badge badge-status-{{ $q->status }}">@lang('questions.status.'.$q->status)</span></td>
-
-                            {{-- Points --}}
                             <td>{{ rtrim(rtrim(number_format((float)$q->points, 2), '0'), '.') }}</td>
-
-                            {{-- Lesson --}}
-                            <td>
-                                <small class="text-muted">{{ optional($q->lesson)->name_ar ?? '—' }}</small>
-                            </td>
+                            <td><span class="badge badge-type">@lang('questions.types.'.$q->type)</span></td>
+                            <td><span class="badge badge-ctype">@lang('questions.content_type.'.$ctype)</span></td>
+                            <td><span class="badge badge-status-{{ $q->status }}">@lang('questions.status.'.$q->status)</span></td>
 
                             {{-- Creator --}}
                             <td>
@@ -449,7 +411,6 @@
                                 <button type="button" class="btn btn-sm btn-outline-info preview-btn"
                                         title="@lang('questions.view_actions.preview')"
                                         data-toggle="modal" data-target="#previewModal"
-                                        data-bs-toggle="modal" data-bs-target="#previewModal"
                                         data-url="{{ route('admin.question-banks.questions.preview', [$bank->id, $q->id]) }}">
                                     <x-svg-icon name="eye-fill" :size="16" />
                                 </button>
@@ -476,7 +437,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="12" class="q-empty">
+                        <tr><td colspan="13" class="q-empty">
                             <div class="icon"><x-svg-icon name="question-circle-fill" :size="48" class="ic-eval" /></div>
                             <div>@lang('questions.empty')</div>
                         </td></tr>
@@ -499,7 +460,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">@lang('questions.preview_title')</h5>
-                <button type="button" class="close btn-close" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
@@ -507,7 +468,7 @@
                 <div class="text-center py-4 text-muted"><x-svg-icon name="arrow-repeat" :size="24" class="ic-muted" /></div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-outline-secondary btn-sm" data-dismiss="modal" data-bs-dismiss="modal">@lang('questions.preview.close')</button>
+                <button class="btn btn-outline-secondary btn-sm" data-dismiss="modal">@lang('questions.preview.close')</button>
             </div>
         </div>
     </div>
@@ -526,6 +487,18 @@ function showImgLightbox(src) {
 
 /* ── preview modal ── */
 document.addEventListener('DOMContentLoaded', function () {
+    var week = document.getElementById('filter-week');
+    var skill = document.getElementById('filter-skill');
+    function filterSkills() {
+        Array.from(skill.options).forEach(function (option) {
+            option.hidden = Boolean(week.value && option.dataset.week && option.dataset.week !== week.value);
+            option.disabled = option.hidden;
+        });
+        if (skill.selectedOptions[0]?.disabled) skill.value = '';
+    }
+    week.addEventListener('change', filterSkills);
+    filterSkills();
+
     var modalEl = document.getElementById('previewModal');
     var body    = document.getElementById('previewBody');
     if (!modalEl || !body) return;
@@ -534,7 +507,7 @@ document.addEventListener('DOMContentLoaded', function () {
         body.replaceChildren();
         var loader = document.createElement('div');
         loader.className = 'text-center py-4 text-muted';
-        loader.innerHTML = '<div class="spinner-border spinner-border-sm" role="status" style="width:1.5rem;height:1.5rem;"><span class="visually-hidden">Loading...</span></div>';
+        loader.innerHTML = '<div class="spinner-border spinner-border-sm" role="status" style="width:1.5rem;height:1.5rem;"><span class="sr-only">Loading...</span></div>';
         body.appendChild(loader);
     }
 

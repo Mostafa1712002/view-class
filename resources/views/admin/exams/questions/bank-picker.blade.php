@@ -2,14 +2,57 @@
 
 @section('title', __('exam_bank.picker_title') . ' — ' . $exam->title)
 
+@push('styles')
+<style>
+    .bank-weeks { --week-gradient: linear-gradient(90deg, #2b4fd8, #4a6cf0); }
+    .bank-weeks summary {
+        display: flex;
+        align-items: center;
+        padding: .75rem 1rem;
+        border-radius: .6rem;
+        background: var(--week-gradient);
+        color: #fff;
+        cursor: pointer;
+        list-style: none;
+    }
+    .bank-weeks summary::-webkit-details-marker { display: none; }
+    .bank-weeks-chevron { margin-right: auto; padding-right: .5rem; }
+    .bank-weeks[open] .bank-weeks-chevron i { transform: rotate(180deg); display: inline-block; }
+    .bank-week-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .5rem;
+        max-height: 300px;
+        overflow: auto;
+        padding: .75rem;
+    }
+    .bank-week-chip {
+        display: flex;
+        align-items: center;
+        gap: .4rem;
+        padding: .5rem;
+        border: 1px solid #dce3f5;
+        border-radius: .5rem;
+        margin: 0;
+        cursor: pointer;
+    }
+    .bank-week-chip.is-checked {
+        background: var(--week-gradient);
+        color: #fff;
+        box-shadow: 0 2px 6px rgba(43, 79, 216, .3);
+    }
+    .bank-weeks-done { color: #fff; background: #b8860b; }
+</style>
+@endpush
+
 @section('content')
 @php
     $tierLabels = ['private' => 'خاص', 'public' => 'عام', 'owner' => 'الأول بلس'];
-    $tierBadges = ['private' => 'bg-secondary', 'public' => 'bg-info', 'owner' => 'bg-warning text-dark'];
+    $tierBadges = ['private' => 'badge-secondary', 'public' => 'badge-info', 'owner' => 'badge-warning'];
 @endphp
 <div class="container-fluid">
 
-    <div class="content-header-row d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div class="content-header-row d-flex justify-content-between align-items-center flex-wrap mb-4">
         <div>
             <h1 class="h3 mb-1">{{ __('exam_bank.picker_title') }}</h1>
             <p class="text-muted mb-0">
@@ -20,14 +63,14 @@
             </p>
         </div>
         <a href="{{ route($routePrefix . '.questions.index', $exam) }}" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-right me-1"></i>
+            <i class="bi bi-arrow-right mr-1"></i>
             العودة للأسئلة
         </a>
     </div>
 
-    @if(! $exam->grade_level || ! $exam->semester_id)
+    @if(! $exam->grade_level)
         <div class="alert alert-warning">
-            لم تُحدَّد المرحلة الدراسية أو الفصل الدراسي لهذا الاختبار، لذلك تظهر جميع بنوك المادة.
+            لم تُحدَّد المرحلة الدراسية لهذا الاختبار، لذلك تظهر جميع بنوك المادة.
             <a href="{{ route($routePrefix . '.edit', $exam) }}">عدّل بيانات الاختبار</a> لتظهر البنوك المطابقة فقط.
         </div>
     @endif
@@ -41,22 +84,22 @@
     {{-- Bank filters --}}
     <div class="card mb-3">
         <div class="card-body">
-            <form method="GET" action="{{ route($routePrefix . '.questions.bank-picker', $exam) }}" class="row g-3 align-items-end">
+            <form method="GET" action="{{ route($routePrefix . '.questions.bank-picker', $exam) }}" class="form-row align-items-end">
                 <div class="col-md-5">
                     <label class="form-label">بحث باسم البنك</label>
                     <input type="text" name="q" class="form-control" value="{{ request('q') }}" placeholder="اكتب اسم البنك">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">نوع البنك</label>
-                    <select name="tier" class="form-select">
+                    <select name="tier" class="custom-select">
                         <option value="">كل الأنواع</option>
                         @foreach($tierLabels as $k => $label)
                             <option value="{{ $k }}" @selected(request('tier') === $k)>{{ $label }}</option>
                         @endforeach
                     </select>
                 </div>
-                <div class="col-md-4 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i> {{ __('exam_bank.picker_filter_btn') }}</button>
+                <div class="col-md-4 d-flex">
+                    <button type="submit" class="btn btn-primary mr-2"><i class="bi bi-search mr-1"></i> {{ __('exam_bank.picker_filter_btn') }}</button>
                     <a href="{{ route($routePrefix . '.questions.bank-picker', $exam) }}" class="btn btn-outline-secondary">{{ __('exam_bank.picker_reset_btn') }}</a>
                 </div>
             </form>
@@ -70,24 +113,24 @@
             <div class="card-body p-0">
                 @if($banks->isNotEmpty())
                     <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light">
+                        <table class="table table-hover mb-0">
+                            <thead class="thead-light">
                                 <tr>
-                                    <th style="width:40px"><input type="checkbox" id="select-all" class="form-check-input" aria-label="تحديد كل البنوك"></th>
+                                    <th style="width:40px"><input type="checkbox" id="select-all" aria-label="تحديد كل البنوك"></th>
                                     <th>اسم البنك</th>
                                     <th>نوع البنك</th>
-                                    <th>المدرسة</th>
+                                    <th>المدرسة المنشئة</th>
                                     <th>عدد الأسئلة</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @foreach($banks as $bank)
                                     <tr>
-                                        <td><input type="checkbox" name="bank_ids[]" value="{{ $bank->id }}" class="form-check-input picker-cb"
+                                        <td><input type="checkbox" name="bank_ids[]" value="{{ $bank->id }}" class="picker-cb" aria-label="{{ $bank->name_ar }}"
                                                    @checked(in_array($bank->id, (array) old('bank_ids', [])))></td>
-                                        <td>{{ $bank->name_ar }}</td>
+                                        <td>{{ $bank->name_ar }}@if($bank->term){{ ' - '.$bank->term->name }}@endif</td>
                                         <td><span class="badge {{ $tierBadges[$bank->tier] }}">{{ $tierLabels[$bank->tier] }}</span></td>
-                                        <td>{{ $bank->tier !== 'public' ? '—' : ($bank->school_id ? ($bank->school?->name ?? '—') : 'كل المدارس') }}</td>
+                                        <td>{{ $bank->school?->name ?? '—' }}</td>
                                         <td>{{ $bank->questions_count }}</td>
                                     </tr>
                                 @endforeach
@@ -95,39 +138,73 @@
                         </table>
                     </div>
                 @else
-                    <div class="text-center text-muted py-5">لا توجد بنوك أسئلة مطابقة لمادة الاختبار ومرحلته وفصله الدراسي.</div>
+                    <div class="text-center text-muted py-5">لا توجد بنوك أسئلة مطابقة لمادة الاختبار ومرحلته.</div>
                 @endif
             </div>
         </div>
 
-        <div class="card">
-            <div class="card-body">
-                <div class="row g-3">
-                    <div class="col-12">
-                        <label class="form-label">الأسابيع الدراسية</label>
-                        @if($weeks->isNotEmpty())
-                            <div class="d-flex flex-wrap gap-3">
-                                @foreach($weeks as $week)
-                                    <label class="form-check">
-                                        <input type="checkbox" name="week_ids[]" value="{{ $week->id }}" class="form-check-input"
-                                               @checked(in_array($week->id, (array) old('week_ids', [])))>
-                                        <span class="form-check-label">{{ $week->name }}</span>
+        @foreach($banks as $bank)
+            @php
+                $bankLabel = $bank->name_ar . ($bank->term ? ' - ' . $bank->term->name : '');
+                $bankWeeks = $weeksByTerm->get($bank->semester_id, collect());
+                $counts = $weekCounts->get($bank->id, collect());
+            @endphp
+            <section class="bank-week-section mb-3" id="bank-weeks-{{ $bank->id }}" hidden
+                     data-heading="{{ $bankLabel }} - {{ $tierLabels[$bank->tier] }} - {{ $bank->school?->name ?? '—' }}"
+                     data-total="{{ $bank->questions_count }}">
+                <details class="bank-weeks" dir="rtl">
+                    <summary>
+                        <i class="la la-calendar ml-2" aria-hidden="true"></i>
+                        <span>الأسابيع الدراسية — {{ $bankLabel }} <small class="bank-week-count"></small></span>
+                        <span class="bank-weeks-chevron"><i class="la la-angle-down" aria-hidden="true"></i></span>
+                    </summary>
+                    <div class="card mb-0">
+                        @if($bankWeeks->isNotEmpty())
+                            <div class="bank-week-grid">
+                                @foreach($bankWeeks as $week)
+                                    <label class="bank-week-chip">
+                                        <input type="checkbox" name="weeks[{{ $bank->id }}][]" value="{{ $week->id }}"
+                                               data-name="{{ $week->name }}" data-count="{{ $counts->get($week->id, 0) }}"
+                                               @checked(in_array($week->id, (array) old('weeks.' . $bank->id, [])))>
+                                        <i class="la la-calendar" aria-hidden="true"></i> {{ $week->name }}
                                     </label>
                                 @endforeach
                             </div>
-                            <small class="text-muted">إن لم تحدد أسبوعًا تُسحب الأسئلة من كل الأسابيع.</small>
                         @else
-                            <div class="text-muted">لا توجد أسابيع دراسية لهذا الفصل الدراسي، وستُسحب الأسئلة من كل الأسابيع.</div>
+                            <p class="text-muted px-3 pt-3 mb-2">لا توجد أسابيع دراسية لهذا البنك.</p>
                         @endif
+                        <div class="card-footer">
+                            <small class="bank-week-info text-muted d-block mb-2"></small>
+                            @if($bankWeeks->isNotEmpty())
+                                <button type="button" class="btn btn-sm btn-success ml-1" data-week-action="all">تحديد الكل</button>
+                                <button type="button" class="btn btn-sm btn-danger ml-1" data-week-action="none">إلغاء الكل</button>
+                            @endif
+                            <button type="button" class="btn btn-sm bank-weeks-done" data-week-action="done">تم الاختيار</button>
+                        </div>
                     </div>
+                </details>
+            </section>
+        @endforeach
 
+        <div id="bank-week-summary" class="table-responsive mb-3" hidden>
+            <table class="table table-bordered mb-0">
+                <thead class="thead-light">
+                    <tr><th scope="col">الأسابيع</th><th scope="col">عدد الأسئلة</th></tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <div class="card-body">
+                <div class="form-row">
                     <div class="col-md-3">
                         <label class="form-label">عدد الأسئلة <span class="text-danger">*</span></label>
                         <input type="number" name="count" class="form-control" min="1" max="200" value="{{ old('count', 10) }}" required>
                     </div>
-                    @foreach(['easy' => 'سهل', 'medium' => 'متوسط', 'hard' => 'صعب'] as $level => $label)
+                    @foreach(['easy' => 'الأسئلة السهلة', 'medium' => 'الأسئلة المتوسطة', 'hard' => 'الأسئلة الصعبة'] as $level => $label)
                         <div class="col-md-3">
-                            <label class="form-label">نسبة {{ $label }} (%) <span class="text-danger">*</span></label>
+                            <label class="form-label">{{ $label }} (%): <span class="text-danger">*</span></label>
                             <input type="number" name="{{ $level }}" class="form-control level-pct" min="0" max="100"
                                    value="{{ old($level, ['easy' => 40, 'medium' => 40, 'hard' => 20][$level]) }}" required>
                         </div>
@@ -139,7 +216,7 @@
             </div>
             <div class="card-footer d-flex justify-content-end">
                 <button type="submit" class="btn btn-primary" id="add-btn">
-                    <i class="bi bi-plus-lg me-1"></i> إضافة الأسئلة
+                    <i class="bi bi-plus-lg mr-1"></i> إضافة الأسئلة
                 </button>
             </div>
         </div>
@@ -151,9 +228,74 @@
 <script>
 (function () {
     var all = document.getElementById('select-all');
+    var bankInputs = Array.from(document.querySelectorAll('.picker-cb'));
+    var summary = document.getElementById('bank-week-summary');
+    var summaryBody = summary.querySelector('tbody');
+
+    function addWeekRow(name, count) {
+        var row = summaryBody.insertRow();
+        row.insertCell().textContent = name;
+        row.insertCell().textContent = count;
+    }
+
+    function updateWeeks() {
+        summaryBody.textContent = '';
+        var selectedBanks = bankInputs.filter(function (input) { return input.checked; }).length;
+        summary.hidden = selectedBanks === 0;
+        if (all) {
+            all.checked = selectedBanks === bankInputs.length;
+            all.indeterminate = selectedBanks > 0 && selectedBanks < bankInputs.length;
+        }
+
+        bankInputs.forEach(function (bank) {
+            var section = document.getElementById('bank-weeks-' + bank.value);
+            section.hidden = !bank.checked;
+            var weeks = Array.from(section.querySelectorAll('input[type="checkbox"]'));
+            var picked = weeks.filter(function (week) {
+                week.disabled = !bank.checked;
+                week.closest('label').classList.toggle('is-checked', week.checked);
+                return week.checked;
+            });
+            section.querySelector('.bank-week-count').textContent = '(' + picked.length + ' أسبوع مختار)';
+            section.querySelector('.bank-week-info').textContent = picked.length + ' أسبوع مختار من أصل ' + weeks.length;
+            if (!bank.checked) return;
+
+            var heading = document.createElement('th');
+            heading.colSpan = 2;
+            heading.className = 'table-active';
+            heading.textContent = section.dataset.heading;
+            summaryBody.insertRow().appendChild(heading);
+            if (picked.length === 0) {
+                addWeekRow('كل الأسابيع', section.dataset.total);
+            } else {
+                picked.forEach(function (week) { addWeekRow(week.dataset.name, week.dataset.count); });
+            }
+        });
+    }
+
     if (all) all.addEventListener('change', function () {
-        document.querySelectorAll('.picker-cb').forEach(function (cb) { cb.checked = all.checked; });
+        bankInputs.forEach(function (bank) { bank.checked = all.checked; });
+        updateWeeks();
     });
+    document.querySelectorAll('.picker-cb, .bank-week-chip input').forEach(function (input) {
+        input.addEventListener('change', updateWeeks);
+    });
+    document.querySelectorAll('[data-week-action]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var panel = button.closest('details');
+            if (button.dataset.weekAction === 'done') {
+                panel.open = false;
+                panel.querySelector('summary').focus();
+                return;
+            }
+            panel.querySelectorAll('input[type="checkbox"]').forEach(function (week) {
+                week.checked = button.dataset.weekAction === 'all';
+            });
+            updateWeeks();
+        });
+    });
+    updateWeeks();
+
     var sumEl = document.getElementById('pct-sum');
     function sum() {
         var s = 0;
