@@ -210,16 +210,16 @@
             <form action="{{ route('admin.question-banks.questions.index', $bank->id) }}" method="GET" class="q-filters">
                 <div class="form-row align-items-end">
                     {{-- Text search --}}
-                    <div class="col-md-3 col-12 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.search')</label>
                         <input type="search" name="q" value="{{ request('q') }}" class="form-control form-control-sm" placeholder="@lang('questions.filters.search')">
                     </div>
                     {{-- Code search --}}
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.code')</label>
                         <input type="search" name="code" value="{{ request('code') }}" class="form-control form-control-sm" placeholder="Q-001">
                     </div>
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-12 mb-2">
                         <label class="form-label" for="filter-week">@lang('questions.filters.week')</label>
                         <select name="week_id" id="filter-week" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
@@ -233,13 +233,13 @@
                         'skillId' => 'filter-skill',
                         'selectedWeek' => request('week_id'),
                         'selectedSkill' => request('skill_id'),
-                        'columnClass' => 'col-md-2 col-6 mb-2',
+                        'columnClass' => 'col-xl-3 col-md-4 col-12 mb-2',
                         'selectClass' => 'custom-select-sm',
                         'label' => __('questions.filters.skill'),
                         'placeholder' => __('questions.filters.all'),
                     ])
                     {{-- Difficulty --}}
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.difficulty')</label>
                         <select name="difficulty" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
@@ -249,7 +249,7 @@
                         </select>
                     </div>
                     {{-- Type --}}
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.type')</label>
                         <select name="type" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
@@ -259,7 +259,7 @@
                         </select>
                     </div>
                     {{-- Content type --}}
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.content_type')</label>
                         <select name="content_type" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
@@ -269,7 +269,7 @@
                         </select>
                     </div>
                     {{-- Status --}}
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.status')</label>
                         <select name="status" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
@@ -278,7 +278,7 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-2 col-6 mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label" for="filter-created_by">@lang('questions.filters.creator')</label>
                         <select name="created_by" id="filter-created_by" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
@@ -288,7 +288,7 @@
                         </select>
                     </div>
                     {{-- Buttons --}}
-                    <div class="col-md-2 col-12 d-flex mb-2">
+                    <div class="col-xl-3 col-md-4 col-6 d-flex mb-2">
                         <button class="btn btn-primary btn-sm flex-fill mr-1"><x-svg-icon name="funnel-fill" :size="16" /> @lang('questions.filters.title')</button>
                         <a class="btn btn-outline-secondary btn-sm" href="{{ route('admin.question-banks.questions.index', $bank->id) }}" title="@lang('questions.filters.reset')"><x-svg-icon name="x-circle-fill" :size="16" /></a>
                     </div>

@@ -1,12 +1,12 @@
 @php
     $showSkill = $weeks->contains('id', $selectedWeek);
 @endphp
-<div class="{{ $columnClass }}" @if(! $showSkill) hidden @endif>
+<div class="{{ $columnClass }}">
     <label class="form-label" for="{{ $skillId }}">{{ $label }}</label>
     <select name="skill_id" id="{{ $skillId }}" class="custom-select {{ $selectClass }}"
             data-skills='@json($skills)' @disabled(! $showSkill)>
+        <option value="">{{ $showSkill ? $placeholder : 'اختر الأسبوع أولاً' }}</option>
         @if($showSkill)
-            <option value="">{{ $placeholder }}</option>
             @foreach($skills->where('week_id', $selectedWeek) as $item)
                 <option value="{{ $item->id }}" @selected((string) $selectedSkill === (string) $item->id)>{{ $item->name }}</option>
             @endforeach
@@ -23,10 +23,10 @@
     week.addEventListener('change', function () {
         var selected = skill.value;
         skill.replaceChildren();
-        skill.disabled = skill.parentElement.hidden = !week.value;
+        skill.disabled = !week.value;
+        skill.add(new Option(week.value ? @json($placeholder) : 'اختر الأسبوع أولاً', ''));
         if (!week.value) return;
 
-        skill.add(new Option(@json($placeholder), ''));
         skills.forEach(function (item) {
             if (String(item.week_id) === week.value) {
                 skill.add(new Option(item.name, item.id, false, String(item.id) === selected));

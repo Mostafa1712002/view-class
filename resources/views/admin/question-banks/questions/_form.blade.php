@@ -17,6 +17,8 @@
 
 @push('styles')
 <style>
+    .q-form .form-row > [class*="col-"] { margin-bottom: 14px; }
+    .q-form .custom-select, .q-form input.form-control:not(.opt-input) { min-height: 40px; font-size: 14px; }
     .q-form .form-label { font-weight: 600; color:#0f172a; }
     .q-form .section-title {
         font-size:16px; font-weight:700; color:#0f172a; padding:14px 0 8px;
@@ -60,7 +62,7 @@
     </div>
 
     <div class="form-row">
-        <div class="col-md-3 col-6">
+        <div class="col-lg-3 col-md-4 col-6">
             <label class="form-label">@lang('questions.form.type') <span class="text-danger">*</span></label>
             <select name="type" id="qtype" class="custom-select" required>
                 @foreach($typesList as $t)
@@ -70,7 +72,7 @@
                 @endforeach
             </select>
         </div>
-        <div class="col-md-2 col-6">
+        <div class="col-lg-3 col-md-4 col-6">
             <label class="form-label">@lang('questions.form.difficulty') <span class="text-danger">*</span></label>
             <select name="difficulty" class="custom-select">
                 @foreach([1,2,3] as $d)
@@ -80,18 +82,18 @@
                 @endforeach
             </select>
         </div>
-        <div class="col-md-2 col-6">
+        <div class="col-lg-3 col-md-4 col-6">
             <label class="form-label">@lang('questions.form.points') <span class="text-danger">*</span></label>
             <input type="number" step="0.25" min="0" max="9999" name="points" class="form-control"
                    value="{{ old('points', $question->points ?? 1) }}" required>
         </div>
         @if(! $bank->semester_id)
-            <div class="col-md-6 col-12">
+            <div class="col-md-8 col-12">
                 <div class="alert alert-warning mb-0">حدّد الفصل الدراسي للبنك أولًا لاختيار الأسبوع والمهارة.
                     <a href="{{ route('admin.question-banks.edit', $bank->id) }}">تعديل البنك</a></div>
             </div>
         @else
-            <div class="col-md-3 col-12">
+            <div class="col-lg-3 col-md-4 col-12">
                 <label class="form-label" for="q-week">@lang('questions.filters.week')</label>
                 <select name="week_id" id="q-week" class="custom-select @error('week_id') is-invalid @enderror">
                     <option value="">لا شيء</option>
@@ -106,13 +108,13 @@
                 'skillId' => 'q-skill',
                 'selectedWeek' => old('week_id', $question->week_id),
                 'selectedSkill' => old('skill_id', $question->skill_id),
-                'columnClass' => 'col-md-3 col-12',
+                'columnClass' => 'col-lg-3 col-md-4 col-12',
                 'selectClass' => $errors->has('skill_id') ? 'is-invalid' : '',
                 'label' => __('questions.filters.skill'),
                 'placeholder' => __('questions.form.no_skill'),
             ])
         @endif
-        <div class="col-md-2 col-6">
+        <div class="col-lg-3 col-md-4 col-6">
             <label class="form-label">@lang('questions.form.status')</label>
             <select name="status" class="custom-select">
                 @foreach(\App\Models\BankQuestion::STATUSES as $s)
@@ -126,7 +128,7 @@
 
     {{-- Question code and content type --}}
     <div class="form-row mt-1">
-        <div class="col-md-3 col-6">
+        <div class="col-lg-3 col-md-4 col-6">
             <label class="form-label" for="q-code">@lang('questions.form.code') <span class="text-danger" id="q-code-required" @if($contentType !== 'image') hidden @endif>*</span></label>
             <input type="text" name="question_code" id="q-code" maxlength="60" @required($contentType === 'image')
                    class="form-control @error('question_code') is-invalid @enderror"
@@ -135,7 +137,7 @@
             @error('question_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
             <span class="helper">@lang('questions.form.code_help')</span>
         </div>
-        <div class="col-md-3 col-6">
+        <div class="col-lg-3 col-md-4 col-6">
             <label class="form-label">@lang('questions.form.content_type')</label>
             <select name="question_content_type" id="q-content-type" class="custom-select">
                 @foreach(['text','image','mixed'] as $ct)
