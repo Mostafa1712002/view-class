@@ -44,7 +44,7 @@ class SkillController extends Controller
             'q'           => trim((string) $request->get('q', '')),
             'subject_id'  => $request->get('subject_id'),
             'semester_id' => $request->get('semester_id'),
-            'skill_type'  => $request->get('skill_type'),
+            'week_id'     => $request->get('week_id'),
             'status'      => $request->get('status'),
         ];
 
@@ -54,7 +54,7 @@ class SkillController extends Controller
             'subjects'  => $this->scope->subjectsForSchool($schoolId),
             'semesters' => $this->termsInScope($schoolId),
             'grades'    => __('question_banks.grades'),
-            'types'     => $this->typeLabels(),
+            'weeks'     => $this->weeksFor((int) $filters['semester_id'] ?: null, $schoolId),
         ]);
     }
 
@@ -327,16 +327,5 @@ class SkillController extends Controller
         $linked = array_map('intval', $subject->grade_levels ?? []);
 
         return $linked === [] ? $all : array_intersect_key($all, array_flip($linked));
-    }
-
-    private function typeLabels(): array
-    {
-        return [
-            'normal'       => 'عادية',
-            'ability'      => 'قدرات',
-            'tahsili'      => 'تحصيلي',
-            'verbal'       => 'لفظي',
-            'quantitative' => 'كمي',
-        ];
     }
 }

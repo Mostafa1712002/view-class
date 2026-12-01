@@ -50,16 +50,16 @@
             </div>
             <div class="col-md-2">
                 <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الفصل الدراسي</label>
-                <select name="semester_id" class="form-select form-select-sm">
+                <select name="semester_id" id="skill-filter-term" class="form-select form-select-sm" data-weeks-url="{{ url('admin/qb/skills/terms/__ID__/weeks') }}">
                     <option value="">الكل</option>
                     @foreach($semesters as $t)<option value="{{ $t->id }}" @selected((string)$filters['semester_id'] === (string)$t->id)>{{ $t->name }}</option>@endforeach
                 </select>
             </div>
             <div class="col-md-2">
-                <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">النوع</label>
-                <select name="skill_type" class="form-select form-select-sm">
+                <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الأسبوع</label>
+                <select name="week_id" id="skill-filter-week" class="form-select form-select-sm">
                     <option value="">الكل</option>
-                    @foreach($types as $k => $label)<option value="{{ $k }}" @selected($filters['skill_type'] === $k)>{{ $label }}</option>@endforeach
+                    @foreach($weeks as $w)<option value="{{ $w->id }}" @selected((string)$filters['week_id'] === (string)$w->id)>{{ $w->name }}</option>@endforeach
                 </select>
             </div>
             <div class="col-md-2 d-flex align-items-end gap-2">
@@ -114,3 +114,24 @@
     </div></div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    var term = document.getElementById('skill-filter-term'), week = document.getElementById('skill-filter-week');
+    var requestId = 0;
+    term.addEventListener('change', function () {
+        var currentRequest = ++requestId;
+        week.options.length = 1;
+        if (!term.value) return;
+        fetch(term.dataset.weeksUrl.replace('__ID__', term.value), {headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}, credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (currentRequest !== requestId || !d.weeks) return;
+                d.weeks.forEach(function (w) { var o = document.createElement('option'); o.value = w.id; o.textContent = w.name; week.appendChild(o); });
+            })
+            .catch(function () {});
+    });
+})();
+</script>
+@endpush

@@ -27,13 +27,10 @@
             <form action="{{ route('admin.schools.grade-levels.classes.update', [$school, $section, $class]) }}" method="POST" class="row g-2 align-items-end">
                 @csrf
                 @method('PUT')
+                <input type="hidden" name="grade_level" value="{{ old('grade_level', $class->grade_level) }}">
                 <div class="col-md-3">
                     <label class="form-label">@lang('schools.class_name')</label>
                     <input type="text" name="name" class="form-control" value="{{ old('name', $class->name) }}" required>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">@lang('schools.grade_level_number')</label>
-                    <input type="number" min="1" max="12" name="grade_level" class="form-control" value="{{ old('grade_level', $class->grade_level) }}" required>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">@lang('schools.class_number')</label>

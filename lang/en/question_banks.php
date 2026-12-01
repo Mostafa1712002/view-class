@@ -30,6 +30,7 @@ return [
     'col_school' => 'School',
     'col_subject' => 'Subject',
     'col_grade' => 'Grade',
+    'col_term' => 'Semester',
     'col_creator' => 'Creator',
     'col_questions_count' => 'Questions',
     'col_status' => 'Status',

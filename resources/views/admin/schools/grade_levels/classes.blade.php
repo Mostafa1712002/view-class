@@ -26,13 +26,10 @@
         <div class="card-body">
             <form action="{{ route('admin.schools.grade-levels.classes.store', [$school, $section]) }}" method="POST" class="row g-2 align-items-end">
                 @csrf
+                <input type="hidden" name="grade_level" value="{{ $section->grade_number ?: 1 }}">
                 <div class="col-md-3">
                     <label class="form-label">@lang('schools.class_name')</label>
                     <input type="text" name="name" class="form-control" required>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">@lang('schools.grade_level_number')</label>
-                    <input type="number" min="1" max="12" name="grade_level" class="form-control" value="{{ $section->grade_number ?: 1 }}" required>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">@lang('schools.class_number')</label>
@@ -74,7 +71,6 @@
                         <tr>
                             <th>#</th>
                             <th>@lang('schools.class_name')</th>
-                            <th>@lang('schools.grade_level_number')</th>
                             <th>@lang('schools.class_number')</th>
                             <th>@lang('schools.capacity')</th>
                             <th>@lang('schools.vacancies')</th>
@@ -89,7 +85,6 @@
                             <tr>
                                 <td>{{ $loop->iteration }}</td>
                                 <td>{{ $class->name }}</td>
-                                <td>{{ $class->grade_level }}</td>
                                 <td>{{ $class->number ?? '—' }}</td>
                                 <td>{{ $class->capacity }}</td>
                                 <td>{{ $vacancies }}</td>
@@ -107,7 +102,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="10" class="text-center text-muted">@lang('schools.no_classes_yet')</td></tr>
+                            <tr><td colspan="9" class="text-center text-muted">@lang('schools.no_classes_yet')</td></tr>
                         @endforelse
                     </tbody>
                 </table>

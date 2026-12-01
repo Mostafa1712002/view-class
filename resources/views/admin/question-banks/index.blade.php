@@ -438,11 +438,12 @@
                 <thead>
                     <tr>
                         <th>@lang('question_banks.col_name')</th>
-                        <th>@lang('question_banks.col_visibility')</th>
                         <th>@lang('question_banks.col_school')</th>
-                        <th>@lang('question_banks.col_subject')</th>
+                        <th>@lang('question_banks.form.grade_level')</th>
+                        <th>@lang('question_banks.col_term')</th>
+                        <th>@lang('question_banks.col_questions')</th>
                         <th>@lang('question_banks.col_creator')</th>
-                        <th>@lang('question_banks.col_questions_count')</th>
+                        <th>@lang('question_banks.col_visibility')</th>
                         <th>@lang('question_banks.col_status')</th>
                         <th>@lang('question_banks.col_created_at')</th>
                         <th class="text-{{ $isRtl ? 'start' : 'end' }}">@lang('question_banks.col_actions')</th>
@@ -458,10 +459,31 @@
                     @endphp
                     <tr>
                         <td data-label="@lang('question_banks.col_name')">
-                            <div class="qb-name">{{ $bank->name_ar }}</div>
-                            @if($bank->name_en)
+                            <div class="qb-name">{{ $bank->name_ar ?: ($bank->name_en ?: '—') }}</div>
+                            @if($bank->name_ar && $bank->name_en)
                                 <div class="qb-name-en">{{ $bank->name_en }}</div>
                             @endif
+                        </td>
+                        <td data-label="@lang('question_banks.col_school')">
+                            @if($isGeneral && ($bank->shared_schools_count ?? 0) > 0)
+                                <span class="qb-secondary">{{ __('question_banks.school_shared', ['count' => $bank->shared_schools_count]) }}</span>
+                            @elseif($isGeneral)
+                                <span class="qb-secondary">@lang('question_banks.school_platform')</span>
+                            @else
+                                <span class="qb-secondary">{{ $bank->school?->name ?: '—' }}</span>
+                            @endif
+                        </td>
+                        <td data-label="@lang('question_banks.form.grade_level')">
+                            <span class="qb-secondary">{{ $grades[$bank->grade_level] ?? '—' }}</span>
+                        </td>
+                        <td data-label="@lang('question_banks.col_term')">
+                            <span class="qb-secondary">{{ $bank->term?->name ?: (($bank->metadata['term'] ?? null) ?: '—') }}</span>
+                        </td>
+                        <td data-label="@lang('question_banks.col_questions')">
+                            <strong>{{ $bank->questions_count ?? '—' }}</strong>
+                        </td>
+                        <td data-label="@lang('question_banks.col_creator')">
+                            <span class="qb-secondary">{{ $bank->creator?->name ?: '—' }}</span>
                         </td>
                         <td data-label="@lang('question_banks.col_visibility')">
                             @if($bank->is_owner_bank)
@@ -472,47 +494,25 @@
                                 <span class="qb-scope-general">
                                     <x-svg-icon name="globe" :size="14" class="ic-info" /> @lang('question_banks.scope_company')
                                 </span>
-                            @else
+                            @elseif($bank->visibility)
                                 <span class="qb-scope-private">
                                     <x-svg-icon name="lock-fill" :size="14" class="ic-eval" /> @lang('question_banks.scope_school')
                                 </span>
-                            @endif
-                        </td>
-                        <td data-label="@lang('question_banks.col_school')">
-                            @if($isGeneral && ($bank->shared_schools_count ?? 0) > 0)
-                                <span class="qb-secondary">{{ __('question_banks.school_shared', ['count' => $bank->shared_schools_count]) }}</span>
-                            @elseif($isGeneral)
-                                <span class="qb-secondary">@lang('question_banks.school_platform')</span>
-                            @elseif($bank->school)
-                                <span class="qb-secondary">{{ $bank->school->name }}</span>
                             @else
                                 <span class="qb-secondary">—</span>
                             @endif
-                        </td>
-                        <td data-label="@lang('question_banks.col_subject')">
-                            @if($bank->subjects->isEmpty())
-                                <span class="qb-secondary">—</span>
-                            @else
-                                @foreach($bank->subjects->take(1) as $s)
-                                    <span class="qb-pill subject">{{ $s->name }}</span>
-                                @endforeach
-                                @php $termLabel = $bank->term?->name ?? ($bank->metadata['term'] ?? null); @endphp
-                                @if($termLabel)<div class="qb-secondary">{{ $termLabel }}</div>@endif
-                            @endif
-                        </td>
-                        <td data-label="@lang('question_banks.col_creator')">
-                            <span class="qb-secondary">{{ $bank->creator->name ?? $bank->creator->username ?? '—' }}</span>
-                        </td>
-                        <td data-label="@lang('question_banks.col_questions_count')">
-                            <strong>{{ $bank->questions_count }}</strong>
                         </td>
                         <td data-label="@lang('question_banks.col_status')">
-                            <span class="qb-pill status-{{ $status }}">
-                                <span class="dot"></span>{{ $statuses[$status] ?? $status }}
-                            </span>
+                            @if($bank->status)
+                                <span class="qb-pill status-{{ $status }}">
+                                    <span class="dot"></span>{{ $statuses[$status] ?? $status }}
+                                </span>
+                            @else
+                                <span class="qb-secondary">—</span>
+                            @endif
                         </td>
                         <td data-label="@lang('question_banks.col_created_at')">
-                            <span class="qb-secondary">{{ optional($bank->created_at)->format('Y-m-d') }}</span>
+                            <span class="qb-secondary">{{ $bank->created_at?->format('Y-m-d') ?? '—' }}</span>
                         </td>
                         <td data-label="@lang('question_banks.col_actions')" class="actions-cell text-{{ $isRtl ? 'start' : 'end' }}">
                             <div class="qb-actions">
@@ -606,7 +606,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="11">
+                        <td colspan="10">
                             <div class="qb-empty">
                                 <x-svg-icon name="database-fill" :size="48" class="ic-muted" />
                                 <div class="lbl">

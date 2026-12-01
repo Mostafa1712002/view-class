@@ -35,6 +35,7 @@ return [
     'col_school' => 'المدرسة',
     'col_subject' => 'المادة',
     'col_grade' => 'الصف',
+    'col_term' => 'الفصل الدراسي',
     'col_creator' => 'منشئ المحتوى',
     'col_questions_count' => 'عدد الأسئلة',
     'col_status' => 'الحالة',
