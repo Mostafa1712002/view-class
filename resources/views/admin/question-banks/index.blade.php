@@ -62,7 +62,7 @@
         font-size: .92rem; font-weight: 700; color: #0f172a; margin-bottom: .75rem;
     }
     .qb-filter-card .se-title i { color: var(--gold-400); font-size: 1.1rem; }
-    .qb-filter-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem; }
+    .qb-filter-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .55rem; }
     .qb-filter-row .form-control, .qb-filter-row select.form-control {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
         padding: .55rem .85rem; font-size: .9rem; color: #0f172a;
@@ -341,44 +341,55 @@
             <span>@lang('question_banks.search_engine')</span>
         </div>
         <div class="qb-filter-row">
-            <input type="search" name="q" value="{{ $filters['q'] ?? '' }}" class="form-control" placeholder="@lang('question_banks.search_hint')">
-
-            <select name="visibility" class="form-control" onchange="this.form.submit()">
-                <option value="">@lang('question_banks.filter_visibility') — @lang('question_banks.filter_all')</option>
-                @foreach($visibilities as $k => $label)
-                    <option value="{{ $k }}" @selected(($filters['visibility'] ?? '') === $k)>{{ $label }}</option>
-                @endforeach
-            </select>
-
-            <select name="status" class="form-control" onchange="this.form.submit()">
-                <option value="">@lang('question_banks.filter_status') — @lang('question_banks.filter_all')</option>
-                @foreach($statuses as $k => $label)
-                    <option value="{{ $k }}" @selected(($filters['status'] ?? '') === $k)>{{ $label }}</option>
-                @endforeach
-            </select>
-
-            <select name="subject_id" class="form-control" onchange="this.form.submit()">
-                <option value="">@lang('question_banks.filter_subject') — @lang('question_banks.filter_all')</option>
-                @foreach($subjects as $s)
-                    <option value="{{ $s->id }}" data-grades="{{ implode(',', (array) $s->grade_levels) }}" @selected((string)($filters['subject_id'] ?? '') === (string)$s->id)>{{ $s->name }}</option>
-                @endforeach
-            </select>
-
-            <select name="grade_level" data-grade-source="subject_id" class="form-control" onchange="this.form.submit()">
-                <option value="">@lang('question_banks.filter_grade') — @lang('question_banks.filter_all')</option>
-                @foreach($grades as $g => $label)
-                    <option value="{{ $g }}" @selected((string)($filters['grade_level'] ?? '') === (string)$g)>{{ $label }}</option>
-                @endforeach
-            </select>
-
-            <select name="creator_id" class="form-control" onchange="this.form.submit()">
-                <option value="">@lang('question_banks.filter_creator') — @lang('question_banks.filter_all')</option>
-                @foreach($creators as $u)
-                    <option value="{{ $u->id }}" @selected((string)($filters['creator_id'] ?? '') === (string)$u->id)>{{ $u->name ?? $u->username }}</option>
-                @endforeach
-            </select>
-
-            <div></div>
+            <div>
+                <label for="qb-filter-q" class="d-block">@lang('question_banks.filter_search')</label>
+                <input type="search" id="qb-filter-q" name="q" value="{{ $filters['q'] ?? '' }}" class="form-control" placeholder="@lang('question_banks.search_hint')">
+            </div>
+            <div>
+                <label for="qb-filter-school_id" class="d-block">@lang('question_banks.filter_school')</label>
+                <select id="qb-filter-school_id" name="school_id" class="form-control" onchange="this.form.submit()">
+                    <option value="">@lang('question_banks.filter_all')</option>
+                    @foreach($schools as $school)
+                        <option value="{{ $school->id }}" @selected((string)($filters['school_id'] ?? '') === (string)$school->id)>{{ $school->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="qb-filter-grade_level" class="d-block">@lang('question_banks.form.grade_level')</label>
+                <select id="qb-filter-grade_level" name="grade_level" class="form-control" onchange="this.form.submit()">
+                    <option value="">@lang('question_banks.filter_all')</option>
+                    @foreach($grades as $g => $label)
+                        <option value="{{ $g }}" @selected((string)($filters['grade_level'] ?? '') === (string)$g)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="qb-filter-semester_id" class="d-block">@lang('question_banks.col_term')</label>
+                <select id="qb-filter-semester_id" name="semester_id" class="form-control" onchange="this.form.submit()">
+                    <option value="">@lang('question_banks.filter_all')</option>
+                    @foreach($terms as $term)
+                        <option value="{{ $term->id }}" @selected((string)($filters['semester_id'] ?? '') === (string)$term->id)>{{ $term->name }}{{ $term->academicYear ? ' — '.$term->academicYear->name : '' }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="qb-filter-creator_id" class="d-block">@lang('question_banks.col_creator')</label>
+                <select id="qb-filter-creator_id" name="creator_id" class="form-control" onchange="this.form.submit()">
+                    <option value="">@lang('question_banks.filter_all')</option>
+                    @foreach($creators as $u)
+                        <option value="{{ $u->id }}" @selected((string)($filters['creator_id'] ?? '') === (string)$u->id)>{{ $u->name ?? $u->username }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="qb-filter-status" class="d-block">@lang('question_banks.filter_status')</label>
+                <select id="qb-filter-status" name="status" class="form-control" onchange="this.form.submit()">
+                    <option value="">@lang('question_banks.filter_all')</option>
+                    @foreach($statuses as $k => $label)
+                        <option value="{{ $k }}" @selected((string)($filters['status'] ?? '') === (string)$k)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
         </div>
         <div class="qb-filter-actions">
             <button class="btn-gold" type="submit"><x-svg-icon name="search" :size="16" /> @lang('question_banks.search_engine')</button>
@@ -438,7 +449,7 @@
                 <thead>
                     <tr>
                         <th>@lang('question_banks.col_name')</th>
-                        <th>@lang('question_banks.col_school')</th>
+                        <th>@lang('question_banks.col_creating_school')</th>
                         <th>@lang('question_banks.form.grade_level')</th>
                         <th>@lang('question_banks.col_term')</th>
                         <th>@lang('question_banks.col_questions')</th>
@@ -464,14 +475,8 @@
                                 <div class="qb-name-en">{{ $bank->name_en }}</div>
                             @endif
                         </td>
-                        <td data-label="@lang('question_banks.col_school')">
-                            @if($isGeneral && ($bank->shared_schools_count ?? 0) > 0)
-                                <span class="qb-secondary">{{ __('question_banks.school_shared', ['count' => $bank->shared_schools_count]) }}</span>
-                            @elseif($isGeneral)
-                                <span class="qb-secondary">@lang('question_banks.school_platform')</span>
-                            @else
-                                <span class="qb-secondary">{{ $bank->school?->name ?: '—' }}</span>
-                            @endif
+                        <td data-label="@lang('question_banks.col_creating_school')">
+                            <span class="qb-secondary">{{ $bank->school?->name ?? '—' }}</span>
                         </td>
                         <td data-label="@lang('question_banks.form.grade_level')">
                             <span class="qb-secondary">{{ $grades[$bank->grade_level] ?? '—' }}</span>

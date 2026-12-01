@@ -43,17 +43,22 @@ class SkillController extends Controller
         $filters = [
             'q'           => trim((string) $request->get('q', '')),
             'subject_id'  => $request->get('subject_id'),
+            'grade_level' => $request->get('grade_level'),
             'semester_id' => $request->get('semester_id'),
             'week_id'     => $request->get('week_id'),
             'status'      => $request->get('status'),
         ];
 
+        $subjects = $this->scope->subjectsForSchool($schoolId);
+        $grades = __('question_banks.grades');
+
         return view('admin.qb.taxonomy.skills.index', [
             'skills'    => $this->skills->paginateForAdmin($schoolId, $filters),
             'filters'   => $filters,
-            'subjects'  => $this->scope->subjectsForSchool($schoolId),
+            'subjects'  => $subjects,
             'semesters' => $this->termsInScope($schoolId),
-            'grades'    => __('question_banks.grades'),
+            'grades'    => $grades,
+            'subjectGrades' => $subjects->mapWithKeys(fn ($subject) => [$subject->id => $this->gradesFor($subject)]),
             'weeks'     => $this->weeksFor((int) $filters['semester_id'] ?: null, $schoolId),
         ]);
     }
@@ -146,7 +151,7 @@ class SkillController extends Controller
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'B8860B']],
         ]);
-        $sample = ['قراءة الكلمات', 'اللغة العربية', 'الفصل الأول', '', '', '', '', '1', '', 'عادية', 'no', 'no', 'active'];
+        $sample = ['قراءة الكلمات', 'اللغة العربية', '1', 'الفصل الأول', 'الأسبوع الأول', 'active'];
         foreach ($sample as $i => $v) {
             $col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1);
             $sheet->setCellValueExplicit($col.'2', (string) $v, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
@@ -155,7 +160,7 @@ class SkillController extends Controller
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i))->setAutoSize(true);
         }
 
-        $tmp = tempnam(sys_get_temp_dir(), 'skills_').'.xlsx';
+        $tmp = tempnam(sys_get_temp_dir(), 'skills_');
         (new Xlsx($spreadsheet))->save($tmp);
 
         return response()->download($tmp, 'skills_import_template.xlsx')->deleteFileAfterSend(true);

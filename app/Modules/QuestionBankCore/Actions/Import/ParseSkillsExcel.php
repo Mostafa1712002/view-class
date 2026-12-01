@@ -23,21 +23,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  */
 final class ParseSkillsExcel
 {
-    /** Header columns (card spec), in order. */
-    public const COLUMNS = [
-        'skill_name', 'subject', 'semester', 'week', 'compound', 'school',
-        'school_type', 'grade', 'class', 'skill_type', 'is_tahsili', 'is_ability', 'status',
-    ];
-
-    private const SKILL_TYPES = ['normal', 'ability', 'tahsili', 'verbal', 'quantitative'];
-
-    private const SKILL_TYPE_ALIASES = [
-        'عادية' => 'normal', 'عادي' => 'normal', 'normal' => 'normal',
-        'قدرات' => 'ability', 'ability' => 'ability',
-        'تحصيلي' => 'tahsili', 'tahsili' => 'tahsili',
-        'لفظي' => 'verbal', 'verbal' => 'verbal',
-        'كمي' => 'quantitative', 'quantitative' => 'quantitative',
-    ];
+    public const COLUMNS = ['skill_name', 'subject', 'grade', 'semester', 'week', 'status'];
 
     private array $subjects = [];
 
@@ -91,13 +77,24 @@ final class ParseSkillsExcel
 
         // subject (required, resolved by name)
         $subjectName = $get('subject');
-        $subjectId = null;
+        $subject = null;
         if ($subjectName === '') {
             $errors[] = 'المادة مطلوبة.';
         } else {
-            $subjectId = $this->subjects[$this->norm($subjectName)] ?? null;
-            if ($subjectId === null) {
+            $subject = $this->subjects[$this->norm($subjectName)] ?? null;
+            if ($subject === null) {
                 $errors[] = "المادة «{$subjectName}» غير موجودة في النظام.";
+            }
+        }
+
+        $gradeRaw = $get('grade');
+        $grade = null;
+        if ($gradeRaw !== '') {
+            $grade = filter_var($gradeRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 12]]);
+            if ($grade === false) {
+                $errors[] = 'الصف الدراسي يجب أن يكون رقمًا من 1 إلى 12.';
+            } elseif ($subject && $subject->grade_levels && ! in_array($grade, array_map('intval', $subject->grade_levels), true)) {
+                $errors[] = 'الصف الدراسي غير مرتبط بالمادة المختارة.';
             }
         }
 
@@ -115,25 +112,14 @@ final class ParseSkillsExcel
         $weekName = $get('week');
         $weekId = null;
         if ($weekName !== '') {
-            $weekId = $this->weeks[$this->norm($weekName)] ?? null;
+            $weekId = $this->weeks[$semesterId][$this->norm($weekName)] ?? null;
             if ($weekId === null) {
-                $errors[] = "الأسبوع «{$weekName}» غير موجود.";
+                $errors[] = "الأسبوع «{$weekName}» غير موجود في الفصل الدراسي المحدد.";
             }
         }
 
-        // skill_type (optional, defaults normal)
-        $typeRaw = $this->norm($get('skill_type'));
-        $skillType = $typeRaw === '' ? 'normal' : ($this->SKILL_TYPE_ALIASES_lookup($typeRaw));
-        if ($skillType === null) {
-            $errors[] = 'نوع المهارة غير صحيح (عادية/قدرات/تحصيلي/لفظي/كمي).';
-            $skillType = 'normal';
-        }
-
-        $isTahsili = $this->bool($get('is_tahsili')) || $skillType === 'tahsili';
-        $isAbility = $this->bool($get('is_ability')) || $skillType === 'ability';
-
-        $statusRaw = $this->norm($get('status'));
-        $status = in_array($statusRaw, ['inactive', 'غير نشط', 'معطل'], true) ? 'inactive' : 'active';
+        $statusRaw = $get('status');
+        $status = in_array($this->norm($statusRaw), ['inactive', 'غير نشط', 'معطل'], true) ? 'inactive' : 'active';
 
         $valid = $errors === [];
 
@@ -143,17 +129,15 @@ final class ParseSkillsExcel
             'errors'    => $errors,
             'raw'       => [
                 'skill_name' => $name, 'subject' => $subjectName, 'semester' => $semesterName,
-                'week' => $weekName, 'skill_type' => $get('skill_type'),
+                'grade' => $gradeRaw, 'week' => $weekName, 'status' => $statusRaw,
             ],
             'payload'   => $valid ? [
                 'school_id'   => $schoolId,
                 'name'        => $name,
-                'subject_id'  => $subjectId,
+                'subject_id'  => $subject?->id,
+                'grade_level' => $grade,
                 'semester_id' => $semesterId,
                 'week_id'     => $weekId,
-                'skill_type'  => $skillType,
-                'is_tahsili'  => $isTahsili,
-                'is_ability'  => $isAbility,
                 'status'      => $status,
             ] : null,
         ];
@@ -161,13 +145,15 @@ final class ParseSkillsExcel
 
     private function loadLookups(?int $schoolId): void
     {
+        $this->subjects = $this->semesters = $this->weeks = [];
+
         Subject::query()
             ->when($schoolId !== null, fn ($q) => $q->where(fn ($w) => $w->where('school_id', $schoolId)->orWhereNull('school_id')))
-            ->get(['id', 'name', 'name_en'])
+            ->get(['id', 'name', 'name_en', 'grade_levels'])
             ->each(function ($s) {
-                $this->subjects[$this->norm($s->name)] = $s->id;
+                $this->subjects[$this->norm($s->name)] = $s;
                 if ($s->name_en) {
-                    $this->subjects[$this->norm($s->name_en)] = $s->id;
+                    $this->subjects[$this->norm($s->name_en)] = $s;
                 }
             });
 
@@ -181,19 +167,9 @@ final class ParseSkillsExcel
             });
 
         StudyWeek::query()
-            ->when($termIds !== [], fn ($q) => $q->whereIn('academic_term_id', $termIds))
-            ->get(['id', 'name'])
-            ->each(fn ($w) => $this->weeks[$this->norm($w->name)] = $w->id);
-    }
-
-    private function SKILL_TYPE_ALIASES_lookup(string $key): ?string
-    {
-        return self::SKILL_TYPE_ALIASES[$key] ?? (in_array($key, self::SKILL_TYPES, true) ? $key : null);
-    }
-
-    private function bool(string $v): bool
-    {
-        return in_array($this->norm($v), ['1', 'true', 'yes', 'نعم', 'صح'], true);
+            ->whereIn('academic_term_id', $termIds)
+            ->get(['id', 'name', 'academic_term_id'])
+            ->each(fn ($w) => $this->weeks[$w->academic_term_id][$this->norm($w->name)] = $w->id);
     }
 
     private function norm(string $v): string

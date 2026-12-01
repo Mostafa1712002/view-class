@@ -28,7 +28,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                 'term:id,name,academic_year_id',
                 'term.academicYear:id,name',
             ])
-            ->withCount(['questions', 'sharedSchools']);
+            ->withCount('questions');
 
         $search = $filters['q'] ?? null;
         if ($search !== null && $search !== '') {
@@ -61,6 +61,14 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
         if (! empty($filters['source'])) {
             $query->where('source', $filters['source']);
+        }
+
+        if (! empty($filters['school_id'])) {
+            $query->where('school_id', (int) $filters['school_id']);
+        }
+
+        if (! empty($filters['semester_id'])) {
+            $query->where('semester_id', (int) $filters['semester_id']);
         }
 
         if (! empty($filters['grade_level'])) {

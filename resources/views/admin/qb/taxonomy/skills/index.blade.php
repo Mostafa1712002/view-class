@@ -26,9 +26,9 @@
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     @if(session('error'))<div class="alert alert-warning">{{ session('error') }}</div>@endif
 
-    <div class="card mb-2"><div class="card-body py-2 d-flex flex-wrap gap-2">
+    <div class="card mb-2"><div class="card-body py-2 d-flex flex-wrap">
         @if($canCreate)
-            <a href="{{ route('admin.qb.skills.create') }}" class="btn btn-warning btn-sm"><x-svg-icon name="plus-circle-fill" :size="15" /> إضافة مهارة</a>
+            <a href="{{ route('admin.qb.skills.create') }}" class="btn btn-warning btn-sm mr-2"><x-svg-icon name="plus-circle-fill" :size="15" /> إضافة مهارة</a>
         @endif
         @if($canImport)
             <a href="{{ route('admin.qb.skills.import.index') }}" class="btn btn-outline-success btn-sm"><x-svg-icon name="file-earmark-excel-fill" :size="15" /> استيراد Excel</a>
@@ -36,34 +36,43 @@
     </div></div>
 
     <div class="card mb-2"><div class="card-body py-3">
-        <form method="GET" class="row g-2">
-            <div class="col-md-3">
+        <form method="GET" class="form-row">
+            <div class="col-md-2 mb-2">
                 <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">بحث باسم المهارة</label>
                 <input type="text" name="q" value="{{ $filters['q'] }}" class="form-control form-control-sm">
             </div>
-            <div class="col-md-3">
-                <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">المادة</label>
-                <select name="subject_id" class="form-select form-select-sm">
+            <div class="col-md-2 mb-2">
+                <label for="skill-filter-subject" class="form-label" style="font-size:12px;font-weight:600;color:#475569;">المادة</label>
+                <select name="subject_id" id="skill-filter-subject" class="form-control form-control-sm">
                     <option value="">الكل</option>
                     @foreach($subjects as $s)<option value="{{ $s->id }}" @selected((string)$filters['subject_id'] === (string)$s->id)>{{ $s->name }}</option>@endforeach
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-2 mb-2">
+                <label for="skill-filter-grade" class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الصف الدراسي</label>
+                <select name="grade_level" id="skill-filter-grade" class="form-control form-control-sm">
+                    <option value="">الكل</option>
+                    @foreach(($subjectGrades[$filters['subject_id'] ?? ''] ?? $grades) as $level => $label)
+                        <option value="{{ $level }}" @selected((string)$filters['grade_level'] === (string)$level)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2 mb-2">
                 <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الفصل الدراسي</label>
-                <select name="semester_id" id="skill-filter-term" class="form-select form-select-sm" data-weeks-url="{{ url('admin/qb/skills/terms/__ID__/weeks') }}">
+                <select name="semester_id" id="skill-filter-term" class="form-control form-control-sm" data-weeks-url="{{ url('admin/qb/skills/terms/__ID__/weeks') }}">
                     <option value="">الكل</option>
                     @foreach($semesters as $t)<option value="{{ $t->id }}" @selected((string)$filters['semester_id'] === (string)$t->id)>{{ $t->name }}</option>@endforeach
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-2 mb-2">
                 <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الأسبوع</label>
-                <select name="week_id" id="skill-filter-week" class="form-select form-select-sm">
+                <select name="week_id" id="skill-filter-week" class="form-control form-control-sm">
                     <option value="">الكل</option>
                     @foreach($weeks as $w)<option value="{{ $w->id }}" @selected((string)$filters['week_id'] === (string)$w->id)>{{ $w->name }}</option>@endforeach
                 </select>
             </div>
-            <div class="col-md-2 d-flex align-items-end gap-2">
-                <button type="submit" class="btn btn-primary btn-sm">تطبيق</button>
+            <div class="col-md-2 mb-2 d-flex align-items-end">
+                <button type="submit" class="btn btn-primary btn-sm mr-2">تطبيق</button>
                 <a href="{{ route('admin.qb.skills.index') }}" class="btn btn-outline-secondary btn-sm">تفريغ</a>
             </div>
         </form>
@@ -94,7 +103,7 @@
                                 <td>{{ $sk->name }}</td>
                                 <td>@if($sk->status==='active')<span class="badge bg-success">نشط</span>@else<span class="badge bg-secondary">غير نشط</span>@endif</td>
                                 <td>
-                                    <div class="d-flex gap-1 flex-wrap">
+                                    <div class="d-flex flex-wrap">
                                         @if($canEdit)<a href="{{ route('admin.qb.skills.edit', $sk->id) }}" class="btn btn-sm btn-outline-primary" title="تعديل"><x-svg-icon name="pencil-fill" :size="14" /></a>@endif
                                         @if($canDelete)
                                             <form method="POST" action="{{ route('admin.qb.skills.destroy', $sk->id) }}" class="d-inline" onsubmit="return confirm('حذف المهارة؟')">
@@ -119,6 +128,16 @@
 <script>
 (function () {
     var term = document.getElementById('skill-filter-term'), week = document.getElementById('skill-filter-week');
+    var grades = @json($grades), subjectGrades = @json($subjectGrades);
+    $('#skill-filter-subject').on('change', function () {
+        var grade = $('#skill-filter-grade');
+        var selected = grade.val();
+        grade.find('option:not(:first)').remove();
+        $.each(subjectGrades[this.value] || grades, function (level, label) {
+            grade.append(new Option(label, level, false, String(level) === selected));
+        });
+    });
+
     var requestId = 0;
     term.addEventListener('change', function () {
         var currentRequest = ++requestId;

@@ -34,6 +34,7 @@ class EloquentSkillRepository implements SkillRepository
             ->with(['subject:id,name', 'semester:id,name', 'week:id,name', 'lesson:id,name_ar'])
             ->when($filters['q'] ?? null, fn (Builder $q, $term) => $q->where('name', 'like', "%{$term}%"))
             ->when($filters['subject_id'] ?? null, fn (Builder $q, $v) => $q->where('subject_id', $v))
+            ->when($filters['grade_level'] ?? null, fn (Builder $q, $v) => $q->where('grade_level', $v))
             ->when($filters['semester_id'] ?? null, fn (Builder $q, $v) => $q->where('semester_id', $v))
             ->when($filters['week_id'] ?? null, fn (Builder $q, $v) => $q->where('week_id', $v))
             ->when($filters['skill_type'] ?? null, fn (Builder $q, $v) => $q->where('skill_type', $v))

@@ -35,7 +35,13 @@ class QuestionBankController extends Controller
         $banks = $this->banks->paginate($schoolId, $filters);
         $stats = $this->banks->stats($schoolId);
 
-        $subjects = $this->subjectsForSchool($schoolId);
+        $visibleBanks = QuestionBank::query()
+            ->where('is_library', false)
+            ->visibleToSchool($schoolId, includeOwner: true)
+            ->accessibleTo($request->user());
+        $schools = School::whereIn('id', (clone $visibleBanks)->select('school_id'))->orderBy('name')->get(['id', 'name']);
+        $terms = AcademicTerm::whereIn('id', $visibleBanks->select('semester_id'))
+            ->with('academicYear:id,name')->orderByDesc('academic_year_id')->orderBy('sort_order')->get();
         $creators = $this->creatorsForSchool($schoolId);
 
         $vocab = $this->vocabulary();
@@ -56,9 +62,9 @@ class QuestionBankController extends Controller
             'approvedOwnerBankIds' => $approvedOwnerBankIds,
             'pendingOwnerBankIds'  => $pendingOwnerBankIds,
             'filters'      => $filters,
-            'subjects'     => $subjects,
+            'schools'      => $schools,
+            'terms'        => $terms,
             'creators'     => $creators,
-            'visibilities' => $vocab['visibilities'],
             'statuses'     => $vocab['statuses'],
             'sources'      => $vocab['sources'],
             'grades'       => $vocab['grades'],
@@ -542,6 +548,8 @@ class QuestionBankController extends Controller
             'is_owner_bank' => $tab === 'owner',
             'status'     => $statusFromTab,
             'subject_id' => $request->get('subject_id'),
+            'school_id' => $request->get('school_id'),
+            'semester_id' => $request->get('semester_id'),
             'grade_level' => $request->get('grade_level'),
             'creator_id' => $request->get('creator_id'),
         ];
