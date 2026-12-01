@@ -183,7 +183,7 @@ return [
     // Grade levels sub-screen
     'add_section' => 'إضافة فصل',
     'assign_grade_levels' => 'تعيين الصفوف الدراسية',
-    'off_stage_grades' => "صفوف لا تتبع مرحلة المدرسة الحالية (لم تُحذف لأنها قد تحتوي فصولاً أو طلاباً):",
+    'off_stage_grades' => "صفوف لا تتبع مرحلة المدرسة الحالية (لم تُحذف لأن بها فصولاً أو طلاباً أو بيانات مرتبطة):",
     'off_stage_counts' => 'فصول: :classes، طلاب: :students',
     'add_grade_level' => 'إضافة صف دراسي',
     'grade_level_name' => 'اسم الصف الدراسي',

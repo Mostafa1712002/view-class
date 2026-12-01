@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 class SchoolStageGradesTest extends TestCase
 {
-    public function test_stage_creates_its_grades_and_change_adds_without_deleting(): void
+    public function test_stage_creates_its_grades_and_change_keeps_grades_with_classes(): void
     {
         $school = School::factory()->create(['stage' => 'intermediate']);
         $school->syncStageGrades();
@@ -20,11 +20,30 @@ class SchoolStageGradesTest extends TestCase
 
         $school->update(['stage' => 'secondary']);
         $r = $school->syncStageGrades();
-        $this->assertSame([7, 8, 9, 10, 11, 12], $school->sections()->orderBy('grade_number')->pluck('grade_number')->all());
-        $this->assertCount(3, $r['off_stage']);
+        $this->assertSame([7, 10, 11, 12], $school->sections()->orderBy('grade_number')->pluck('grade_number')->all());
+        $this->assertCount(1, $r['off_stage']);
         $this->assertSame(1, $r['off_stage'][0]['classes']);
 
         $this->assertSame([], $school->syncStageGrades()['added'], 'idempotent');
+    }
+
+    public function test_sync_removes_empty_off_stage_grades_except_in_dry_run(): void
+    {
+        $school = School::factory()->create(['stage' => 'secondary']);
+        $empty = $school->sections()->create(['name' => 'الصف الأول الابتدائي', 'level' => 'primary', 'grade_number' => 1]);
+        $occupied = $school->sections()->create(['name' => 'الصف الثاني الابتدائي', 'level' => 'primary', 'grade_number' => 2]);
+        ClassRoom::factory()->create(['section_id' => $occupied->id]);
+
+        $dry = $school->syncStageGrades(dryRun: true);
+        $this->assertSame([], $dry['removed']);
+        $this->assertModelExists($empty);
+        $this->assertModelExists($occupied);
+
+        $report = $school->syncStageGrades();
+        $this->assertSame([$empty->name], $report['removed']);
+        $this->assertSame([$occupied->name], array_column($report['off_stage'], 'name'));
+        $this->assertModelMissing($empty);
+        $this->assertModelExists($occupied);
     }
 
     public function test_unnumbered_twin_blocks_duplicate_and_dry_run_writes_nothing(): void

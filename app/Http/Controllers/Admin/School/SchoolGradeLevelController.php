@@ -15,15 +15,16 @@ class SchoolGradeLevelController extends Controller
 {
     public function index(School $school)
     {
+        $offStage = in_array($school->stage, ['primary', 'intermediate', 'secondary'], true)
+            ? $school->syncStageGrades()['off_stage']
+            : [];
+
         $sections = $school->sections()
             ->with(['classes' => fn ($q) => $q->withCount('students')])
             ->orderBy('grade_number')
             ->orderBy('level')
             ->orderBy('name')
             ->get();
-
-        // Grades come from the school's stage (SchoolController); this page only reports.
-        $offStage = $school->syncStageGrades(dryRun: true)['off_stage'];
 
         return view('admin.schools.grade_levels.index', compact('school', 'sections', 'offStage'));
     }

@@ -7,13 +7,13 @@ use Illuminate\Console\Command;
 
 /**
  * Backfill: give every school the standard grades of its stage.
- * Idempotent and add-only; run with --dry-run first.
+ * Use --dry-run to report changes without adding or removing grades.
  */
 class SyncSchoolStageGrades extends Command
 {
-    protected $signature = 'vc:sync-stage-grades {--dry-run : Report only, write nothing}';
+    protected $signature = 'vc:sync-stage-grades {--dry-run : Report only, no grades are added or removed}';
 
-    protected $description = 'Add missing standard grade levels for each school stage (never deletes or renames)';
+    protected $description = 'Add missing standard grade levels and remove empty off-stage grades';
 
     public function handle(): int
     {
@@ -29,7 +29,7 @@ class SyncSchoolStageGrades extends Command
             }
             $r = $school->syncStageGrades($dry);
             $added += count($r['added']);
-            if (! $r['added'] && ! $r['twin'] && ! $r['off_stage']) {
+            if (! $r['added'] && ! $r['twin'] && ! $r['off_stage'] && ! $r['removed']) {
                 continue;
             }
             $this->line($label);
@@ -38,6 +38,9 @@ class SyncSchoolStageGrades extends Command
             }
             foreach ($r['twin'] as $n) {
                 $this->line('  ~ unnumbered, needs standardization: '.$n);
+            }
+            foreach ($r['removed'] as $n) {
+                $this->line('  - removed empty off-stage: '.$n);
             }
             foreach ($r['off_stage'] as $o) {
                 $this->line("  ! off-stage: {$o['name']} (classes {$o['classes']}, students {$o['students']})");

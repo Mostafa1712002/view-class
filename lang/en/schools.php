@@ -183,7 +183,7 @@ return [
     // Grade levels sub-screen
     'add_section' => 'Add Section',
     'assign_grade_levels' => 'Assign Grade Levels',
-    'off_stage_grades' => "Grades outside the school's current stage (kept, they may hold classes or students):",
+    'off_stage_grades' => "Grades outside the school's current stage (kept because they have classes, students, or other linked data):",
     'off_stage_counts' => ':classes classes, :students students',
     'add_grade_level' => 'Add Grade Level',
     'grade_level_name' => 'Grade Level Name',

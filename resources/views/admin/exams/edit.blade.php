@@ -62,7 +62,7 @@
                                 <select name="grade_level" data-grade-source="subject_id" class="form-select @error('grade_level') is-invalid @enderror" required>
                                     <option value="">اختر المرحلة</option>
                                     @foreach(__('question_banks.grades') as $g => $gradeLabel)
-                                        <option value="{{ $g }}" @selected((string) old('grade_level', $exam->grade_level) === (string) $g)>{{ $gradeLabel }}</option>
+                                        <option value="{{ $g }}" data-grades="{{ $g }}" @selected((string) old('grade_level', $exam->grade_level) === (string) $g)>{{ $gradeLabel }}</option>
                                     @endforeach
                                 </select>
                                 @error('grade_level')
@@ -72,7 +72,7 @@
 
                             <div class="col-md-3 mb-3">
                                 <label class="form-label">الصف <span class="text-danger">*</span></label>
-                                <select name="class_id" data-grade-source="subject_id" class="form-select @error('class_id') is-invalid @enderror" required>
+                                <select name="class_id" data-grade-source="grade_level" data-grade-strict class="form-select @error('class_id') is-invalid @enderror" required>
                                     <option value="">اختر الصف</option>
                                     @foreach($classes as $class)
                                         <option value="{{ $class->id }}" data-grade="{{ $class->grade_level }}" {{ old('class_id', $exam->class_id) == $class->id ? 'selected' : '' }}>

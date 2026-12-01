@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class School extends Model
 {
@@ -130,16 +132,16 @@ class School extends Model
 
     /**
      * Make sure the school has every standard grade of its stage (1-6 primary,
-     * 7-9 intermediate, 10-12 secondary). Only ever ADDS sections — existing
-     * rows are never renamed or deleted; they come back as report entries.
+     * 7-9 intermediate, 10-12 secondary). Empty off-stage sections are removed,
+     * and off-stage sections with linked data are only reported.
      * A legacy unnumbered section whose name already is a standard grade name
      * blocks creating that grade (it needs standardization, not a twin).
      *
-     * @return array{added:list<string>,twin:list<string>,off_stage:list<array{name:string,classes:int,students:int}>}
+     * @return array{added:list<string>,twin:list<string>,removed:list<string>,off_stage:list<array{name:string,classes:int,students:int}>}
      */
     public function syncStageGrades(bool $dryRun = false): array
     {
-        $report = ['added' => [], 'twin' => [], 'off_stage' => []];
+        $report = ['added' => [], 'twin' => [], 'removed' => [], 'off_stage' => []];
         $sections = $this->sections()->withCount('classes')->get();
 
         foreach (StandardGrades::all() as $ordinal => $grade) {
@@ -162,6 +164,25 @@ class School extends Model
         foreach ($sections as $s) {
             $level = $s->grade_number ? StandardGrades::level($s->grade_number) : $s->level;
             if ($this->stage && $level !== $this->stage) {
+                if (! $dryRun && $s->classes_count === 0) {
+                    $linked = collect([
+                        ['classes', 'section_id'],
+                        ['subject_teacher', 'section_id'],
+                        ['subjects', 'section_id'],
+                        ['users', 'section_id'],
+                        ['class_visits', 'section_id'],
+                        ['point_rule_settings', 'section_id'],
+                        ['promotion_batch_items', 'from_section_id'],
+                        ['promotion_batch_items', 'to_section_id'],
+                    ])->contains(fn ($link) => Schema::hasColumn($link[0], $link[1])
+                        && DB::table($link[0])->where($link[1], $s->id)->exists());
+
+                    if (! $linked && $s->delete()) {
+                        $report['removed'][] = $s->name;
+
+                        continue;
+                    }
+                }
                 $students = ClassRoom::where('section_id', $s->id)->withCount('students')->get()->sum('students_count');
                 $report['off_stage'][] = ['name' => $s->name, 'classes' => $s->classes_count, 'students' => $students];
             }
