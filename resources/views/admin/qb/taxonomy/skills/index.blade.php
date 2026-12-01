@@ -89,18 +89,18 @@
             <div class="table-responsive">
                 <table class="table mb-0" style="font-size:13px;">
                     <thead><tr>
-                        <th>#</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل الدراسي</th>
-                        <th>الأسبوع</th><th>اسم المهارة</th><th>الحالة</th><th>العمليات</th>
+                        <th>#</th><th>اسم المهارة</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل الدراسي</th>
+                        <th>الأسبوع</th><th>الحالة</th><th>العمليات</th>
                     </tr></thead>
                     <tbody>
                         @foreach($skills as $sk)
                             <tr>
                                 <td>{{ $skills->firstItem() + $loop->index }}</td>
+                                <td>{{ $sk->name }}</td>
                                 <td>{{ optional($sk->subject)->name ?? '—' }}</td>
                                 <td>{{ $grades[$sk->grade_level] ?? '—' }}</td>
                                 <td>{{ optional($sk->semester)->name ?? '—' }}</td>
                                 <td>{{ optional($sk->week)->name ?? '—' }}</td>
-                                <td>{{ $sk->name }}</td>
                                 <td>@if($sk->status==='active')<span class="badge bg-success">نشط</span>@else<span class="badge bg-secondary">غير نشط</span>@endif</td>
                                 <td>
                                     <div class="d-flex flex-wrap">
