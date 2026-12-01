@@ -4,7 +4,7 @@
 
 @push('styles')
 <style>
-    .bank-weeks { --week-gradient: linear-gradient(90deg, #2b4fd8, #4a6cf0); }
+    .bank-weeks { --week-gradient: linear-gradient(90deg, #14233a, #2a4266); }
     .bank-weeks summary {
         display: flex;
         align-items: center;
@@ -31,7 +31,7 @@
         align-items: center;
         gap: .4rem;
         padding: .5rem;
-        border: 1px solid #dce3f5;
+        border: 1px solid #d9dee7;
         border-radius: .5rem;
         margin: 0;
         cursor: pointer;
@@ -39,9 +39,18 @@
     .bank-week-chip.is-checked {
         background: var(--week-gradient);
         color: #fff;
-        box-shadow: 0 2px 6px rgba(43, 79, 216, .3);
+        box-shadow: 0 2px 6px rgba(20, 35, 58, .3);
     }
-    .bank-weeks-done { color: #fff; background: #b8860b; }
+    .bank-weeks-done { color: #fff; background: #cfa046; }
+    .bank-weeks-done:hover { color: #fff; background: #b8892f; }
+    .bank-week-info { font-size: 1.1rem; font-weight: 700; color: #14233a; }
+    .bank-week-count { font-size: .95rem; font-weight: 700; color: #cfa046; }
+    #bank-week-summary { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+    #bank-week-summary[hidden] { display: none; }
+    .bank-week-table { flex: 1 1 320px; max-width: 100%; margin: 0; }
+    .bank-week-table thead th { background: #14233a; color: #fff; text-align: center; border-color: #14233a; }
+    .bank-week-table thead tr + tr th { background: #f4f1e8; color: #14233a; border-color: #d9dee7; }
+    .bank-week-table td { text-align: center; }
 </style>
 @endpush
 
@@ -145,12 +154,12 @@
 
         @foreach($banks as $bank)
             @php
-                $bankLabel = $bank->name_ar . ($bank->term ? ' - ' . $bank->term->name : '');
+                $bankLabel = collect([$bank->name_ar, $bank->term?->name, $tierLabels[$bank->tier] ?? null, $bank->school?->name])->filter()->implode(' - ');
                 $bankWeeks = $weeksByTerm->get($bank->semester_id, collect());
                 $counts = $weekCounts->get($bank->id, collect());
             @endphp
             <section class="bank-week-section mb-3" id="bank-weeks-{{ $bank->id }}" hidden
-                     data-heading="{{ $bankLabel }} - {{ $tierLabels[$bank->tier] }} - {{ $bank->school?->name ?? '—' }}"
+                     data-heading="{{ $bankLabel }}"
                      data-total="{{ $bank->questions_count }}">
                 <details class="bank-weeks" dir="rtl">
                     <summary>
@@ -174,7 +183,7 @@
                             <p class="text-muted px-3 pt-3 mb-2">لا توجد أسابيع دراسية لهذا البنك.</p>
                         @endif
                         <div class="card-footer">
-                            <small class="bank-week-info text-muted d-block mb-2"></small>
+                            <div class="bank-week-info mb-2"></div>
                             @if($bankWeeks->isNotEmpty())
                                 <button type="button" class="btn btn-sm btn-success ml-1" data-week-action="all">تحديد الكل</button>
                                 <button type="button" class="btn btn-sm btn-danger ml-1" data-week-action="none">إلغاء الكل</button>
@@ -186,14 +195,7 @@
             </section>
         @endforeach
 
-        <div id="bank-week-summary" class="table-responsive mb-3" hidden>
-            <table class="table table-bordered mb-0">
-                <thead class="thead-light">
-                    <tr><th scope="col">الأسابيع</th><th scope="col">عدد الأسئلة</th></tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
+        <div id="bank-week-summary" class="mb-3" hidden></div>
 
         <div class="card">
             <div class="card-body">
@@ -230,16 +232,15 @@
     var all = document.getElementById('select-all');
     var bankInputs = Array.from(document.querySelectorAll('.picker-cb'));
     var summary = document.getElementById('bank-week-summary');
-    var summaryBody = summary.querySelector('tbody');
 
-    function addWeekRow(name, count) {
-        var row = summaryBody.insertRow();
+    function addWeekRow(body, name, count) {
+        var row = body.insertRow();
         row.insertCell().textContent = name;
         row.insertCell().textContent = count;
     }
 
     function updateWeeks() {
-        summaryBody.textContent = '';
+        summary.textContent = '';
         var selectedBanks = bankInputs.filter(function (input) { return input.checked; }).length;
         summary.hidden = selectedBanks === 0;
         if (all) {
@@ -260,16 +261,24 @@
             section.querySelector('.bank-week-info').textContent = picked.length + ' أسبوع مختار من أصل ' + weeks.length;
             if (!bank.checked) return;
 
+            var table = document.createElement('table');
+            table.className = 'table table-bordered bank-week-table';
+            var head = table.createTHead();
             var heading = document.createElement('th');
             heading.colSpan = 2;
-            heading.className = 'table-active';
             heading.textContent = section.dataset.heading;
-            summaryBody.insertRow().appendChild(heading);
+            head.insertRow().appendChild(heading);
+            var cols = head.insertRow();
+            ['الأسابيع', 'عدد الأسئلة'].forEach(function (t) {
+                var th = document.createElement('th'); th.textContent = t; cols.appendChild(th);
+            });
+            var body = table.createTBody();
             if (picked.length === 0) {
-                addWeekRow('كل الأسابيع', section.dataset.total);
+                addWeekRow(body, 'كل الأسابيع', section.dataset.total);
             } else {
-                picked.forEach(function (week) { addWeekRow(week.dataset.name, week.dataset.count); });
+                picked.forEach(function (week) { addWeekRow(body, week.dataset.name, week.dataset.count); });
             }
+            summary.appendChild(table);
         });
     }
 
