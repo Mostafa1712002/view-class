@@ -53,20 +53,20 @@
                     @endif
                     @php $shownPassageId = $passage?->id; @endphp
                     <div class="border rounded p-3 mb-3">
-                        <div class="d-flex justify-content-between">
-                            <h6 class="mb-2">
+                        <div class="d-flex justify-content-between align-items-start" style="gap:.75rem">
+                            <h6 class="mb-2 flex-grow-1">
                                 {{ $loop->iteration }}.
                                 @if($q->image_path)
-                                    <img src="{{ asset('storage/'.$q->image_path) }}" class="img-fluid d-block my-2" alt="صورة السؤال">
+                                    <img src="{{ asset('storage/'.$q->image_path) }}" class="img-fluid d-block my-2" style="max-height:320px" alt="صورة السؤال">
                                 @endif
                                 {{ $q->question }}
                             </h6>
                             @if($ans->is_correct === true)
-                                <span class="badge bg-success">صحيحة</span>
+                                <span class="badge bg-success badge-success flex-shrink-0 align-self-start">صحيحة</span>
                             @elseif($ans->is_correct === false)
-                                <span class="badge bg-danger">خاطئة</span>
+                                <span class="badge bg-danger badge-danger flex-shrink-0 align-self-start">خاطئة</span>
                             @else
-                                <span class="badge bg-secondary">بانتظار التصحيح</span>
+                                <span class="badge bg-secondary badge-secondary flex-shrink-0 align-self-start">بانتظار التصحيح</span>
                             @endif
                         </div>
                         <p class="mb-1 small"><span class="text-muted">إجابتك:</span> {{ $ans->answer ?: '—' }}</p>
