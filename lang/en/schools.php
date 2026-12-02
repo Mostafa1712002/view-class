@@ -347,4 +347,6 @@ return [
     'print_agent_ids_hint' => 'Default choice when issuing a certificate; it can be changed on each issue. Leave empty to print none.',
     'stamp' => 'School stamp',
     'stamp_hint' => 'Stamp image (transparent PNG preferred) — max 2 MB, shown on student certificates',
+    'keep_background' => 'Keep original background',
+    'keep_background_hint' => 'White or checkerboard backgrounds are removed automatically from stamps and signatures. Check this box to use the image as uploaded.',
 ];

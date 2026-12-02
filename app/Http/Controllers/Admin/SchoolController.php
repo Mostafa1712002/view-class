@@ -7,8 +7,10 @@ use App\Models\EducationalCompany;
 use App\Models\School;
 use App\Models\User;
 use App\Modules\QuestionBankCore\Models\Compound;
+use App\Support\ImageBackgroundRemover;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class SchoolController extends Controller
@@ -70,13 +72,15 @@ class SchoolController extends Controller
     {
         $validated = $this->validateSchool($request);
         $compoundId = $validated['compound_id'] ?? null;
-        unset($validated['compound_id']);
+        unset($validated['compound_id'], $validated['stamp_keep_background']);
 
         if ($request->hasFile('logo')) {
             $validated['logo'] = $request->file('logo')->store('schools', 'public');
         }
         if ($request->hasFile('stamp')) {
-            $validated['stamp'] = $request->file('stamp')->store('schools/stamps', 'public');
+            $path = $request->file('stamp')->store('schools/stamps', 'public');
+            $processed = $request->boolean('stamp_keep_background') ? null : ImageBackgroundRemover::process($path);
+            $validated['stamp'] = $processed ?? $path;
         }
 
         // Backfill the legacy `name` column from name_ar so old code keeps working.
@@ -123,13 +127,29 @@ class SchoolController extends Controller
     {
         $validated = $this->validateSchool($request, $school->id);
         $compoundId = $validated['compound_id'] ?? null;
-        unset($validated['compound_id']);
+        unset($validated['compound_id'], $validated['stamp'], $validated['stamp_keep_background']);
+        $keepStampBackground = $request->boolean('stamp_keep_background');
 
         if ($request->hasFile('logo')) {
             $validated['logo'] = $request->file('logo')->store('schools', 'public');
         }
         if ($request->hasFile('stamp')) {
-            $validated['stamp'] = $request->file('stamp')->store('schools/stamps', 'public');
+            $path = $request->file('stamp')->store('schools/stamps', 'public');
+            $processed = $keepStampBackground ? null : ImageBackgroundRemover::process($path);
+            $validated['stamp'] = $processed ?? $path;
+        } elseif ($school->stamp) {
+            $isProcessed = ImageBackgroundRemover::isProcessed($school->stamp);
+            if ($keepStampBackground && $isProcessed) {
+                $original = ImageBackgroundRemover::originalOf($school->stamp);
+                if (Storage::disk('public')->exists($original)) {
+                    $validated['stamp'] = $original;
+                }
+            } elseif (! $keepStampBackground && ! $isProcessed) {
+                $processed = ImageBackgroundRemover::process($school->stamp);
+                if ($processed !== null) {
+                    $validated['stamp'] = $processed;
+                }
+            }
         }
 
         $validated['name'] = $validated['name'] ?? $validated['name_ar'];
@@ -198,6 +218,7 @@ class SchoolController extends Controller
             'linkedin' => 'nullable|url|max:255',
             'logo' => 'nullable|image|max:2048',
             'stamp' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+            'stamp_keep_background' => 'nullable|boolean',
             'manager_user_id' => ['nullable', Rule::in($this->staffCandidates('manager', [School::find($schoolId)?->manager_user_id])->pluck('id')->all())],
             'agent_user_ids' => 'nullable|array',
             'agent_user_ids.*' => ['nullable', Rule::in($agentIds = $this->staffCandidates('agent', $schoolId ? DB::table('school_agents')->where('school_id', $schoolId)->pluck('user_id')->all() : [])->pluck('id')->all())],

@@ -17,6 +17,7 @@ use App\Modules\SmsServices\Models\SchoolSmsSetting;
 use App\Modules\SmsServices\Services\SmsService;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Modules\Whatsapp\Drivers\LogDriver;
+use App\Support\ImageBackgroundRemover;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -108,12 +109,16 @@ class AdminCertificateController extends Controller
         }
 
         if ($request->hasFile('stamp')) {
-            $attrs['stamp_path'] = $request->file('stamp')->store('certificates/stamps', 'public');
+            $path = $request->file('stamp')->store('certificates/stamps', 'public');
+            $processed = $request->boolean('stamp_keep_background') ? null : ImageBackgroundRemover::process($path);
+            $attrs['stamp_path'] = $processed ?? $path;
         }
 
         // Signature: an uploaded file, or a canvas-drawn PNG data URL.
         if (($data['signature_type'] ?? null) === 'file' && $request->hasFile('signature_file')) {
-            $attrs['signature_path'] = $request->file('signature_file')->store('certificates/signatures', 'public');
+            $path = $request->file('signature_file')->store('certificates/signatures', 'public');
+            $processed = $request->boolean('signature_keep_background') ? null : ImageBackgroundRemover::process($path);
+            $attrs['signature_path'] = $processed ?? $path;
         } elseif (($data['signature_type'] ?? null) === 'manual' && ! empty($data['signature_data'])) {
             if (preg_match('/^data:image\/png;base64,(.+)$/', $data['signature_data'], $m)) {
                 $decoded = base64_decode($m[1], true);

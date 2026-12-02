@@ -189,11 +189,23 @@
     <div class="col-md-6 mb-3">
         <label for="stamp" class="form-label">@lang('schools.stamp')</label>
         @if($isEdit && $school->stamp)
-            <div class="mb-2"><img src="{{ asset('storage/'.$school->stamp) }}" style="max-height:80px;" alt="@lang('schools.stamp')"></div>
+            <div class="mb-2"><img src="{{ asset('storage/'.$school->stamp) }}" style="max-height:80px; max-width:100%; background-color:#dbeafe;" alt="@lang('schools.stamp')"></div>
         @endif
         <input type="file" class="form-control @error('stamp') is-invalid @enderror" id="stamp" name="stamp" accept="image/*">
         @error('stamp')<div class="invalid-feedback">{{ $message }}</div>@enderror
         <small class="text-muted">@lang('schools.stamp_hint')</small>
+        @php
+            $keepStampBackground = old('stamp_keep_background') ?? ($isEdit && $school->stamp
+                && ! \App\Support\ImageBackgroundRemover::isProcessed($school->stamp)
+                && \Illuminate\Support\Facades\Storage::disk('public')->exists($school->stamp . '.nobg.png'));
+        @endphp
+        <input type="hidden" name="stamp_keep_background" value="0">
+        <div class="custom-control custom-checkbox mt-1">
+            <input type="checkbox" class="custom-control-input" id="stamp-keep-background" name="stamp_keep_background" value="1" aria-describedby="stamp-background-hint" @checked($keepStampBackground)>
+            <label class="custom-control-label small" for="stamp-keep-background">@lang('schools.keep_background')</label>
+        </div>
+        <small class="text-muted d-block" id="stamp-background-hint">@lang('schools.keep_background_hint')</small>
+        @error('stamp_keep_background')<div class="text-danger small">{{ $message }}</div>@enderror
     </div>
 
     <div class="col-12">

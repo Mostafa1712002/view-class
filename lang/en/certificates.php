@@ -75,6 +75,8 @@ return [
         'signature_draw_hint' => 'Draw the signature in the box below.',
         'logo'                => 'Logo',
         'stamp'               => 'Stamp',
+        'keep_background'     => 'Keep original background',
+        'keep_background_hint' => 'White or checkerboard backgrounds are removed automatically from stamps and signatures. Check this box to use the image as uploaded.',
         'image_hint'          => 'Formats: jpg, jpeg, png, webp — under 1.5 MB — preferred background size 3508×2479.',
         'body'                => 'Certificate Body (free text)',
         'bold'                => 'Bold',

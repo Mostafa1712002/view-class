@@ -63,10 +63,12 @@ class IssueCertificateRequest extends FormRequest
             'agent_user_ids.*' => ['integer', Rule::exists('school_agents', 'user_id')->where('school_id', $schoolId ?? 0)],
             'signature_type' => ['nullable', Rule::in(['manual', 'file'])],
             'signature_file' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:1536'],
+            'signature_keep_background' => ['nullable', 'boolean'],
             // data:image/png;base64,... produced by the canvas signature pad.
             'signature_data' => ['nullable', 'string'],
             'logo'  => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:1536'],
             'stamp' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:1536'],
+            'stamp_keep_background' => ['nullable', 'boolean'],
             // Rich body — required only for the free-text 'general' certificate.
             'body_html' => ['nullable', 'string', 'max:20000', 'required_if:type,general'],
         ];

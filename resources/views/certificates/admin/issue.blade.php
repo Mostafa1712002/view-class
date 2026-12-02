@@ -129,6 +129,13 @@
 
                     <div id="sig-file-block" class="mt-1" style="display:none;">
                         <input type="file" name="signature_file" class="form-control-file" accept="image/jpeg,image/png,image/webp">
+                        <input type="hidden" name="signature_keep_background" value="0">
+                        <div class="custom-control custom-checkbox mt-1">
+                            <input type="checkbox" class="custom-control-input" id="signature-keep-background" name="signature_keep_background" value="1" aria-describedby="signature-background-hint" @checked(old('signature_keep_background'))>
+                            <label class="custom-control-label small" for="signature-keep-background">@lang('certificates.design.keep_background')</label>
+                        </div>
+                        <small class="text-muted d-block" id="signature-background-hint">@lang('certificates.design.keep_background_hint')</small>
+                        @error('signature_keep_background')<div class="text-danger small">{{ $message }}</div>@enderror
                     </div>
                 </div>
 
@@ -139,6 +146,13 @@
                 <div class="col-md-4 mb-1">
                     <label>@lang('certificates.design.stamp')</label>
                     <input type="file" name="stamp" class="form-control-file" accept="image/jpeg,image/png,image/webp">
+                    <input type="hidden" name="stamp_keep_background" value="0">
+                    <div class="custom-control custom-checkbox mt-1">
+                        <input type="checkbox" class="custom-control-input" id="stamp-keep-background" name="stamp_keep_background" value="1" aria-describedby="stamp-background-hint" @checked(old('stamp_keep_background'))>
+                        <label class="custom-control-label small" for="stamp-keep-background">@lang('certificates.design.keep_background')</label>
+                    </div>
+                    <small class="text-muted d-block" id="stamp-background-hint">@lang('certificates.design.keep_background_hint')</small>
+                    @error('stamp_keep_background')<div class="text-danger small">{{ $message }}</div>@enderror
                 </div>
                 <div class="col-12">
                     <small class="text-muted">@lang('certificates.design.image_hint')</small>
