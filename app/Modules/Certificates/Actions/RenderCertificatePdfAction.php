@@ -26,14 +26,10 @@ final class RenderCertificatePdfAction
         $layout = CertificateLayout::sanitize($template?->layout);
         $fields = $this->resolveFields($certificate);
         $fields['signer_name'] = $certificate->signer_name ?? '';
-        if ($preview && $layout !== null) {
-            $fields['grade'] = __('certificates.layout.samples.grade');
-            $fields['signer_name'] = $certificate->signer_name ?? __('certificates.layout.samples.signer_name');
-        }
-        if ($preview && ! $certificate->school_id) {
+        if ($preview) {
             $fields = array_replace($fields, array_intersect_key(
                 __('certificates.layout.samples'),
-                array_flip(['school', 'manager', 'agent', 'complex_manager'])
+                array_flip(['school', 'manager', 'agent', 'complex_manager', 'grade', 'signer_name'])
             ));
             $fields['agents'] = [$fields['agent']];
         }
@@ -44,6 +40,7 @@ final class RenderCertificatePdfAction
                 'certificate' => $certificate,
                 'template'    => $template,
                 'fields'      => $fields,
+                'signer_name' => $preview ? $fields['signer_name'] : $certificate->signer_name,
             ], $this->resolveDesign($certificate, $preview)))->render();
 
         $tmp = storage_path('app/mpdf');
@@ -196,7 +193,6 @@ final class RenderCertificatePdfAction
     private function resolveDesign(Certificate $certificate, bool $preview): array
     {
         return [
-            'signer_name'   => $certificate->signer_name,
             'signature_url' => $this->localPath($certificate->signature_path),
             'logo_url'      => $this->localPath($certificate->logo_path),
             // The certificate's own stamp wins; otherwise the school's stamp.

@@ -78,7 +78,7 @@ final class CertificateLayout
                     'stamp' => self::element(true, 5, 83, 7),
                 ]),
                 'texts' => array_replace($texts, [
-                    'header' => "المملكة العربية السعودية\nوزارة التعليم\nالإدارة العامة للتعليم بمنطقة الرياض\nمكتب التعليم بالعزيزية",
+                    'header' => "المملكة العربية السعودية\nوزارة التعليم\nإدارة التعليم\nمكتب التعليم",
                 ]),
                 'signatories' => [
                     ['title' => 'المشرف التربوي', 'name' => ''],
