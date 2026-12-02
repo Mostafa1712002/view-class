@@ -28,7 +28,7 @@ class GradeReportPrintController extends Controller
         $classId = $request->integer('class_id') ?: $report->class_id;
         $students = collect();
         if ($classId) {
-            $class = ClassRoom::with(['students' => fn($q) => $q->forActiveSchool()->orderBy('name')])
+            $class = ClassRoom::with(['students' => fn($q) => $q->orderBy('name')])
                 ->forActiveSchool()
                 ->find($classId);
             if ($class) {
@@ -64,7 +64,7 @@ class GradeReportPrintController extends Controller
         $classId = $request->integer('class_id') ?: $report->class_id;
         $students = collect();
         if ($classId) {
-            $class = ClassRoom::with(['students' => fn($q) => $q->forActiveSchool()->orderBy('name')])
+            $class = ClassRoom::with(['students' => fn($q) => $q->orderBy('name')])
                 ->forActiveSchool()
                 ->find($classId);
             if ($class) {

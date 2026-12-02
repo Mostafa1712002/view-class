@@ -55,6 +55,11 @@ class ClassRoom extends Model
         return $query->whereHas('section', fn (Builder $related) => $related->whereIn($related->qualifyColumn('school_id'), $schoolIds));
     }
 
+    protected function teacherAssignmentIds(int $userId)
+    {
+        return \Illuminate\Support\Facades\DB::table('class_teacher')->where('teacher_id', $userId)->select('class_id');
+    }
+
     public function section(): BelongsTo
     {
         return $this->belongsTo(Section::class);

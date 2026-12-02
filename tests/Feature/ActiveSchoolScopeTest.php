@@ -166,6 +166,25 @@ class ActiveSchoolScopeTest extends TestCase
             ->assertOk()->assertSee('School A Academic Year')->assertDontSee('School B Academic Year');
     }
 
+    public function test_teacher_keeps_classes_and_subjects_assigned_in_a_sibling_school(): void
+    {
+        [$schoolA, $schoolB] = School::factory()->count(2)->create();
+        $classA = $this->classFor($schoolA, 'School A Classroom');
+        $assigned = $this->classFor($schoolB, 'Assigned B Classroom');
+        $other = $this->classFor($schoolB, 'Other B Classroom');
+        $subjectB = Subject::factory()->for($schoolB)->create();
+        Subject::factory()->for($schoolB)->create();
+        $teacher = $this->createTeacher($schoolA);
+        \DB::table('class_teacher')->insert(['class_id' => $assigned->id, 'teacher_id' => $teacher->id]);
+        \DB::table('subject_teacher')->insert(['subject_id' => $subjectB->id, 'user_id' => $teacher->id]);
+
+        $this->actingAs($teacher);
+
+        $this->assertEqualsCanonicalizing([$classA->id, $assigned->id], ClassRoom::forActiveSchool()->pluck('id')->all());
+        $this->assertSame([$subjectB->id], Subject::forActiveSchool()->where('school_id', $schoolB->id)->pluck('id')->all());
+        $this->assertNotContains($other->id, ClassRoom::forActiveSchool()->pluck('id')->all());
+    }
+
     private function classFor(School $school, string $name): ClassRoom
     {
         return ClassRoom::factory()->create([

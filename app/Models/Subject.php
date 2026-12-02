@@ -54,6 +54,11 @@ class Subject extends Model
         return $this->belongsTo(School::class);
     }
 
+    protected function teacherAssignmentIds(int $userId)
+    {
+        return \Illuminate\Support\Facades\DB::table('subject_teacher')->where('user_id', $userId)->select('subject_id');
+    }
+
     public function teachers(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'subject_teacher', 'subject_id', 'teacher_id')

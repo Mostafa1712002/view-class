@@ -26,7 +26,7 @@ class GradeController extends Controller
             ->when($teacherOnly, fn ($q) => $q->whereIn('id',
                 DB::table('subject_teacher')->where('user_id', $user->id)->pluck('subject_id')))
             ->orderBy('name')->get();
-        $classes = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('students')->orderBy('name')->get();
         $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
 
         $grades = collect();
@@ -36,7 +36,7 @@ class GradeController extends Controller
         $selectedSemester = null;
 
         if ($request->filled(['class_id', 'subject_id', 'academic_year_id', 'semester'])) {
-            $selectedClass = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->findOrFail($request->class_id);
+            $selectedClass = ClassRoom::forActiveSchool()->with('students')->findOrFail($request->class_id);
             $selectedSubject = Subject::forActiveSchool()->findOrFail($request->subject_id);
             $selectedYear = AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id);
             $selectedSemester = $request->semester;
@@ -174,7 +174,7 @@ class GradeController extends Controller
         $report = null;
 
         if ($request->filled(['class_id', 'academic_year_id', 'semester'])) {
-            $classRoom = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->findOrFail($request->class_id);
+            $classRoom = ClassRoom::forActiveSchool()->with('students')->findOrFail($request->class_id);
             $academicYear = AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id);
 
             $grades = Grade::with(['student', 'subject'])
