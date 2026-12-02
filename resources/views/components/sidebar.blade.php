@@ -58,7 +58,6 @@
     $canViewGrades        = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('grades');
     $canViewSchedules     = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('schedules');
     $canViewAppointments  = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('appointments');
-    $canViewAcademicYears = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('academic-years');
     $canViewBehavior      = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('behavior');
     $canViewSupport       = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('support');
     $canViewAdmissions    = !$sidebarUser || !$isStaff || $sidebarUser->canViewModule('admissions');
@@ -570,7 +569,7 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                 <li class="nav-item {{ request()->routeIs('admin.users.team.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.team.index') ? route('admin.users.team.index') : route('programs.coming-soon') }}"><x-svg-icon name="person-badge" class="vc-ico" /><span class="menu-title">@lang('shell.nav_team')</span></a></li>
                 @endif
                 @if($canViewStudents)
-                <li class="nav-item {{ request()->routeIs('admin.users.students.*') && !request()->routeIs('admin.users.students.global-search') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.students.index') ? route('admin.users.students.index') : '#' }}"><x-svg-icon name="mortarboard" class="vc-ico" /><span class="menu-title">@lang('shell.nav_users_students')</span></a></li>
+                <li class="nav-item {{ request()->routeIs('admin.users.students.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.students.index') ? route('admin.users.students.index') : '#' }}"><x-svg-icon name="mortarboard" class="vc-ico" /><span class="menu-title">@lang('shell.nav_users_students')</span></a></li>
                 @endif
                 @if($canViewParents)
                 <li class="nav-item {{ request()->routeIs('admin.users.parents.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.parents.index') ? route('admin.users.parents.index') : '#' }}"><x-svg-icon name="people" class="vc-ico" /><span class="menu-title">@lang('shell.nav_users_parents')</span></a></li>
@@ -600,13 +599,6 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                 <li class="nav-item has-sub {{ request()->routeIs('admin.users.*') ? 'open' : '' }}" data-section="extras">
                     <a href="#" data-label="@lang('shell.nav_users')"><x-svg-icon name="people" class="vc-ico" /><span class="menu-title">@lang('shell.nav_users')</span></a>
                     <ul class="menu-content">
-                        @if(auth()->check() && auth()->user()->isSuperAdmin())
-                        <li class="{{ request()->routeIs('admin.users.students.global-search') ? 'active' : '' }}">
-                            <a href="{{ Route::has('admin.users.students.global-search') ? route('admin.users.students.global-search') : '#' }}">
-                                <x-svg-icon name="search" class="vc-ico" /><span class="menu-item">@lang('users.global_search')</span>
-                            </a>
-                        </li>
-                        @endif
                         @if($canViewTeachers)
                         <li class="{{ request()->routeIs('admin.users.teachers.*') ? 'active' : '' }}">
                             <a href="{{ Route::has('admin.users.teachers.index') ? route('admin.users.teachers.index') : '#' }}">
@@ -648,12 +640,6 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                         </li>
                         @endif
                     </ul>
-                </li>
-                @endif
-
-                @if($canViewAcademicYears)
-                <li class="nav-item {{ request()->routeIs('manage.academic-years.*') ? 'active' : '' }}" data-section="extras">
-                    <a href="{{ Route::has('manage.academic-years.index') ? route('manage.academic-years.index') : '#' }}" data-label="@lang('shell.nav_academic_years')"><x-svg-icon name="calendar" class="vc-ico" /><span class="menu-title">@lang('shell.nav_academic_years')</span></a>
                 </li>
                 @endif
             </div>{{-- /gp-sec-extras --}}

@@ -8,7 +8,6 @@ return [
     'cards' => 'User Cards',
     'job_titles' => 'Job Titles',
     'workloads' => 'Teacher Workloads',
-    'global_search' => 'Search across all schools',
 
     'name' => 'Name',
     'name_ar' => 'Name (Arabic)',

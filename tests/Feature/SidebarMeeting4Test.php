@@ -54,7 +54,7 @@ class SidebarMeeting4Test extends TestCase
             'admin.qr.groups.index', 'admin.qr.link.index', 'admin.qr.devices.index', 'admin.qr.cards.print',
             'admin.teacher-attendance.daily', 'admin.policies.index', 'admin.users.teachers.index',
             'admin.users.admins.index', 'admin.users.cards.index', 'admin.users.job-titles.index',
-            'admin.noor.form', 'manage.academic-years.index', 'admin.behavior.groups.index',
+            'admin.noor.form', 'admin.behavior.groups.index',
             'admin.behavior.behaviors.index', 'admin.behavior.actions.index', 'admin.behavior.records.index',
         ];
     }

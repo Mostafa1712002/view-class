@@ -13,6 +13,7 @@ Creator (handback): Mohamed Farouk. Board list flow: coding → prompt done/test
   Do NOT delete/hide any current section or item. New sections are appended; existing pages will
   therefore appear twice and `request()->routeIs()` will light both — this is expected and must be
   called out in the Arabic handback.
+  On 2026-12-02, the reviewer asked to remove the global student search page and the academic-years link from «الإضافات والإسنادات».
 - Only mutation permitted (card #1): swap order of «أنا والقدرات» and «الأول بلس» so الأول بلس comes first.
 - All target routes already exist (verified). Four labels have no route → shared "coming soon" page.
 

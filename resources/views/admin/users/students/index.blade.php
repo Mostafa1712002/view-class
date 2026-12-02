@@ -269,7 +269,6 @@
                         <a class="dropdown-item" href="{{ route('admin.users.students.index', ['advanced' => 1]) }}"><x-svg-icon name="list-ul" :size="16" class="ic-navy" /> @lang('users.advanced_list')</a>
                         <a class="dropdown-item" href="{{ route('admin.users.students.index', ['view' => 'counts']) }}"><x-svg-icon name="bar-chart-fill" :size="16" class="ic-eval" /> @lang('users.counts')</a>
                         <a class="dropdown-item" href="{{ route('admin.users.students.index', ['filter' => 'no_parents']) }}"><x-svg-icon name="person-dash-fill" :size="16" class="ic-warn" /> @lang('users.unlinked_to_parents')</a>
-                        <a class="dropdown-item" href="{{ route('admin.users.students.global-search') }}"><x-svg-icon name="search" :size="16" class="ic-muted" /> @lang('users.global_search')</a>
                     </div>
                 </div>
 

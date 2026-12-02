@@ -9,7 +9,6 @@ return [
     'cards' => 'بطاقات المستخدمين',
     'job_titles' => 'المسميات الوظيفية',
     'workloads' => 'أنصبة المعلمين',
-    'global_search' => 'بحث في كل المدارس',
 
     // Common labels
     'name' => 'الاسم',
