@@ -7,7 +7,7 @@
         <h2 class="content-header-title mb-0">@lang('users.import_teachers_title')</h2>
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-            <li class="breadcrumb-item"><a href="{{ route('admin.users.teachers.index') }}">@lang('users.teachers')</a></li>
+            <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}">@lang('users.teachers')</a></li>
             <li class="breadcrumb-item active">@lang('users.import_excel')</li>
         </ol>
     </div>
@@ -117,7 +117,7 @@
         </div>
     </div>
 
-    <a href="{{ route('admin.users.teachers.index') }}" class="btn btn-outline-secondary btn-sm">
+    <a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}" class="btn btn-outline-secondary btn-sm">
         <i class="la la-arrow-right"></i> @lang('users.cancel')
     </a>
 </div>

@@ -24,7 +24,15 @@ class AdminController extends Controller
     {
     }
 
-    public function index(Request $request): View
+    public function index(Request $request): RedirectResponse
+    {
+        $this->listSchoolId();
+        session()->reflash();
+
+        return redirect()->route('admin.users.team.index', ['tab' => 'admins'] + $request->query());
+    }
+
+    public function listData(Request $request): array
     {
         $schoolId = $this->activeSchoolId();
         $q = $request->string('q')->toString();
@@ -41,12 +49,12 @@ class AdminController extends Controller
         // === Admins card 55 — page KPIs ===
         $stats = $this->computeAdminStats($schoolId);
 
-        return view('admin.users.admins.index', [
+        return [
             'admins' => $admins,
             'jobTitles' => $jobTitles,
             'q' => $q,
             'stats' => $stats,
-        ]);
+        ];
     }
 
     /**

@@ -7,7 +7,7 @@
         <h2 class="content-header-title mb-0">@lang('users.add_teacher')</h2>
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-            <li class="breadcrumb-item"><a href="{{ route('admin.users.teachers.index') }}">@lang('users.teachers')</a></li>
+            <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}">@lang('users.teachers')</a></li>
             <li class="breadcrumb-item active">@lang('users.add_teacher')</li>
         </ol>
     </div>

@@ -7,12 +7,12 @@
         <h2 class="content-header-title mb-0">@lang('users.teachers_workloads_title')</h2>
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-            <li class="breadcrumb-item"><a href="{{ route('admin.users.teachers.index') }}">@lang('users.teachers')</a></li>
+            <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}">@lang('users.teachers')</a></li>
             <li class="breadcrumb-item active">@lang('users.workloads')</li>
         </ol>
     </div>
     <div class="content-header-right col-md-4 col-12 text-end">
-        <a href="{{ route('admin.users.teachers.index') }}" class="btn btn-sm btn-outline-secondary">
+        <a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}" class="btn btn-sm btn-outline-secondary">
             <i class="la la-arrow-right"></i> @lang('users.teachers')
         </a>
     </div>

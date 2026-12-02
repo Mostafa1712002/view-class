@@ -52,8 +52,8 @@ class SidebarMeeting4Test extends TestCase
             'admin.student-attendance.absence-messages.index', 'admin.attendance.reports.day-absence',
             'admin.attendance.reports.period-absence', 'admin.qr.cards.index', 'admin.qr.scanner', 'admin.qr.log',
             'admin.qr.groups.index', 'admin.qr.link.index', 'admin.qr.devices.index', 'admin.qr.cards.print',
-            'admin.teacher-attendance.daily', 'admin.policies.index', 'admin.users.teachers.index',
-            'admin.users.admins.index', 'admin.users.cards.index', 'admin.users.job-titles.index',
+            'admin.teacher-attendance.daily', 'admin.policies.index', 'admin.users.team.index',
+            'admin.users.cards.index',
             'admin.noor.form', 'admin.behavior.groups.index',
             'admin.behavior.behaviors.index', 'admin.behavior.actions.index', 'admin.behavior.records.index',
         ];

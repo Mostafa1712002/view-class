@@ -8,17 +8,6 @@
     @if(session('status'))
         <div class="jt-alert"><x-svg-icon name="check-circle" /><span>{{ session('status') }}</span></div>
     @endif
-    @if($errors->any())
-        <div class="jt-alert err">
-            <x-svg-icon name="exclamation-triangle" />
-            <div>
-                @foreach($errors->all() as $e)
-                    <div>{{ $e }}</div>
-                @endforeach
-            </div>
-        </div>
-    @endif
-
     {{-- KPI strip --}}
     <div class="jt-kpis">
         <div class="jt-kpi">

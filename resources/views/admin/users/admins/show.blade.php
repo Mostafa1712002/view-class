@@ -8,7 +8,7 @@
     <h2>{{ $admin->name }}</h2>
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-        <li class="breadcrumb-item"><a href="{{ route('admin.users.admins.index') }}">@lang('users.admins')</a></li>
+        <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}">@lang('users.admins')</a></li>
         <li class="breadcrumb-item active">{{ $admin->name }}</li>
     </ol>
 </div>
@@ -39,7 +39,7 @@
                 <a href="{{ route('admin.users.admins.edit', $admin->id) }}" class="btn-gold">
                     <i class="la la-edit"></i> @lang('users.edit')
                 </a>
-                <a href="{{ route('admin.users.admins.index') }}" class="btn-ghost">
+                <a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}" class="btn-ghost">
                     <i class="la la-arrow-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }}"></i> @lang('users.cancel')
                 </a>
             </div>

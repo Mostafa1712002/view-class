@@ -9,7 +9,7 @@
         <h2 class="content-header-title mb-0">{{ $teacher->name }}</h2>
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-            <li class="breadcrumb-item"><a href="{{ route('admin.users.teachers.index') }}">@lang('users.teachers')</a></li>
+            <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}">@lang('users.teachers')</a></li>
             <li class="breadcrumb-item active">@lang('users.show_details')</li>
         </ol>
     </div>
@@ -17,7 +17,7 @@
         <a href="{{ route('admin.users.teachers.edit', $teacher->id) }}" class="btn btn-sm btn-primary">
             <i class="la la-edit"></i> @lang('users.edit')
         </a>
-        <a href="{{ route('admin.users.teachers.index') }}" class="btn btn-sm btn-outline-secondary">
+        <a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}" class="btn btn-sm btn-outline-secondary">
             <i class="la la-arrow-right"></i> @lang('users.teachers')
         </a>
     </div>

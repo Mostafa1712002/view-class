@@ -8,13 +8,19 @@ use App\Models\Role;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 
 class JobTitleController extends Controller
 {
     use HasSchoolScope;
 
-    public function index(): View
+    public function index(Request $request): RedirectResponse
+    {
+        session()->reflash();
+
+        return redirect()->route('admin.users.team.index', ['tab' => 'job-titles'] + $request->query());
+    }
+
+    public function listData(): array
     {
         $jobTitles = JobTitle::query()
             ->with(['role', 'permissions'])
@@ -26,7 +32,7 @@ class JobTitleController extends Controller
 
         $roles = Role::orderBy('name')->get();
 
-        return view('admin.users.job_titles.index', compact('jobTitles', 'roles'));
+        return compact('jobTitles', 'roles');
     }
 
     public function store(Request $request): RedirectResponse

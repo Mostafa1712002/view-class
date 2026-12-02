@@ -325,7 +325,7 @@
 
 <div class="d-flex gap-1 mt-3">
     <button class="btn btn-primary"><i class="la la-save"></i> @lang('users.save')</button>
-    <a href="{{ route('admin.users.teachers.index') }}" class="btn btn-outline-secondary">@lang('users.cancel')</a>
+    <a href="{{ route('admin.users.team.index', ['tab' => 'teachers']) }}" class="btn btn-outline-secondary">@lang('users.cancel')</a>
 </div>
 
 @if($errors->any())

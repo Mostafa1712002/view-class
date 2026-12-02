@@ -58,7 +58,7 @@
     <h2><i class="la la-shield-alt"></i> @lang('roles.permissions_of') {{ $role->name }}</h2>
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('roles.home')</a></li>
-        <li class="breadcrumb-item"><a href="{{ route('admin.roles.index') }}">@lang('roles.title')</a></li>
+        <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'roles']) }}">@lang('roles.title')</a></li>
         <li class="breadcrumb-item active">@lang('roles.permissions')</li>
     </ol>
 </div>
@@ -231,7 +231,7 @@
                 </table>
             </div>
             <div class="jtp-save-bar">
-                <a href="{{ route('admin.roles.index') }}" class="btn btn-outline-secondary btn-sm">
+                <a href="{{ route('admin.users.team.index', ['tab' => 'roles']) }}" class="btn btn-outline-secondary btn-sm">
                     @lang('roles.cancel')
                 </a>
                 @unless($isSuperAdmin)

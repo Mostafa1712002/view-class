@@ -29,7 +29,7 @@ final class StaffAccess
     public const MODULES = [
         'students'           => ['admin.users.students.index', ['admin.users.students.']],
         'parents'            => ['admin.users.parents.index', ['admin.users.parents.']],
-        'teachers'           => ['admin.users.teachers.index', ['admin.users.teachers.']],
+        'teachers'           => ['admin.users.teachers.index', ['admin.users.teachers.', 'admin.users.team.index']],
         'attendance'         => ['admin.attendance.index', ['admin.attendance.', 'admin.student-attendance.']],
         'teacher_attendance' => ['admin.teacher-attendance.daily', ['admin.teacher-attendance.']],
         'behavior'           => ['admin.behavior.records.index', ['admin.behavior.']],
@@ -138,13 +138,15 @@ final class StaffAccess
         return $perm !== null && self::isStaffOnly($user) && $user->school_id !== null && self::granted($user, $perm);
     }
 
-    /** Sidebar items for a staff-only user: [label, url, active-pattern]. */
+    /** Sidebar items for a staff-only user: [label, url, active-patterns]. */
     public static function menu(User $user): array
     {
         $items = [];
         foreach (self::MODULES as $group => [$index, $prefixes]) {
             if (Route::has($index) && self::granted($user, self::MENU_PERMISSION[$group] ?? "{$group}.view")) {
-                $items[] = [PermissionCatalog::MODULES[$group]['label'] ?? $group, route($index), $prefixes[0].'*'];
+                $items[] = $group === 'teachers'
+                    ? [__('shell.nav_team'), route('admin.users.team.index', ['tab' => 'teachers']), ['admin.users.teachers.*', 'admin.users.team.*']]
+                    : [PermissionCatalog::MODULES[$group]['label'] ?? $group, route($index), [$prefixes[0].'*']];
             }
         }
 

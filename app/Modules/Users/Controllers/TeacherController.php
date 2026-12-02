@@ -31,16 +31,24 @@ class TeacherController extends Controller
     {
     }
 
-    public function index(Request $request): View
+    public function index(Request $request): RedirectResponse
+    {
+        $this->listSchoolId();
+        session()->reflash();
+
+        return redirect()->route('admin.users.team.index', ['tab' => 'teachers'] + $request->query());
+    }
+
+    public function listData(Request $request): array
     {
         $teachers = $this->teachers->paginate(
             $this->listSchoolId(),
             $request->string('q')->toString() ?: null,
         );
-        return view('admin.users.teachers.index', [
+        return [
             'teachers' => $teachers,
             'q' => $request->string('q')->toString(),
-        ]);
+        ];
     }
 
     public function create(): View

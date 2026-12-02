@@ -8,7 +8,7 @@
     <h2>@lang('users.edit'): {{ $admin->name }}</h2>
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-        <li class="breadcrumb-item"><a href="{{ route('admin.users.admins.index') }}">@lang('users.admins')</a></li>
+        <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}">@lang('users.admins')</a></li>
         <li class="breadcrumb-item active">@lang('users.edit')</li>
     </ol>
 </div>

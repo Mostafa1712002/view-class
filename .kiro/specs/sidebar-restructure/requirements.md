@@ -14,13 +14,15 @@ Creator (handback): Mohamed Farouk. Board list flow: coding → prompt done/test
   therefore appear twice and `request()->routeIs()` will light both — this is expected and must be
   called out in the Arabic handback.
   On 2026-12-02, the reviewer asked to remove the global student search page and the academic-years link from «الإضافات والإسنادات».
+  The reviewer also moved «المعلمون»، «الإداريون»، «المسميات الوظيفية»، and «الأدوار والصلاحيات»
+  into tabs on «فريق العمل» and removed their individual links from «المستخدمين».
 - Only mutation permitted (card #1): swap order of «أنا والقدرات» and «الأول بلس» so الأول بلس comes first.
 - All target routes already exist (verified). Four labels have no route → shared "coming soon" page.
 
 ## New section order (top → bottom) and their items
 1. **الإضافات والإسنادات** (above العمليات التعليمية): الشركات التعليمية (NEW, card #1 backend),
    المجمعات التعليمية (NEW/reuse Compound), المدرسة (`admin.schools.index`), صفوف وفصول
-   (`admin.schools`-scoped classes), فريق العمل (placeholder), الطلاب (`admin.users.students.index`),
+   (`admin.schools`-scoped classes), فريق العمل (`admin.users.team.index`), الطلاب (`admin.users.students.index`),
    اولياء الامور (`admin.users.parents.index`), الترحيل (placeholder), الفصول الدراسية والاسابيع (placeholder).
 2. **الشؤون التعليمية والخطط**: الجدول المدرسي (`admin.school-schedule.index`), الخطة الاسبوعية
    (`manage.weekly-plans.index`), إدارة المواد [اضافة مادة `admin.subjects.index`, الحصص `admin.lessons.index`,

@@ -67,7 +67,7 @@
     <h2><i class="la la-shield-alt"></i> صلاحيات: {{ $jobTitle->name_ar }}</h2>
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">الرئيسية</a></li>
-        <li class="breadcrumb-item"><a href="{{ route('admin.users.job-titles.index') }}">@lang('users.job_titles')</a></li>
+        <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'job-titles']) }}">@lang('users.job_titles')</a></li>
         <li class="breadcrumb-item active">الصلاحيات</li>
     </ol>
 </div>
@@ -315,7 +315,7 @@
                 </table>
             </div>
             <div class="jtp-save-bar">
-                <a href="{{ route('admin.users.job-titles.index') }}" class="btn btn-outline-secondary btn-sm">
+                <a href="{{ route('admin.users.team.index', ['tab' => 'job-titles']) }}" class="btn btn-outline-secondary btn-sm">
                     إلغاء
                 </a>
                 <button type="submit" class="btn-gold">

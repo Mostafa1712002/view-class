@@ -235,7 +235,7 @@
     <button class="btn-gold" type="submit">
         <i class="la la-save"></i> @lang('users.save')
     </button>
-    <a href="{{ route('admin.users.admins.index') }}" class="btn-ghost">
+    <a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}" class="btn-ghost">
         <i class="la la-times"></i> @lang('users.cancel')
     </a>
 </div>

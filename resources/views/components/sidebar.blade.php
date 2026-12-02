@@ -565,8 +565,8 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                 <li class="nav-item {{ request()->routeIs('admin.schools.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.schools.index') ? route('admin.schools.index') : '#' }}"><x-svg-icon name="building" class="vc-ico" /><span class="menu-title">@lang('shell.nav_school')</span></a></li>
                 @endif
                 <li class="nav-item {{ request()->routeIs('admin.classes-overview.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.classes-overview.index') ? route('admin.classes-overview.index') : '#' }}"><x-svg-icon name="grid-3x3-gap" class="vc-ico" /><span class="menu-title">@lang('shell.nav_classes')</span></a></li>
-                @if($canViewUsers || $canViewTeachers || $canViewJobTitles)
-                <li class="nav-item {{ request()->routeIs('admin.users.team.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.team.index') ? route('admin.users.team.index') : route('programs.coming-soon') }}"><x-svg-icon name="person-badge" class="vc-ico" /><span class="menu-title">@lang('shell.nav_team')</span></a></li>
+                @if($canViewUsers || $canViewTeachers || $canViewJobTitles || $canManageRoles)
+                <li class="nav-item {{ request()->routeIs('admin.users.team.*', 'admin.users.teachers.*', 'admin.users.admins.*', 'admin.users.job-titles.*', 'admin.roles.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.team.index') ? route('admin.users.team.index') : route('programs.coming-soon') }}"><x-svg-icon name="person-badge" class="vc-ico" /><span class="menu-title">@lang('shell.nav_team')</span></a></li>
                 @endif
                 @if($canViewStudents)
                 <li class="nav-item {{ request()->routeIs('admin.users.students.*') ? 'active' : '' }}" data-section="extras"><a href="{{ Route::has('admin.users.students.index') ? route('admin.users.students.index') : '#' }}"><x-svg-icon name="mortarboard" class="vc-ico" /><span class="menu-title">@lang('shell.nav_users_students')</span></a></li>
@@ -596,42 +596,14 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
 
                 {{-- المستخدمون — parent hides only if every child is denied --}}
                 @if($canViewUsers || $canViewTeachers || $canViewJobTitles || $canViewNoor)
-                <li class="nav-item has-sub {{ request()->routeIs('admin.users.*') ? 'open' : '' }}" data-section="extras">
+                <li class="nav-item has-sub {{ request()->routeIs('admin.users.cards.*', 'admin.noor.*') ? 'open' : '' }}" data-section="extras">
                     <a href="#" data-label="@lang('shell.nav_users')"><x-svg-icon name="people" class="vc-ico" /><span class="menu-title">@lang('shell.nav_users')</span></a>
                     <ul class="menu-content">
-                        @if($canViewTeachers)
-                        <li class="{{ request()->routeIs('admin.users.teachers.*') ? 'active' : '' }}">
-                            <a href="{{ Route::has('admin.users.teachers.index') ? route('admin.users.teachers.index') : '#' }}">
-                                <x-svg-icon name="easel" class="vc-ico" /><span class="menu-item">@lang('users.teachers')</span>
-                            </a>
-                        </li>
-                        @endif
-                        @if($canViewUsers)
-                        <li class="{{ request()->routeIs('admin.users.admins.*') ? 'active' : '' }}">
-                            <a href="{{ Route::has('admin.users.admins.index') ? route('admin.users.admins.index') : '#' }}">
-                                <x-svg-icon name="shield-shaded" class="vc-ico" /><span class="menu-item">@lang('users.admins')</span>
-                            </a>
-                        </li>
-                        @endif
                         <li class="{{ request()->routeIs('admin.users.cards.*') ? 'active' : '' }}">
                             <a href="{{ Route::has('admin.users.cards.index') ? route('admin.users.cards.index') : '#' }}">
                                 <x-svg-icon name="person-vcard" class="vc-ico" /><span class="menu-item">@lang('users.cards')</span>
                             </a>
                         </li>
-                        @if($canViewJobTitles)
-                        <li class="{{ request()->routeIs('admin.users.job-titles.*') ? 'active' : '' }}">
-                            <a href="{{ Route::has('admin.users.job-titles.index') ? route('admin.users.job-titles.index') : '#' }}">
-                                <x-svg-icon name="tag" class="vc-ico" /><span class="menu-item">@lang('users.job_titles')</span>
-                            </a>
-                        </li>
-                        @endif
-                        @if($canManageRoles)
-                        <li class="{{ request()->routeIs('admin.roles.*') ? 'active' : '' }}">
-                            <a href="{{ Route::has('admin.roles.index') ? route('admin.roles.index') : '#' }}">
-                                <x-svg-icon name="shield-shaded" class="vc-ico" /><span class="menu-item">@lang('roles.title')</span>
-                            </a>
-                        </li>
-                        @endif
                         @if($canViewNoor)
                         <li class="{{ request()->routeIs('admin.noor.*') ? 'active' : '' }}">
                             <a href="{{ Route::has('admin.noor.form') ? route('admin.noor.form') : '#' }}">
@@ -993,7 +965,7 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
             {{-- «موظف» (staff role): only the modules the job title grants (StaffAccess). --}}
             @if($sidebarUser && \App\Modules\Users\Support\StaffAccess::isStaffOnly($sidebarUser))
                 @foreach(\App\Modules\Users\Support\StaffAccess::menu($sidebarUser) as [$staffLabel, $staffUrl, $staffActive])
-                <li class="nav-item {{ request()->routeIs($staffActive) ? 'active' : '' }}">
+                <li class="nav-item {{ request()->routeIs(...$staffActive) ? 'active' : '' }}">
                     <a href="{{ $staffUrl }}" data-label="{{ $staffLabel }}"><x-svg-icon name="grid" class="vc-ico" /><span class="menu-title">{{ $staffLabel }}</span></a>
                 </li>
                 @endforeach

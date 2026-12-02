@@ -10,7 +10,7 @@
     <h2>{{ $admin->name }} — @lang('users.'.($type === 'student' ? 'students' : 'teachers'))</h2>
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-        <li class="breadcrumb-item"><a href="{{ route('admin.users.admins.index') }}">@lang('users.admins')</a></li>
+        <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}">@lang('users.admins')</a></li>
         <li class="breadcrumb-item active">@lang('users.admin_supervisees')</li>
     </ol>
 </div>
@@ -56,7 +56,7 @@
                 </div>
                 <div class="ad-form-footer">
                     <button class="btn-gold" type="submit"><i class="la la-save"></i> @lang('users.save')</button>
-                    <a href="{{ route('admin.users.admins.index') }}" class="btn-ghost">@lang('users.cancel')</a>
+                    <a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}" class="btn-ghost">@lang('users.cancel')</a>
                 </div>
             </div>
         </form>

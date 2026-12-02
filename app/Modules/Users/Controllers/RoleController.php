@@ -27,13 +27,13 @@ class RoleController extends Controller
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
     }
 
-    public function index(): View
+    public function index(Request $request): RedirectResponse
     {
         $this->assertSuperAdmin();
 
-        $roles = Role::withCount('users')->orderBy('id')->get();
+        session()->reflash();
 
-        return view('admin.roles.index', ['roles' => $roles]);
+        return redirect()->route('admin.users.team.index', ['tab' => 'roles'] + $request->query());
     }
 
     public function editPermissions(Role $role): View
