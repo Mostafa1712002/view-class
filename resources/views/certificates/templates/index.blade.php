@@ -19,7 +19,7 @@
             </ol>
         </div>
     </div>
-    <div class="content-header-right col-md-4 col-12 d-flex flex-wrap gap-1 justify-content-{{ $isRtl ? 'start' : 'end' }} align-items-center">
+    <div class="content-header-right col-md-4 col-12 d-flex flex-wrap justify-content-{{ $isRtl ? 'start' : 'end' }} align-items-center">
         <a href="{{ route('admin.certificates.index') }}" class="btn btn-secondary mr-1">
             <x-svg-icon :name="$isRtl ? 'arrow-right' : 'arrow-left'" /> @lang('certificates.tpl.back')
         </a>
@@ -52,7 +52,7 @@
                 <label class="mb-0 small">@lang('certificates.tpl.name')</label>
                 <input type="text" name="q" class="form-control form-control-sm" value="{{ $filters['q'] ?? '' }}">
             </div>
-            <div class="col-md-4 col-sm-12 mb-1 d-flex gap-1">
+            <div class="col-md-4 col-sm-12 mb-1 d-flex">
                 <button type="submit" class="btn btn-sm btn-primary"><x-svg-icon name="search" /> @lang('certificates.filter_apply')</button>
                 <a href="{{ route('admin.certificate-templates.index') }}" class="btn btn-sm btn-secondary ml-1"><x-svg-icon name="arrow-clockwise" /> @lang('certificates.filter_reset')</a>
             </div>
@@ -79,10 +79,17 @@
                     @forelse($templates as $tpl)
                         <tr>
                             <td>{{ $tpl->id }}</td>
-                            <td>{{ $tpl->name }}</td>
+                            <td>
+                                {{ $tpl->name }}
+                                <span class="badge badge-secondary">
+                                    {{ $tpl->layout === null
+                                        ? __('certificates.layout.default')
+                                        : __('certificates.layout.presets.' . ($tpl->layout['preset'] ?? 'custom')) }}
+                                </span>
+                            </td>
                             <td>
                                 @if($tpl->background_path)
-                                    <img src="{{ asset('storage/' . $tpl->background_path) }}" alt="bg" style="height:42px;border:1px solid #eee;border-radius:4px;">
+                                    <img src="{{ asset('storage/' . $tpl->background_path) }}" alt="" style="height:42px;border:1px solid #eee;border-radius:4px;">
                                 @else
                                     <span class="text-muted small">@lang('certificates.tpl.no_background')</span>
                                 @endif
@@ -91,8 +98,8 @@
                             <td>{{ __('certificates.tpl.orientations.' . $tpl->orientation) }}</td>
                             <td>{{ $tpl->created_at?->format('Y-m-d') }}</td>
                             <td>
-                                <div class="d-flex flex-wrap gap-1">
-                                    <a href="{{ route('admin.certificate-templates.edit', $tpl->id) }}" class="btn btn-sm btn-info">
+                                <div class="d-flex flex-wrap">
+                                    <a href="{{ route('admin.certificate-templates.edit', $tpl->id) }}" class="btn btn-sm btn-info mr-1">
                                         <x-svg-icon name="pencil-square" /> @lang('certificates.actions.edit')
                                     </a>
                                     <form method="POST" action="{{ route('admin.certificate-templates.destroy', $tpl->id) }}" id="tpl-del-{{ $tpl->id }}" style="display:inline">

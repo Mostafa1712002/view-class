@@ -25,6 +25,8 @@ Route::middleware(['auth'])->group(function () {
                 ->middleware('permission:certificates.template_create')->name('create');
             Route::post('/', [CertificateTemplateController::class, 'store'])
                 ->middleware('permission:certificates.template_create')->name('store');
+            Route::match(['post', 'put'], '/preview', [CertificateTemplateController::class, 'preview'])
+                ->middleware('permission:certificates.view')->name('preview');
             Route::get('/{template}/edit', [CertificateTemplateController::class, 'edit'])
                 ->middleware('permission:certificates.template_edit')->name('edit');
             Route::put('/{template}', [CertificateTemplateController::class, 'update'])

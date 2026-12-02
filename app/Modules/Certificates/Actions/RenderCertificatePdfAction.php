@@ -3,6 +3,9 @@
 namespace App\Modules\Certificates\Actions;
 
 use App\Models\Certificate;
+use App\Models\Setting;
+use App\Modules\Certificates\Support\CertificateLayout;
+use App\Support\HtmlSanitizer;
 
 /**
  * Renders a single certificate to a PDF (mPDF, Arabic RTL, XB Riyaz font),
@@ -13,18 +16,35 @@ use App\Models\Certificate;
 final class RenderCertificatePdfAction
 {
     /** Return the PDF as a binary string. */
-    public function execute(Certificate $certificate): string
+    public function execute(Certificate $certificate, bool $preview = false): string
     {
         $certificate->loadMissing(['recipient:id,name,school_id,class_room_id', 'issuer:id,name', 'template']);
         $template = $certificate->template;
 
         $orientation = $template && $template->orientation === 'portrait' ? 'P' : 'L';
 
-        $html = view('certificates.pdf.certificate', array_merge([
-            'certificate' => $certificate,
-            'template'    => $template,
-            'fields'      => $this->resolveFields($certificate),
-        ], $this->resolveDesign($certificate)))->render();
+        $layout = CertificateLayout::sanitize($template?->layout);
+        $fields = $this->resolveFields($certificate);
+        $fields['signer_name'] = $certificate->signer_name ?? '';
+        if ($preview && $layout !== null) {
+            $fields['grade'] = __('certificates.layout.samples.grade');
+            $fields['signer_name'] = $certificate->signer_name ?? __('certificates.layout.samples.signer_name');
+        }
+        if ($preview && ! $certificate->school_id) {
+            $fields = array_replace($fields, array_intersect_key(
+                __('certificates.layout.samples'),
+                array_flip(['school', 'manager', 'agent', 'complex_manager'])
+            ));
+            $fields['agents'] = [$fields['agent']];
+        }
+
+        $html = $layout !== null
+            ? $this->renderPositioned($certificate, $layout, $fields)
+            : view('certificates.pdf.certificate', array_merge([
+                'certificate' => $certificate,
+                'template'    => $template,
+                'fields'      => $fields,
+            ], $this->resolveDesign($certificate, $preview)))->render();
 
         $tmp = storage_path('app/mpdf');
         if (! is_dir($tmp)) {
@@ -48,7 +68,7 @@ final class RenderCertificatePdfAction
 
         // Spec: the school logo appears as a watermark across the whole sheet.
         // mPDF renders it centered, behind the content, at a faint alpha.
-        $watermark = $this->watermarkPath($certificate);
+        $watermark = ($layout === null || $layout['watermark']) ? $this->watermarkPath($certificate) : null;
         if ($watermark) {
             $mpdf->showWatermarkImage = true;
             $mpdf->SetWatermarkImage($watermark, 0.08, 'P', 'P');
@@ -57,6 +77,67 @@ final class RenderCertificatePdfAction
         $mpdf->WriteHTML($html);
 
         return $mpdf->Output('certificate.pdf', \Mpdf\Output\Destination::STRING_RETURN);
+    }
+
+    private function renderPositioned(Certificate $certificate, array $layout, array $fields): string
+    {
+        $template = $certificate->template;
+        $school = $this->school($certificate);
+        $tokens = [];
+        foreach (CertificateLayout::PLACEHOLDERS as $key) {
+            $tokens['{' . $key . '}'] = $fields[$key];
+        }
+        $replace = static fn (string $text): string => strtr($text, $tokens);
+
+        $texts = $layout['texts'];
+        $prefix = $texts['name_prefix'];
+        $recipient = str_contains($prefix, '{student_name}') ? $prefix : trim($prefix . ' {student_name}');
+        $datePrefix = $texts['date_prefix'];
+        $date = str_contains($datePrefix, '{date}') ? $datePrefix : trim($datePrefix . ' {date}');
+        $content = [
+            'header' => $replace($texts['header']),
+            'title' => $certificate->title ?? '',
+            'intro' => $replace($texts['intro']),
+            'recipient' => $replace($recipient),
+            'body' => implode("\n", array_map($replace, $template->body['lines'] ?? [])),
+            'closing' => $replace($texts['closing']),
+            'school_name' => $fields['school'],
+            'date' => $replace($date),
+        ];
+
+        $signatories = [];
+        foreach ($layout['signatories'] as $slot) {
+            $name = $replace($slot['name']);
+            if ($slot['title'] !== '' || trim($name) !== '') {
+                $signatories[] = ['title' => $slot['title'], 'name' => $name];
+            }
+        }
+
+        $platformLogo = $layout['elements']['platform_logo']['show'] ? Setting::get('brand_logo') : null;
+        $images = [
+            'school_logo' => $certificate->logo_path ?? $template->logo_path ?? $school?->logo,
+            'platform_logo' => $platformLogo,
+            'extra_logo' => $template->extra_logo_path,
+            'signature' => $certificate->signature_path,
+            'stamp' => $certificate->stamp_path ?? $school?->stamp,
+        ];
+        $localImage = fn ($path) => is_string($path) && ! preg_match('~^(?:[a-z][a-z0-9+.-]*:|//)|(?:^|/)\.\.(?:/|$)~i', $path)
+            ? $this->localPath($path) : null;
+
+        // Keep rich-text formatting without letting the PDF load images from the body.
+        $bodyHtml = $certificate->type === 'general' && $certificate->body_html
+            ? preg_replace('~<img\b[^>]*>~i', '', HtmlSanitizer::clean($certificate->body_html))
+            : '';
+
+        return view('certificates.pdf.positioned', [
+            'layout' => $layout,
+            'content' => $content,
+            'signatories' => $signatories,
+            'images' => array_map($localImage, $images),
+            'background' => $localImage($template->background_path),
+            'bodyHtml' => $bodyHtml,
+            'portrait' => $template->orientation === 'portrait',
+        ])->render();
     }
 
     /**
@@ -112,7 +193,7 @@ final class RenderCertificatePdfAction
      *
      * @return array<string,mixed>
      */
-    private function resolveDesign(Certificate $certificate): array
+    private function resolveDesign(Certificate $certificate, bool $preview): array
     {
         return [
             'signer_name'   => $certificate->signer_name,
@@ -121,7 +202,7 @@ final class RenderCertificatePdfAction
             // The certificate's own stamp wins; otherwise the school's stamp.
             'stamp_url'     => $this->localPath($certificate->stamp_path) ?? $this->localPath($this->school($certificate)?->stamp),
             'body_html'     => $certificate->body_html,
-            'grades'        => $this->resolveGrades($certificate),
+            'grades'        => $preview ? [] : $this->resolveGrades($certificate),
         ];
     }
 

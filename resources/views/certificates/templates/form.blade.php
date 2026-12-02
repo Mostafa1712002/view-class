@@ -32,7 +32,10 @@
     <form action="{{ $isEdit ? route('admin.certificate-templates.update', $template->id) : route('admin.certificate-templates.store') }}"
           method="POST" enctype="multipart/form-data">
         @csrf
-        @if($isEdit) @method('PUT') @endif
+        @if($isEdit)
+            @method('PUT')
+            <input type="hidden" name="template_id" value="{{ $template->id }}">
+        @endif
 
         <div class="row">
             <div class="col-md-6 mb-1">
@@ -82,20 +85,20 @@
                        value="{{ old('name_color', $isEdit ? $template->name_color : '#1a3c6e') }}">
             </div>
 
-            <div class="col-12 mb-1">
+            <div id="ct-background-thumbnail" class="col-12 mb-1">
                 <label class="d-block">@lang('certificates.tpl.preview_image')</label>
                 <img id="ct-preview"
-                     src="{{ $isEdit && $template->background_path ? asset('storage/' . $template->background_path) : '' }}"
-                     alt="" style="max-height:200px;border:1px solid #eee;border-radius:6px;{{ $isEdit && $template->background_path ? '' : 'display:none;' }}">
+                     src="{{ $backgroundUrl ?? '' }}"
+                     alt="" style="max-height:200px;border:1px solid #eee;border-radius:6px;{{ $backgroundUrl ? '' : 'display:none;' }}">
             </div>
 
             {{-- Body lines with insert-placeholder buttons (شكر certificates). --}}
             <div class="col-12 mb-1">
                 <label class="d-block">@lang('certificates.tpl.lines')</label>
-                <div class="mb-1 d-flex flex-wrap gap-1" id="ct-vars">
-                    @foreach(\App\Models\CertificateTemplate::PLACEHOLDERS as $ph)
+                <div class="mb-1 d-flex flex-wrap" id="ct-vars">
+                    @foreach(\App\Modules\Certificates\Support\CertificateLayout::PLACEHOLDERS as $ph)
                         <button type="button" class="btn btn-sm btn-outline-primary mr-1 mb-1" data-token="{{ '{' . $ph . '}' }}">
-                            <x-svg-icon name="plus-lg" /> @lang('certificates.tpl.placeholders.' . $ph)
+                            <x-svg-icon name="plus-lg" /> {{ __('certificates.tpl.placeholders')[$ph] ?? __('certificates.layout.placeholders.' . $ph) }}
                         </button>
                     @endforeach
                 </div>
@@ -107,8 +110,14 @@
             </div>
         </div>
 
-        <div class="mt-2 d-flex gap-1">
-            <button type="submit" class="btn btn-primary"><x-svg-icon name="save" /> @lang('certificates.actions.save')</button>
+        @include('certificates.templates.layout-editor')
+
+        <div class="mt-2 d-flex flex-wrap">
+            <button type="submit" class="btn btn-primary mr-1"><x-svg-icon name="save" /> @lang('certificates.actions.save')</button>
+            <button type="submit" class="btn btn-outline-primary"
+                    formaction="{{ route('admin.certificate-templates.preview') }}" formtarget="_blank">
+                @lang('certificates.layout.preview_pdf')
+            </button>
             <a href="{{ route('admin.certificate-templates.index') }}" class="btn btn-secondary ml-1"><x-svg-icon :name="$isRtl ? 'arrow-right' : 'arrow-left'" /> @lang('certificates.tpl.back')</a>
         </div>
     </form>
@@ -118,6 +127,7 @@
 <script>
     var CT_PREF_W = 3508, CT_PREF_H = 2479;
     var ctDimWarnTpl = @json(__('certificates.tpl.dimension_warning_client'));
+    var ctBackgroundUrl = {{ Illuminate\Support\Js::from($backgroundUrl) }};
     function ctPreview(input) {
         var img = document.getElementById('ct-preview');
         var warn = document.getElementById('ct-dim-warn');
@@ -136,6 +146,12 @@
                 img.src = e.target.result; img.style.display = 'inline-block';
             };
             r.readAsDataURL(input.files[0]);
+        } else {
+            img.onload = null;
+            if (ctBackgroundUrl) img.src = ctBackgroundUrl;
+            else img.removeAttribute('src');
+            img.style.display = ctBackgroundUrl ? 'inline-block' : 'none';
+            warn.style.display = 'none';
         }
     }
     (function () {
@@ -147,9 +163,10 @@
             btn.addEventListener('click', function () {
                 var target = lastLine || document.querySelector('.ct-line');
                 if (!target) return;
-                var pos = target.selectionStart || target.value.length;
+                var pos = target.selectionStart ?? target.value.length;
                 target.value = target.value.slice(0, pos) + btn.dataset.token + target.value.slice(pos);
                 target.focus();
+                target.dispatchEvent(new Event('input', { bubbles: true }));
             });
         });
     })();

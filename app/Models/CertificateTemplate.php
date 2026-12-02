@@ -24,6 +24,9 @@ class CertificateTemplate extends Model
         'type',
         'orientation',
         'background_path',
+        'layout',
+        'logo_path',
+        'extra_logo_path',
         'text_color',
         'name_color',
         'body',
@@ -32,6 +35,7 @@ class CertificateTemplate extends Model
 
     protected $casts = [
         'body' => 'array',
+        'layout' => 'array',
     ];
 
     public function certificates(): HasMany

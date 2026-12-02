@@ -3,12 +3,20 @@
 namespace App\Modules\Certificates\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\Certificate;
 use App\Models\CertificateTemplate;
+use App\Models\School;
+use App\Models\Setting;
+use App\Models\User;
+use App\Modules\Certificates\Actions\RenderCertificatePdfAction;
 use App\Modules\Certificates\Http\Requests\StoreCertificateTemplateRequest;
 use App\Modules\Certificates\Repositories\Contracts\CertificateTemplateRepository;
+use App\Modules\Certificates\Support\CertificateLayout;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
@@ -19,6 +27,7 @@ class CertificateTemplateController extends Controller
     /** Preferred background dimensions per the card. */
     private const PREF_WIDTH = 3508;
     private const PREF_HEIGHT = 2479;
+    private const UPLOADS = ['background' => 'background_path', 'logo' => 'logo_path', 'extra_logo' => 'extra_logo_path'];
 
     public function __construct(private CertificateTemplateRepository $templates) {}
 
@@ -36,7 +45,7 @@ class CertificateTemplateController extends Controller
 
     public function create(): View
     {
-        return view('certificates.templates.form', ['template' => null]);
+        return $this->form();
     }
 
     public function store(StoreCertificateTemplateRequest $request): RedirectResponse
@@ -45,13 +54,8 @@ class CertificateTemplateController extends Controller
         $schoolId = $this->scopedSchoolId();
 
         $data = $this->payload($request, $schoolId);
-        $warning = null;
-
-        if ($request->hasFile('background')) {
-            [$data['background_path'], $warning] = $this->storeBackground($request->file('background'));
-        }
-
-        $this->templates->create($data);
+        $this->withUploads($request, 'certificates/templates', fn ($paths) => $this->templates->create($data + $paths));
+        $warning = $this->backgroundWarning($request);
 
         return redirect()
             ->route('admin.certificate-templates.index')
@@ -65,7 +69,7 @@ class CertificateTemplateController extends Controller
         abort_if(! $tpl, 404);
         $this->authorizeTemplate($tpl);
 
-        return view('certificates.templates.form', ['template' => $tpl]);
+        return $this->form($tpl);
     }
 
     public function update(StoreCertificateTemplateRequest $request, int $template): RedirectResponse
@@ -75,16 +79,17 @@ class CertificateTemplateController extends Controller
         $this->authorizeTemplate($tpl);
 
         $data = $this->payload($request, $tpl->school_id);
-        $warning = null;
+        $replaced = $this->withUploads($request, 'certificates/templates', function ($paths) use ($tpl, $data) {
+            return DB::transaction(function () use ($tpl, $data, $paths) {
+                $current = $tpl->newQuery()->lockForUpdate()->findOrFail($tpl->id);
+                $replaced = array_intersect_key($current->getAttributes(), $paths);
+                $this->templates->update($current, $data + $paths);
 
-        if ($request->hasFile('background')) {
-            if ($tpl->background_path) {
-                Storage::disk('public')->delete($tpl->background_path);
-            }
-            [$data['background_path'], $warning] = $this->storeBackground($request->file('background'));
-        }
-
-        $this->templates->update($tpl, $data);
+                return $replaced;
+            });
+        });
+        Storage::disk('public')->delete(array_values(array_filter($replaced)));
+        $warning = $this->backgroundWarning($request);
 
         return redirect()
             ->route('admin.certificate-templates.index')
@@ -98,15 +103,72 @@ class CertificateTemplateController extends Controller
         abort_if(! $tpl, 404);
         $this->authorizeTemplate($tpl);
 
-        if ($tpl->background_path) {
-            Storage::disk('public')->delete($tpl->background_path);
-        }
+        $paths = DB::transaction(function () use ($tpl) {
+            $current = $tpl->newQuery()->lockForUpdate()->findOrFail($tpl->id);
+            $this->templates->delete($current);
 
-        $this->templates->delete($tpl);
+            return array_map(fn ($key) => $current->{$key}, self::UPLOADS);
+        });
+        Storage::disk('public')->delete(array_values(array_filter($paths)));
 
         return redirect()
             ->route('admin.certificate-templates.index')
             ->with('success', __('certificates.tpl.flash.deleted'));
+    }
+
+    public function preview(StoreCertificateTemplateRequest $request, RenderCertificatePdfAction $pdf): Response
+    {
+        $schoolId = $this->scopedSchoolId();
+        $existing = null;
+        if ($request->filled('template_id')) {
+            $existing = $this->templates->find($request->integer('template_id'));
+            abort_if(! $existing, 404);
+            $this->authorizeTemplate($existing);
+        }
+
+        $data = $this->payload($request, $schoolId);
+        $binary = $this->withUploads($request, 'certificates/tmp', function ($paths) use ($request, $existing, $data, $schoolId, $pdf) {
+            $storedPaths = array_intersect_key($existing?->getAttributes() ?? [], array_flip(self::UPLOADS));
+            $template = new CertificateTemplate($data + $paths + $storedPaths);
+            $certificate = new Certificate([
+                'title' => $request->input('preview_title') ?: __('certificates.layout.samples.title'),
+                'type' => $template->type,
+                'school_id' => $schoolId,
+                'issue_date' => today(),
+            ]);
+            $certificate->setRelation('template', $template);
+            $certificate->setRelation('recipient', new User(['name' => __('certificates.layout.samples.student_name')]));
+            $certificate->setRelation('issuer', null);
+
+            return $pdf->execute($certificate, preview: true);
+        }, temporary: true);
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="certificate-preview.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function form(?CertificateTemplate $template = null): View
+    {
+        $schoolId = $this->scopedSchoolId();
+        $school = $schoolId ? School::find($schoolId) : null;
+        $disk = Storage::disk('public');
+        $url = static fn ($path) => is_string($path) && ! preg_match('~^(?:[a-z][a-z0-9+.-]*:|//)~i', $path) && $disk->exists($path)
+            ? asset('storage/' . $path) : null;
+
+        return view('certificates.templates.form', [
+            'template' => $template,
+            'layoutImages' => [
+                'school_logo' => $url($template?->logo_path ?? $school?->logo),
+                'extra_logo' => $url($template?->extra_logo_path),
+                'platform_logo' => $url(Setting::get('brand_logo')),
+                'stamp' => $url($school?->stamp),
+            ],
+            'schoolLogo' => $url($school?->logo),
+            'backgroundUrl' => $url($template?->background_path),
+        ]);
     }
 
     /** Shared, sanitised attribute payload for create/update. */
@@ -125,24 +187,42 @@ class CertificateTemplateController extends Controller
             'text_color'  => $request->input('text_color') ?: '#222222',
             'name_color'  => $request->input('name_color') ?: '#1a3c6e',
             'body'        => ['lines' => $lines],
+            'layout'      => $request->boolean('use_layout')
+                ? CertificateLayout::sanitize(json_decode($request->input('layout') ?? 'null', true))
+                : null,
             'created_by'  => auth()->id(),
         ];
     }
 
-    /**
-     * Store the background and return [path, warning|null]. A wrong-dimension
-     * image is accepted (does NOT break the page) with a soft warning.
-     *
-     * @return array{0:string,1:?string}
-     */
-    private function storeBackground(\Illuminate\Http\UploadedFile $file): array
+    private function withUploads(StoreCertificateTemplateRequest $request, string $directory, callable $usePaths, bool $temporary = false): mixed
     {
-        $path = $file->store('certificates/templates', 'public');
-        $warning = null;
+        $paths = [];
+        $complete = false;
+        try {
+            foreach (self::UPLOADS as $field => $key) {
+                if ($file = $request->file($field)) {
+                    $path = $file->store($directory, 'public');
+                    abort_unless($path, 500);
+                    $paths[$key] = $path;
+                }
+            }
+            $result = $usePaths($paths);
+            $complete = true;
 
-        $size = @getimagesize($file->getRealPath());
+            return $result;
+        } finally {
+            if ($temporary || ! $complete) {
+                Storage::disk('public')->delete(array_values($paths));
+            }
+        }
+    }
+
+    private function backgroundWarning(StoreCertificateTemplateRequest $request): ?string
+    {
+        $file = $request->file('background');
+        $size = $file ? @getimagesize($file->getRealPath()) : null;
         if ($size && ($size[0] !== self::PREF_WIDTH || $size[1] !== self::PREF_HEIGHT)) {
-            $warning = __('certificates.tpl.dimension_warning', [
+            return __('certificates.tpl.dimension_warning', [
                 'w' => self::PREF_WIDTH,
                 'h' => self::PREF_HEIGHT,
                 'aw' => $size[0],
@@ -150,7 +230,7 @@ class CertificateTemplateController extends Controller
             ]);
         }
 
-        return [$path, $warning];
+        return null;
     }
 
     /**
