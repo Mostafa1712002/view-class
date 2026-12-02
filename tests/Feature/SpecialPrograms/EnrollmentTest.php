@@ -102,7 +102,7 @@ class EnrollmentTest extends TestCase
         $this->actingAs($this->createSuperAdmin());
         foreach ([route('manage.special-programs.index'), route('manage.special-programs.program', 'qiyas'),
             route('manage.special-programs.enrollments.index', 'qiyas'), route('manage.special-programs.enrollments.create', 'qiyas')] as $url) {
-            $this->get($url)->assertOk()->assertSee(__('special_programs/staff.pick_school'));
+            $this->get($url)->assertOk()->assertDontSee(__('special_programs/staff.pick_school'));
         }
 
         // teacher: program page yes, enrolment list (national ids) and writes no; student: nothing

@@ -34,19 +34,23 @@ class ActiveSchoolScopeTest extends TestCase
         }
     }
 
+    public function test_super_admin_sees_all_schools_when_no_schools_exist(): void
+    {
+        $this->actingAs($this->createSuperAdmin());
+
+        $this->assertNull(ActiveSchool::id());
+        $this->assertTrue(ActiveSchool::seesAllSchools());
+    }
+
     public function test_active_school_respects_the_header_and_the_users_allowed_schools(): void
     {
         $admin = $this->createSuperAdmin();
         $this->actingAs($admin)->withSession(['scope.school_id' => null]);
-        request()->setLaravelSession(session()->driver());
-
-        $this->assertNull(ActiveSchool::id());
-        $this->assertTrue(ActiveSchool::seesAllSchools());
 
         $schoolB = School::factory()->create(['sort_order' => 1, 'name_ar' => 'ب']);
         $schoolA = School::factory()->create(['sort_order' => 1, 'name_ar' => 'أ']);
         $this->assertSame($schoolA->id, ActiveSchool::id());
-        $this->assertSame($schoolA->id, session('scope.school_id'));
+        $this->assertNull(session('scope.school_id'));
         $this->assertFalse(ActiveSchool::seesAllSchools());
 
         $this->withSession(['scope.school_id' => null, 'admin.scope.school_id' => $schoolB->id]);
@@ -90,13 +94,13 @@ class ActiveSchoolScopeTest extends TestCase
         $compound->schools()->attach($laterSchoolB->id);
         $this->withSession(['scope.school_id' => null, 'scope.compound_id' => (string) $compound->id]);
         $this->getJson(route('scope.options'))->assertOk()->assertJsonPath('data.current.school_id', $laterSchoolB->id)
-            ->assertSessionHas('scope.school_id', $laterSchoolB->id);
+            ->assertSessionMissing('scope.school_id');
 
         $compound->schools()->detach();
         $this->post(route('scope.set'), ['company_id' => $companyB->id, 'compound_id' => $compound->id])
             ->assertRedirect();
         $this->assertNull(session('scope.school_id'));
-        $response = $this->get('/admin/grades')->assertOk()->assertSessionHas('scope.school_id', $schoolA->id);
+        $response = $this->get('/admin/grades')->assertOk()->assertSessionMissing('scope.school_id');
         $this->assertSame(2, preg_match_all('/<select name="school_id"[^>]*>\s*<option value="'.$schoolA->id.'"[^>]*\bselected>\s*Fallback School/', $response->getContent()));
     }
 
@@ -156,7 +160,7 @@ class ActiveSchoolScopeTest extends TestCase
             $this->withSession(['scope.school_id' => $schoolA->id])->get($url)
                 ->assertOk()->assertSee($classA->name)->assertDontSee($classB->name);
             $response = $this->withSession(['scope.school_id' => null])->get($url)
-                ->assertOk()->assertSessionHas('scope.school_id', $schoolA->id)
+                ->assertOk()->assertSessionMissing('scope.school_id')
                 ->assertSee($classA->name)->assertDontSee($classB->name)->assertDontSee('جميع المدارس');
             $this->assertMatchesRegularExpression('/value="'.$classA->academic_year_id.'" selected>\s*Current Scope Year/', $response->getContent());
         }

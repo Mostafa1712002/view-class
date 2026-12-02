@@ -121,14 +121,15 @@ class AssessmentDistanceLearningTest extends TestCase
             'scheduled_at' => now()->subDay(), 'status' => 'ended']);
         $held->attendees()->create(['student_id' => $students[0]->id, 'school_id' => $school->id,
             'attendance_status' => 'present', 'joined_at' => now()->subDay()]);
-        VirtualClass::create(['school_id' => School::factory()->create()->id, 'teacher_id' => $admin->id,
+        $otherSchool = School::factory()->create();
+        VirtualClass::create(['school_id' => $otherSchool->id, 'teacher_id' => $admin->id,
             'created_by' => $admin->id, 'title' => 'Other school session', 'scheduled_at' => now()->addDay()]);
         DiscussionRoom::create(['school_id' => $school->id, 'created_by' => $admin->id, 'title' => 'Room', 'status' => 'active']);
         $super = $this->createSuperAdmin();
         $super->update(['school_id' => null]);
-        $this->actingAs($super)->get(route('manage.distance-learning.index'))
-            ->assertOk()->assertSee('Other school session')->assertSee('50%');
-        $this->actingAs($admin)->get(route('manage.distance-learning.index'))
+        $this->actingAs($super)->withSession(['scope.school_id' => $otherSchool->id])->get(route('manage.distance-learning.index'))
+            ->assertOk()->assertSee('Other school session');
+        $this->actingAs($admin)->withSession(['scope.school_id' => null])->get(route('manage.distance-learning.index'))
             ->assertOk()->assertSee('Held session')->assertSee('50%')->assertDontSee('Other school session')
             ->assertViewHas('counts', fn ($counts) => $counts['total'] === 1 && $counts['rooms'] === 1);
     }

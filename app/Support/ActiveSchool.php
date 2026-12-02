@@ -20,15 +20,18 @@ final class ActiveSchool
                 return $selected;
             }
 
+            $attributes = request()->attributes;
+            if ($attributes->has('active_school.default')) {
+                return $attributes->get('active_school.default');
+            }
+
             $schools = app(ScopeRepository::class)->schoolsFor(
                 $user,
                 session('scope.company_id'),
                 (int) session('scope.compound_id') ?: null,
             );
             $schoolId = $schools[0]['id'] ?? School::orderBy('sort_order')->orderBy('name_ar')->value('id');
-            if ($schoolId !== null && request()->hasSession()) {
-                session()->put('scope.school_id', $schoolId);
-            }
+            $attributes->set('active_school.default', $schoolId);
 
             return $schoolId;
         }
