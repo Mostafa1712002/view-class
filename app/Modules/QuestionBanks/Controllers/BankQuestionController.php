@@ -106,7 +106,7 @@ class BankQuestionController extends Controller
         if (auth()->user()?->isSuperAdmin()) {
             $subjectNames = $bank->subjects->pluck('name');
             $promotionTargets = QuestionBank::query()
-                ->with('term:id,name')
+                ->with(['term:id,name', 'school:id,name'])
                 ->when($subjectNames->isNotEmpty(), fn ($q) => $q->whereHas('subjects',
                     fn ($subjects) => $subjects->whereIn('subjects.name', $subjectNames)))
                 ->when($bank->grade_level !== null, fn ($q) => $q->where('grade_level', $bank->grade_level))
@@ -114,7 +114,7 @@ class BankQuestionController extends Controller
                 ->where('id', '!=', $bank->id)
                 ->where(fn ($q) => $q->where('is_owner_bank', true)->orWhere('visibility', 'public'))
                 ->orderBy('name_ar')
-                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', 'semester_id']);
+                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', 'semester_id', 'school_id']);
         }
 
         $access = new AwwalPlusAccess;

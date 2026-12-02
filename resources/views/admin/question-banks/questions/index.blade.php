@@ -310,7 +310,7 @@
             <select id="qbPromoteDest" class="form-control" style="max-width:340px;">
                 <option value="">@lang('question_banks.promote_pick_dest')</option>
                 @foreach($promotionTargets as $t)
-                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }}@if($t->term){{ ' - '.$t->term->name }}@endif</option>
+                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }} - {{ $t->term?->name ?? '—' }} - {{ $t->school?->name ?? '—' }}</option>
                 @endforeach
             </select>
             <button type="button" class="btn btn-primary" onclick="qbPromoteSelected()">
