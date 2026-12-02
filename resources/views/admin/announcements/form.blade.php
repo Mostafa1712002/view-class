@@ -80,7 +80,7 @@
                         <label class="form-label">المدرسة</label>
                         <select name="school_id" id="annSchool" class="form-control">
                             @foreach($schools as $s)
-                                <option value="{{ $s->id }}" @selected((int)old('school_id', $editing ? $announcement->school_id : 0) === $s->id)>{{ $s->name }}</option>
+                                <option value="{{ $s->id }}" @selected((int)old('school_id', $editing ? $announcement->school_id : $activeSchoolId) === $s->id)>{{ $s->name }}</option>
                             @endforeach
                         </select>
                         <small class="text-muted">اختيار المدرسة يحدّد الفصول المتاحة للإعلان.</small>

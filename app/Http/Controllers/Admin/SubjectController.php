@@ -13,11 +13,7 @@ class SubjectController extends Controller
 {
     public function index()
     {
-        $query = Subject::with('school')->withCount('teachers');
-
-        if (!Auth::user()->isSuperAdmin()) {
-            $query->where('school_id', Auth::user()->school_id);
-        }
+        $query = Subject::forActiveSchool()->with('school')->withCount('teachers');
 
         $subjects = $query->paginate(15);
         return view('admin.subjects.index', compact('subjects'));
@@ -132,13 +128,7 @@ class SubjectController extends Controller
 
     private function getTeachers()
     {
-        $query = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
-
-        if (!Auth::user()->isSuperAdmin()) {
-            $query->where('school_id', Auth::user()->school_id);
-        }
-
-        return $query->get();
+        return User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'))->get();
     }
 
     private function authorizeAccess(Subject $subject): void

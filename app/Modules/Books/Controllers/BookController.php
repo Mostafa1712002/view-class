@@ -26,7 +26,7 @@ class BookController extends Controller
 
     public function index(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $filters = $this->extractFilters($request);
 
         $books = $this->books->paginate($schoolId, $filters);
@@ -34,7 +34,7 @@ class BookController extends Controller
         return view('admin.books.index', [
             'books' => $books,
             'filters' => $filters,
-            'subjects' => $this->subjectsForSchool($schoolId),
+            'subjects' => $this->subjectOptions(),
             'grades' => $this->gradeList(),
             'terms' => $this->termsList(),
         ]);
@@ -56,8 +56,6 @@ class BookController extends Controller
 
     public function create(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
-
         $book = new Book([
             'source' => Book::SOURCE_FILE,
             'is_active' => true,
@@ -67,7 +65,7 @@ class BookController extends Controller
 
         return view('admin.books.create', [
             'book' => $book,
-            'subjects' => $this->subjectsForSchool($schoolId),
+            'subjects' => $this->subjectOptions(),
             'grades' => $this->gradeList(),
             'terms' => $this->termsList(),
         ]);
@@ -93,13 +91,13 @@ class BookController extends Controller
 
     public function edit(int $id): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $book = $this->books->findScoped($id, $schoolId);
         abort_if(!$book, 404);
 
         return view('admin.books.edit', [
             'book' => $book,
-            'subjects' => $this->subjectsForSchool($schoolId),
+            'subjects' => $this->subjectOptions(),
             'grades' => $this->gradeList(),
             'terms' => $this->termsList(),
         ]);
@@ -174,18 +172,15 @@ class BookController extends Controller
         ]);
     }
 
-    private function subjectsForSchool(?int $schoolId): Collection
+    private function subjectOptions(): Collection
     {
-        $query = Subject::query()->select('id', 'name', 'name_en', 'grade_levels')->where('is_active', true);
-        if ($schoolId !== null) {
-            $query->where('school_id', $schoolId);
-        }
-        return $query->orderBy('name')->get();
+        return Subject::forActiveSchool()->where('is_active', true)
+            ->orderBy('name')->get(['id', 'name', 'name_en', 'grade_levels']);
     }
 
     private function termsList(): Collection
     {
-        return AcademicTerm::query()->select('id', 'name')->orderByDesc('is_current')->orderBy('sort_order')->get();
+        return AcademicTerm::forActiveSchool()->select('id', 'name')->orderByDesc('is_current')->orderBy('sort_order')->get();
     }
 
     /** @return array<int,string> */

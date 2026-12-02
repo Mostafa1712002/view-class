@@ -7,16 +7,17 @@ use App\Models\Attendance;
 use App\Models\ClassRoom;
 use App\Models\Grade;
 use App\Models\User;
+use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Response;
 
 class ExportController extends Controller
 {
+    use HasSchoolScope;
+
     public function index()
     {
-        $user = Auth::user();
-        $schoolId = $user->school_id;
+        $schoolId = $this->scopedSchoolId() ?? auth()->user()->school_id;
 
         $classes = ClassRoom::whereHas('section', fn($q) => $q->where('school_id', $schoolId))
             ->with('section')
@@ -27,8 +28,7 @@ class ExportController extends Controller
 
     public function students(Request $request)
     {
-        $user = Auth::user();
-        $schoolId = $user->school_id;
+        $schoolId = $this->scopedSchoolId() ?? auth()->user()->school_id;
         $format = $request->get('format', 'csv');
 
         $students = User::where('school_id', $schoolId)
@@ -55,8 +55,7 @@ class ExportController extends Controller
 
     public function teachers(Request $request)
     {
-        $user = Auth::user();
-        $schoolId = $user->school_id;
+        $schoolId = $this->scopedSchoolId() ?? auth()->user()->school_id;
         $format = $request->get('format', 'csv');
 
         $teachers = User::where('school_id', $schoolId)
@@ -82,8 +81,7 @@ class ExportController extends Controller
 
     public function grades(Request $request)
     {
-        $user = Auth::user();
-        $schoolId = $user->school_id;
+        $schoolId = $this->scopedSchoolId() ?? auth()->user()->school_id;
         $format = $request->get('format', 'csv');
         $classId = $request->get('class_id');
 
@@ -116,8 +114,7 @@ class ExportController extends Controller
 
     public function attendance(Request $request)
     {
-        $user = Auth::user();
-        $schoolId = $user->school_id;
+        $schoolId = $this->scopedSchoolId() ?? auth()->user()->school_id;
         $format = $request->get('format', 'csv');
         $classId = $request->get('class_id');
         $dateFrom = $request->get('date_from', now()->startOfMonth()->format('Y-m-d'));

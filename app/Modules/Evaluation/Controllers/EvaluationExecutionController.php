@@ -55,7 +55,7 @@ class EvaluationExecutionController extends Controller
 
         $assignment = $evForm->assignments()
             ->where('evaluator_id', $userId)
-            ->with(['targets.subject:id,name,school_id,is_active'])
+            ->with(['targets.subject' => fn ($q) => $q->forActiveSchool()->select('id', 'name', 'school_id', 'is_active')])
             ->first();
 
         if (!$assignment) {
@@ -73,7 +73,7 @@ class EvaluationExecutionController extends Controller
             ->get()
             ->keyBy('subject_id');
 
-        $filterSchool  = $request->integer('school') ?: null;
+        $filterSchool  = $this->activeSchoolId() ?? ($request->integer('school') ?: null);
         $filterSubject = $request->integer('subject') ?: null;
         $filterStatus  = $request->string('status')->toString() ?: null;
 
@@ -112,8 +112,9 @@ class EvaluationExecutionController extends Controller
         return view('admin.evaluation.execute.subjects', [
             'form'     => $evForm,
             'rows'     => $rows,
-            'schools'  => School::query()->orderBy('name')->get(['id', 'name']),
-            'subjects' => Subject::query()->orderBy('name')->get(['id', 'name']),
+            'schools'  => School::query()->when($this->activeSchoolId(), fn ($q, $id) => $q->whereKey($id))
+                ->orderBy('name')->get(['id', 'name']),
+            'subjects' => Subject::forActiveSchool()->orderBy('name')->get(['id', 'name']),
             'filters'  => ['school' => $filterSchool, 'subject' => $filterSubject, 'status' => $filterStatus],
         ]);
     }

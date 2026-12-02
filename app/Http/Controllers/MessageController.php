@@ -39,39 +39,13 @@ class MessageController extends Controller
     {
         $user = auth()->user();
 
-        // Get users that can be messaged based on role
-        if ($user->isSuperAdmin()) {
-            $users = User::where('id', '!=', $user->id)
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get();
-        } elseif ($user->isSchoolAdmin()) {
-            $users = User::where('id', '!=', $user->id)
-                ->where('school_id', $user->school_id)
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get();
-        } elseif ($user->isTeacher()) {
-            // Teachers can message admins, other teachers, and parents of their students
-            $users = User::where('id', '!=', $user->id)
-                ->where('school_id', $user->school_id)
-                ->where('is_active', true)
-                ->whereHas('roles', function ($q) {
-                    $q->whereIn('slug', ['school-admin', 'teacher', 'parent']);
-                })
-                ->orderBy('name')
-                ->get();
-        } else {
-            // Students and parents can message teachers and admins
-            $users = User::where('id', '!=', $user->id)
-                ->where('school_id', $user->school_id)
-                ->where('is_active', true)
-                ->whereHas('roles', function ($q) {
-                    $q->whereIn('slug', ['school-admin', 'teacher']);
-                })
-                ->orderBy('name')
-                ->get();
+        $query = User::forActiveSchool()->where('id', '!=', $user->id)->where('is_active', true);
+        if (! $user->isSuperAdmin() && ! $user->isSchoolAdmin()) {
+            $roles = $user->isTeacher() ? ['school-admin', 'teacher', 'parent'] : ['school-admin', 'teacher'];
+            $query->whereHas('roles', fn ($q) => $q->whereIn('slug', $roles));
         }
+
+        $users = $query->orderBy('name')->get();
 
         return view('messages.create', compact('users'));
     }
@@ -89,7 +63,7 @@ class MessageController extends Controller
         ]);
 
         $user = auth()->user();
-        $recipient = User::findOrFail($request->recipient_id);
+        $recipient = User::forActiveSchool()->findOrFail($request->recipient_id);
 
         // Start or get existing conversation
         $conversation = Conversation::startPrivate(

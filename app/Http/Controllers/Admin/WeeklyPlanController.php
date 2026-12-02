@@ -8,17 +8,12 @@ use App\Models\Subject;
 use App\Models\User;
 use App\Models\WeeklyPlan;
 use App\Models\WeeklyPlanNoteTemplate;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 
 class WeeklyPlanController extends Controller
 {
-    protected function getSchoolId()
-    {
-        $user = auth()->user();
-        return $user->isSuperAdmin() ? null : $user->school_id;
-    }
-
     /**
      * Route-name prefix for links/redirects — teacher.weekly-plans when reached
      * under /teacher, manage.weekly-plans otherwise. Lets the shared views work
@@ -34,7 +29,6 @@ class WeeklyPlanController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
-        $schoolId = $this->getSchoolId();
         $viewMode = $request->get('view', 'grid'); // 'grid' (Sprint 5 default) or 'list' (legacy)
 
         // Resolve target week (Sun-Thu). A specific date filter pins the week to
@@ -53,9 +47,8 @@ class WeeklyPlanController extends Controller
         // Teacher sees only their plans
         if ($user->isTeacher() && !$user->isSuperAdmin() && !$user->isSchoolAdmin()) {
             $query->where('teacher_id', $user->id);
-        } elseif ($schoolId) {
-            // School admin sees their school's plans
-            $query->whereHas('teacher', fn($q) => $q->where('school_id', $schoolId));
+        } elseif (!ActiveSchool::seesAllSchools()) {
+            $query->whereHas('teacher', fn($q) => $q->forActiveSchool());
         }
 
         // Filtering
@@ -100,15 +93,10 @@ class WeeklyPlanController extends Controller
         }
 
         // For filtering dropdowns
-        $teachersQuery = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
-        $subjectsQuery = Subject::query();
-        $classesQuery = ClassRoom::with('section');
+        $teachersQuery = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
+        $subjectsQuery = Subject::forActiveSchool();
+        $classesQuery = ClassRoom::forActiveSchool()->with('section');
 
-        if ($schoolId) {
-            $teachersQuery->where('school_id', $schoolId);
-            $subjectsQuery->where('school_id', $schoolId);
-            $classesQuery->whereHas('section', fn($q) => $q->where('school_id', $schoolId));
-        }
 
         $teachers = $teachersQuery->get();
         $subjects = $subjectsQuery->get();
@@ -130,13 +118,7 @@ class WeeklyPlanController extends Controller
             ];
 
             // Ready notes templates (small dropdown helper)
-            $noteTemplatesQuery = WeeklyPlanNoteTemplate::query();
-            if (!$user->isSuperAdmin()) {
-                $noteTemplatesQuery->where(function ($w) use ($schoolId) {
-                    $w->whereNull('school_id')->orWhere('school_id', $schoolId);
-                });
-            }
-            $noteTemplates = $noteTemplatesQuery->latest()->limit(50)->get();
+            $noteTemplates = WeeklyPlanNoteTemplate::visibleInActiveSchool()->latest()->limit(50)->get();
 
             $routePrefix = $this->routePrefix();
 
@@ -263,7 +245,6 @@ class WeeklyPlanController extends Controller
      */
     protected function buildExportQuery(Request $request): array
     {
-        $schoolId = $this->getSchoolId();
 
         if ($request->filled('date')) {
             $weekStart = Carbon::parse($request->date)->startOfWeek(Carbon::SUNDAY);
@@ -277,8 +258,8 @@ class WeeklyPlanController extends Controller
         $query = WeeklyPlan::with(['teacher', 'subject', 'classRoom.section'])
             ->whereDate('week_start_date', $weekStart);
 
-        if ($schoolId) {
-            $query->whereHas('teacher', fn($q) => $q->where('school_id', $schoolId));
+        if (!ActiveSchool::seesAllSchools()) {
+            $query->whereHas('teacher', fn($q) => $q->forActiveSchool());
         }
         if ($request->filled('teacher_id')) {
             $query->where('teacher_id', $request->teacher_id);
@@ -324,15 +305,14 @@ class WeeklyPlanController extends Controller
     public function create()
     {
         $user = auth()->user();
-        $schoolId = $this->getSchoolId();
 
         // Teacher can only create their own plans
-        $teachersQuery = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
-        $subjectsQuery = Subject::query();
-        $classesQuery = ClassRoom::with('section')->active();
+        $teachersQuery = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
+        $subjectsQuery = Subject::forActiveSchool();
+        $classesQuery = ClassRoom::forActiveSchool()->with('section')->active();
 
         if ($user->isTeacher() && !$user->isSuperAdmin() && !$user->isSchoolAdmin()) {
-            $teachers = collect([$user]);
+            $teachers = $teachersQuery->whereKey($user->id)->get();
             // Subjects assigned to this teacher via the subject_teacher pivot.
             // NB: query the pivot's real `user_id` column directly — the Subject::teachers()
             // relation is mis-declared with a non-existent `teacher_id` key (see SubjectController).
@@ -340,11 +320,6 @@ class WeeklyPlanController extends Controller
                 $q->select('subject_id')->from('subject_teacher')->where('user_id', $user->id);
             });
         } else {
-            if ($schoolId) {
-                $teachersQuery->where('school_id', $schoolId);
-                $subjectsQuery->where('school_id', $schoolId);
-                $classesQuery->whereHas('section', fn($q) => $q->where('school_id', $schoolId));
-            }
             $teachers = $teachersQuery->get();
         }
 
@@ -418,9 +393,10 @@ class WeeklyPlanController extends Controller
     {
         $user = auth()->user();
 
-        if (!$this->canViewPlan($user, $weeklyPlan)) {
-            abort(403);
+        if (!$user->isSuperAdmin() && !$user->isSchoolAdmin()) {
+            abort_unless($user->isTeacher() && $weeklyPlan->teacher_id === $user->id, 403);
         }
+        $this->ensurePlanInActiveSchool($weeklyPlan);
 
         $weeklyPlan->load(['teacher', 'subject', 'classRoom.section', 'lockedByUser']);
 
@@ -437,11 +413,10 @@ class WeeklyPlanController extends Controller
             return redirect()->route($this->routePrefix() . '.show', $weeklyPlan)
                 ->with('error', 'لا يمكن تعديل هذه الخطة - إما أنها مقفلة أو ليست لك');
         }
+        $this->ensurePlanInActiveSchool($weeklyPlan);
 
-        $schoolId = $this->getSchoolId();
-
-        $subjectsQuery = Subject::query();
-        $classesQuery = ClassRoom::with('section')->active();
+        $subjectsQuery = Subject::forActiveSchool();
+        $classesQuery = ClassRoom::forActiveSchool()->with('section')->active();
 
         if ($user->isTeacher() && !$user->isSuperAdmin() && !$user->isSchoolAdmin()) {
             // Subjects assigned to this teacher via the subject_teacher pivot.
@@ -450,9 +425,6 @@ class WeeklyPlanController extends Controller
             $subjectsQuery->whereIn('id', function ($q) use ($user) {
                 $q->select('subject_id')->from('subject_teacher')->where('user_id', $user->id);
             });
-        } elseif ($schoolId) {
-            $subjectsQuery->where('school_id', $schoolId);
-            $classesQuery->whereHas('section', fn($q) => $q->where('school_id', $schoolId));
         }
 
         $subjects = $subjectsQuery->get();
@@ -608,6 +580,11 @@ class WeeklyPlanController extends Controller
 
         return redirect()->route($this->routePrefix() . '.edit', $newPlan)
             ->with('success', 'تم نسخ الخطة للأسبوع القادم بنجاح');
+    }
+
+    private function ensurePlanInActiveSchool(WeeklyPlan $plan): void
+    {
+        abort_unless(ActiveSchool::seesAllSchools() || $plan->teacher()->forActiveSchool()->exists(), 404);
     }
 
     protected function canViewPlan(User $user, WeeklyPlan $plan): bool

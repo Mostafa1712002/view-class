@@ -7,6 +7,7 @@ use App\Models\AcademicYear;
 use App\Models\ClassRoom;
 use App\Models\File;
 use App\Models\Subject;
+use App\Support\ActiveSchool;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -17,13 +18,7 @@ class FileController extends Controller
 {
     public function index(Request $request): View
     {
-        $user = auth()->user();
-
-        $query = File::with(['uploader', 'subject', 'classRoom', 'academicYear']);
-
-        if (!$user->isSuperAdmin()) {
-            $query->where('school_id', $user->school_id);
-        }
+        $query = File::forActiveSchool()->with(['uploader', 'subject', 'classRoom', 'academicYear']);
 
         if ($request->filled('type')) {
             $query->where('type', $request->type);
@@ -47,30 +42,24 @@ class FileController extends Controller
 
         $files = $query->latest()->paginate(20)->withQueryString();
 
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
         return view('admin.files.index', compact('files', 'subjects', 'classes'));
     }
 
     public function create(): View
     {
-        $user = auth()->user();
-
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
-        $academicYears = AcademicYear::orderByDesc('is_current')->orderByDesc('start_date')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderByDesc('is_current')->orderByDesc('start_date')->get();
 
         return view('admin.files.create', compact('subjects', 'classes', 'academicYears'));
     }
@@ -92,7 +81,7 @@ class FileController extends Controller
         $path = $uploadedFile->store('files/' . date('Y/m'), 'public');
 
         File::create([
-            'school_id' => auth()->user()->school_id,
+            'school_id' => ActiveSchool::id(),
             'uploaded_by' => auth()->id(),
             'name' => $request->name,
             'original_name' => $uploadedFile->getClientOriginalName(),
@@ -125,17 +114,13 @@ class FileController extends Controller
     {
         $this->authorize($file);
 
-        $user = auth()->user();
-
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
-        $academicYears = AcademicYear::orderByDesc('is_current')->orderByDesc('start_date')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderByDesc('is_current')->orderByDesc('start_date')->get();
 
         return view('admin.files.edit', compact('file', 'subjects', 'classes', 'academicYears'));
     }

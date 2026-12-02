@@ -8,32 +8,30 @@ use App\Models\AcademicYear;
 use App\Models\ClassRoom;
 use App\Models\Subject;
 use App\Modules\GradeReports\Repositories\Contracts\GradeReportRepository;
+use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\Request;
 
 class GradeReportController extends Controller
 {
+    use HasSchoolScope;
+
     public function __construct(private GradeReportRepository $reports) {}
 
-    private function schoolId(): ?int
+    private function schoolIdForWrite(): ?int
     {
         $u = auth()->user();
-        return $u && method_exists($u, 'isSuperAdmin') && $u->isSuperAdmin() ? null : $u?->school_id;
+        return $u?->isSuperAdmin() ? null : $u?->school_id;
     }
 
     private function refDataForForm(): array
     {
-        $schoolId = $this->schoolId();
-        $years = AcademicYear::query()
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+        $years = AcademicYear::forActiveSchool()
             ->orderByDesc('start_date')->get();
-        $terms = AcademicTerm::query()
-            ->when($schoolId, fn($q) => $q->whereHas('academicYear', fn($q2) => $q2->where('school_id', $schoolId)))
+        $terms = AcademicTerm::forActiveSchool()
             ->orderByDesc('start_date')->get();
-        $classes = ClassRoom::query()
-            ->when($schoolId, fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $schoolId)))
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('grade_level')->orderBy('name')->get();
-        $subjects = Subject::query()
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')->get();
 
         return compact('years', 'terms', 'classes', 'subjects');
@@ -41,7 +39,7 @@ class GradeReportController extends Controller
 
     public function index(Request $request)
     {
-        $reports = $this->reports->paginate($this->schoolId(), $request->get('type'));
+        $reports = $this->reports->paginate($this->scopedSchoolId(), $request->get('type'));
         return view('admin.grade-reports.index', compact('reports'));
     }
 
@@ -54,12 +52,10 @@ class GradeReportController extends Controller
     {
         $data = $this->validatePayload($request);
         $data['type'] = $request->validate(['type' => ['nullable', 'in:dynamic,static,gradesheet,transcript,notification']])['type'] ?? 'dynamic';
-        // For super-admins (no scoped school) prefer the explicitly picked class's school,
-        // else the user's own school, else the first school in the system.
-        $schoolId = $this->schoolId() ?? auth()->user()->school_id;
-        if (!$schoolId && !empty($data['class_id'])) {
-            $class = ClassRoom::find($data['class_id']);
-            $schoolId = $class?->section?->school_id;
+        $schoolId = $this->scopedSchoolId();
+        if (!empty($data['class_id'])) {
+            $class = ClassRoom::forActiveSchool()->findOrFail($data['class_id']);
+            $schoolId ??= $class->section?->school_id;
         }
         if (!$schoolId) {
             $schoolId = \App\Models\School::query()->orderBy('id')->value('id');
@@ -70,14 +66,14 @@ class GradeReportController extends Controller
 
     public function show(int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->scopedSchoolId());
         abort_unless($report, 404);
         return view('admin.grade-reports.show', compact('report'));
     }
 
     public function edit(int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->scopedSchoolId());
         abort_unless($report, 404);
         return view('admin.grade-reports.edit', array_merge(
             $this->refDataForForm(),
@@ -87,7 +83,7 @@ class GradeReportController extends Controller
 
     public function update(Request $request, int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->schoolIdForWrite());
         abort_unless($report, 404);
 
         $data = $this->validatePayload($request);
@@ -108,7 +104,7 @@ class GradeReportController extends Controller
 
     public function updateColumns(Request $request, int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->schoolIdForWrite());
         abort_unless($report, 404);
 
         $this->reports->replaceColumns($report, $request->input('columns', []));
@@ -117,7 +113,7 @@ class GradeReportController extends Controller
 
     public function toggleLock(int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->schoolIdForWrite());
         abort_unless($report, 404);
         $report->update(['is_locked' => !$report->is_locked]);
         $msg = $report->is_locked ? trans('grades_admin.locked_ok') : trans('grades_admin.unlocked_ok');
@@ -126,7 +122,7 @@ class GradeReportController extends Controller
 
     public function destroy(int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->schoolIdForWrite());
         abort_unless($report, 404);
         $this->reports->delete($report);
         return redirect()->route('admin.grade-reports.index')->with('success', trans('grades_admin.deleted_ok'));

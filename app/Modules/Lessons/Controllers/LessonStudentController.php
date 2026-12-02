@@ -4,6 +4,7 @@ namespace App\Modules\Lessons\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Lessons\Repositories\Contracts\LessonRepository;
+use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -14,6 +15,8 @@ use Illuminate\View\View;
  */
 class LessonStudentController extends Controller
 {
+    use HasSchoolScope;
+
     public function __construct(private LessonRepository $lessons) {}
 
     protected function authorizeAccess(): void
@@ -24,7 +27,7 @@ class LessonStudentController extends Controller
         }
     }
 
-    protected function schoolId(): ?int
+    protected function schoolIdForWrite(): ?int
     {
         $user = auth()->user();
         return $user->isSuperAdmin() ? null : $user->school_id;
@@ -33,12 +36,12 @@ class LessonStudentController extends Controller
     public function index(int $id): View
     {
         $this->authorizeAccess();
-        $lesson = $this->lessons->find($id, $this->schoolId());
+        $lesson = $this->lessons->find($id, $this->scopedSchoolId());
         abort_if(!$lesson, 404);
 
         $classRoom = optional($lesson->schedule)->classRoom;
         // Students enrolled in the lesson's classroom are the candidate pool.
-        $classStudents = $classRoom ? $classRoom->students()->orderBy('name')->get() : collect();
+        $classStudents = $classRoom ? $classRoom->students()->forActiveSchool()->orderBy('name')->get() : collect();
         $linkedIds = $lesson->students()->pluck('users.id')->all();
 
         return view('admin.lessons.students', compact('lesson', 'classRoom', 'classStudents', 'linkedIds'));
@@ -47,7 +50,7 @@ class LessonStudentController extends Controller
     public function update(Request $request, int $id): RedirectResponse
     {
         $this->authorizeAccess();
-        $lesson = $this->lessons->find($id, $this->schoolId());
+        $lesson = $this->lessons->find($id, $this->schoolIdForWrite());
         abort_if(!$lesson, 404);
 
         $data = $request->validate([

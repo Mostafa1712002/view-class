@@ -58,6 +58,7 @@ class EvaluationTargetController extends Controller
 
         $targets = $evForm->targets()
             ->where('target_type', 'user')
+            ->when($this->activeSchoolId(), fn ($q, $id) => $q->whereHas('subject', fn ($u) => $u->forSchool($id)))
             ->with(['subject:id,name,school_id'])
             ->get()
             ->map(fn ($t) => $this->describeTarget($t));
@@ -71,7 +72,7 @@ class EvaluationTargetController extends Controller
             'subjects'   => $this->subjectsForFilter($schoolId),
             'roles'      => $this->roleOptions($evForm),
             'filters'    => [
-                'school_id'  => $request->integer('school_id') ?: null,
+                'school_id'  => $schoolId,
                 'section_id' => $request->integer('section_id') ?: null,
                 'subject_id' => $request->integer('subject_id') ?: null,
                 'role'       => $request->string('role')->toString() ?: null,
@@ -143,11 +144,12 @@ class EvaluationTargetController extends Controller
 
         $existing = $evForm->targets()->where('target_type', 'user')->pluck('target_id')->map(fn ($i) => (int) $i)->all();
 
-        $users = User::query()
+        $users = User::forActiveSchool()->forSchool($evForm->school_id)
             ->whereIn('id', $userIds)
             ->with(['school:id,name', 'subjects:id,name'])
             ->get();
 
+        $userIds = $users->modelKeys();
         $duplicates = array_values(array_intersect($userIds, $existing));
         $inactive   = $users->filter(fn (User $u) => $this->isInactive($u))->count();
         $schools    = $users->pluck('school.name')->filter()->unique()->values();
@@ -171,9 +173,8 @@ class EvaluationTargetController extends Controller
     /** @return int[] */
     private function expandBulk(Request $request, EvaluationForm $form, array $data): array
     {
-        $schoolId = $data['bulk_school_id'] ?? $this->scopeSchool($request, $form);
-
-        $q = User::query();
+        $schoolId = $this->scopedSchoolId() ?? ($data['bulk_school_id'] ?? $this->scopeSchool($request, $form));
+        $q = User::forSchool($schoolId);
 
         if (!empty($data['bulk_role'])) {
             $q->whereHas('roles', fn ($r) => $r->where('slug', $data['bulk_role']));
@@ -182,9 +183,6 @@ class EvaluationTargetController extends Controller
             $q->whereHas('roles', fn ($r) => $r->where('slug', 'teacher'));
         }
 
-        if ($schoolId !== null) {
-            $q->where('users.school_id', $schoolId);
-        }
         if (!empty($data['bulk_subject_id'])) {
             $q->whereHas('subjects', fn ($s) => $s->where('subjects.id', (int) $data['bulk_subject_id']));
         }
@@ -199,11 +197,8 @@ class EvaluationTargetController extends Controller
         $role = $request->string('role')->toString();
         $roles = ($role && in_array($role, $allowedRoles, true)) ? [$role] : $allowedRoles;
 
-        $q = User::query()->whereHas('roles', fn ($r) => $r->whereIn('slug', $roles));
-
-        if ($schoolId !== null) {
-            $q->where('users.school_id', $schoolId);
-        }
+        $q = User::forActiveSchool()->forSchool($schoolId)
+            ->whereHas('roles', fn ($r) => $r->whereIn('slug', $roles));
         if ($sid = $request->integer('section_id')) {
             $q->where('users.section_id', $sid);
         }
@@ -280,19 +275,15 @@ class EvaluationTargetController extends Controller
 
     private function scopeSchool(Request $request, EvaluationForm $form): ?int
     {
-        $auth = auth()->user();
-        if ($auth && !$auth->isSuperAdmin()) {
-            return (int) $auth->school_id ?: null;
-        }
-        // super-admin: explicit filter, else fall back to the form's own school.
-        return $request->integer('school_id') ?: $form->school_id;
+        return $this->scopedSchoolId() ?? ($request->integer('school_id') ?: $form->school_id);
     }
 
     private function schoolsForFilter()
     {
         $auth = auth()->user();
         if ($auth && $auth->isSuperAdmin()) {
-            return School::query()->orderBy('name')->get(['id', 'name']);
+            return School::query()->when($this->activeSchoolId(), fn ($q, $id) => $q->whereKey($id))
+                ->orderBy('name')->get(['id', 'name']);
         }
 
         return collect();

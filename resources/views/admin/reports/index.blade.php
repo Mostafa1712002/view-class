@@ -37,12 +37,6 @@
                             <label class="form-label">الطالب</label>
                             <select name="student_id" class="form-select" required>
                                 <option value="">اختر الطالب...</option>
-                                @php
-                                    $students = \App\Models\User::whereHas('roles', fn($q) => $q->where('slug', 'student'))
-                                        ->when(!auth()->user()->isSuperAdmin(), fn($q) => $q->where('school_id', auth()->user()->school_id))
-                                        ->orderBy('name')
-                                        ->get();
-                                @endphp
                                 @foreach($students as $student)
                                     <option value="{{ $student->id }}">{{ $student->name }}</option>
                                 @endforeach

@@ -7,6 +7,7 @@ use App\Models\ClassRoom;
 use App\Models\SchedulePeriod;
 use App\Models\Subject;
 use App\Models\User;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -24,22 +25,15 @@ class LessonScheduleBoardController extends Controller
         }
     }
 
-    protected function schoolId(): ?int
-    {
-        $user = auth()->user();
-        return $user->isSuperAdmin() ? null : $user->school_id;
-    }
-
     public function index(Request $request): View
     {
         $this->authorizeAccess();
-        $schoolId = $this->schoolId();
 
         $query = SchedulePeriod::query()
             ->with(['subject', 'teacher', 'substituteTeacher', 'schedule.classRoom.section']);
 
-        if ($schoolId !== null) {
-            $query->whereHas('schedule.classRoom.section', fn ($q) => $q->where('school_id', $schoolId));
+        if (!ActiveSchool::seesAllSchools()) {
+            $query->whereHas('schedule.classRoom', fn ($q) => $q->forActiveSchool());
         }
 
         $filters = $request->only(['class_id', 'teacher_id', 'subject_id']);
@@ -61,18 +55,9 @@ class LessonScheduleBoardController extends Controller
         // Number of period columns: largest period in the result, min 7.
         $maxPeriod = max(7, (int) $lessons->max('period_number'));
 
-        $classesQuery = ClassRoom::with('section');
-        $teachersQuery = User::whereHas('roles', fn ($q) => $q->where('slug', 'teacher'));
-        $subjectsQuery = Subject::query();
-        if ($schoolId !== null) {
-            $classesQuery->whereHas('section', fn ($q) => $q->where('school_id', $schoolId));
-            $teachersQuery->where('school_id', $schoolId);
-            $subjectsQuery->where('school_id', $schoolId);
-        }
-
-        $classes = $classesQuery->orderBy('name')->get();
-        $teachers = $teachersQuery->orderBy('name')->get();
-        $subjects = $subjectsQuery->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
+        $teachers = User::forActiveSchool()->whereHas('roles', fn ($q) => $q->where('slug', 'teacher'))->orderBy('name')->get();
+        $subjects = Subject::forActiveSchool()->orderBy('name')->get();
         $days = trans('lessons_admin.days');
 
         return view('admin.lessons.advanced', compact(

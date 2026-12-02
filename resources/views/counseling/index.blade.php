@@ -18,12 +18,12 @@
 @if($schools->isNotEmpty())
 <div class="col-md-3 col-6 mb-2"><label for="school_id">{{ __('counseling.school') }}</label>
 <select class="form-control" id="school_id" name="school_id" onchange="{{ $autoSubmit }}"><option value="">{{ __('counseling.all') }}</option>
-@foreach($schools as $school)<option value="{{ $school->id }}" @selected(request('school_id') == $school->id)>{{ $school->name }}</option>@endforeach
+@foreach($schools as $school)<option value="{{ $school->id }}" @selected($schoolId == $school->id)>{{ $school->name }}</option>@endforeach
 </select></div>
 @endif
 <div class="col-md-3 col-6 mb-2"><label for="section_id">{{ __('counseling.grade') }}</label>
 <select class="form-control" id="section_id" name="section_id" onchange="{{ $autoSubmit }}"><option value="">{{ __('counseling.all_grades') }}</option>
-@foreach($sections as $section)<option value="{{ $section->id }}" @selected(request('section_id') == $section->id)>{{ $section->name }}@if($schools->isNotEmpty() && ! request('school_id')) — {{ $section->school?->name }}@endif</option>@endforeach
+@foreach($sections as $section)<option value="{{ $section->id }}" @selected(request('section_id') == $section->id)>{{ $section->name }}@if($schools->isNotEmpty() && ! $schoolId) — {{ $section->school?->name }}@endif</option>@endforeach
 </select></div>
 <div class="col-md-3 col-6 mb-2"><label for="class_id">{{ __('counseling.class') }}</label>
 <select class="form-control" id="class_id" name="class_id"><option value="">{{ __('counseling.all_classes') }}</option>

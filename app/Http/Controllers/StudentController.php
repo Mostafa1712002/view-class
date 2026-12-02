@@ -103,12 +103,12 @@ class StudentController extends Controller
     public function grades(Request $request): View
     {
         $student = auth()->user();
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
         // Default to the scope's effective year (re-scoped by the navbar year
         // selector); an explicit ?academic_year_id on the page filter still
         // overrides when the student is permitted to view previous periods.
         $selectedYear = ($request->academic_year_id && $this->studentMayViewPreviousPeriods($student))
-            ? AcademicYear::where('school_id', $student->school_id)->find($request->academic_year_id)
+            ? AcademicYear::forActiveSchool()->find($request->academic_year_id)
             : $this->effectiveAcademicYear($student);
 
         $grades = collect();
@@ -142,12 +142,12 @@ class StudentController extends Controller
     public function attendance(Request $request): View
     {
         $student = auth()->user();
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
         // Default to the scope's effective year (re-scoped by the navbar year
         // selector); an explicit ?academic_year_id on the page filter still
         // overrides when the student is permitted to view previous periods.
         $selectedYear = ($request->academic_year_id && $this->studentMayViewPreviousPeriods($student))
-            ? AcademicYear::where('school_id', $student->school_id)->find($request->academic_year_id)
+            ? AcademicYear::forActiveSchool()->find($request->academic_year_id)
             : $this->effectiveAcademicYear($student);
 
         $attendances = collect();
@@ -203,12 +203,12 @@ class StudentController extends Controller
     public function exams(Request $request): View
     {
         $student = auth()->user();
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
         // Default to the scope's effective year (re-scoped by the navbar year
         // selector); an explicit ?academic_year_id on the page filter still
         // overrides when the student is permitted to view previous periods.
         $selectedYear = ($request->academic_year_id && $this->studentMayViewPreviousPeriods($student))
-            ? AcademicYear::where('school_id', $student->school_id)->find($request->academic_year_id)
+            ? AcademicYear::forActiveSchool()->find($request->academic_year_id)
             : $this->effectiveAcademicYear($student);
 
         $upcomingExams = collect();

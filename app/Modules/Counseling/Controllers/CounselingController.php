@@ -51,19 +51,20 @@ class CounselingController extends Controller
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date'],
         ]);
-        $query = $this->cases->visibleTo($user);
+        $schoolId = $user->isSuperAdmin() && isset($filters['school_id'])
+            ? (int) $filters['school_id']
+            : $this->scopedSchoolId();
+        $query = $this->cases->visibleTo($user)
+            ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId));
         $statusCounts = (clone $query)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $categoryCounts = (clone $query)->selectRaw('category, count(*) as total')->groupBy('category')->pluck('total', 'category');
-        // Non-super-admins are already held to their school by visibleTo(); their school_id filter is ignored.
-        $schoolId = $user->isSuperAdmin() ? ($filters['school_id'] ?? null) : $user->school_id;
         foreach (['status', 'category', 'counselor_id'] as $field) {
             if (! empty($filters[$field])) {
                 $query->where($field, $filters[$field]);
             }
         }
-        $query->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
-            ->when(! empty($filters['section_id']) || ! empty($filters['class_id']), fn ($q) => $q->whereIn('student_id',
-                $this->studentsQuery(null, $filters['section_id'] ?? null, $filters['class_id'] ?? null)->select('users.id')))
+        $query->when(! empty($filters['section_id']) || ! empty($filters['class_id']), fn ($q) => $q->whereIn('student_id',
+                $this->studentsQuery($schoolId, $filters['section_id'] ?? null, $filters['class_id'] ?? null)->select('users.id')))
             ->when($filters['date_from'] ?? null, fn ($q, $date) => $q->whereDate('opened_at', '>=', $date))
             ->when($filters['date_to'] ?? null, fn ($q, $date) => $q->whereDate('opened_at', '<=', $date));
         if (! empty($filters['student'])) {
@@ -71,15 +72,16 @@ class CounselingController extends Controller
         }
         $cases = $query->with(['school', 'counselor', 'student.section', 'student.classRoom.section', 'student.enrolledClasses.section'])
             ->latest()->paginate(20)->withQueryString();
-        $sections = Section::with('school:id,name')->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(['id', 'name', 'school_id']);
-        $classes = ClassRoom::whereIn('section_id', ! empty($filters['section_id']) ? [$filters['section_id']] : $sections->pluck('id'))
+        $sections = Section::forSchool($schoolId)->with('school:id,name')->orderBy('name')->get(['id', 'name', 'school_id']);
+        $classes = ClassRoom::forSchool($schoolId)
+            ->whereIn('section_id', ! empty($filters['section_id']) ? [$filters['section_id']] : $sections->pluck('id'))
             ->orderBy('name')->get(['id', 'name', 'division', 'section_id']);
         $counselors = $user->isSuperAdmin() || $user->isSchoolAdmin()
-            ? User::whereHas('jobTitle', fn ($q) => $q->where('slug', 'counselor'))
-                ->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(['id', 'name'])
+            ? User::forSchool($schoolId)->whereHas('jobTitle', fn ($q) => $q->where('slug', 'counselor'))
+                ->orderBy('name')->get(['id', 'name'])
             : collect();
 
-        return view('counseling.index', compact('cases', 'statusCounts', 'categoryCounts', 'sections', 'classes', 'counselors') + [
+        return view('counseling.index', compact('cases', 'statusCounts', 'categoryCounts', 'sections', 'classes', 'counselors', 'schoolId') + [
             'schools' => $this->assignableSchools(),
         ]);
     }
@@ -87,8 +89,7 @@ class CounselingController extends Controller
     /** Students of a school, optionally narrowed to a grade (section) and class; class links come from users.class_room_id or the class_student pivot. */
     private function studentsQuery(?int $schoolId, ?int $sectionId = null, ?int $classId = null)
     {
-        return User::query()
-            ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
+        return User::forSchool($schoolId)
             ->whereHas('roles', fn ($q) => $q->where('slug', 'student'))
             ->when($classId, fn ($q) => $q->where(fn ($w) => $w->where('class_room_id', $classId)
                 ->orWhereHas('enrolledClasses', fn ($c) => $c->where('classes.id', $classId))))
@@ -99,17 +100,23 @@ class CounselingController extends Controller
 
     private function formData(CounselingCase $case): array
     {
-        $schoolId = $case->school_id ?? (auth()->user()->isSuperAdmin() ? null : auth()->user()->school_id);
-        $users = User::query()->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId));
+        $activeSchoolId = $this->scopedSchoolId();
+        abort_if($case->exists && $activeSchoolId !== null && $case->school_id !== $activeSchoolId, 404);
+        $schoolId = $case->school_id ?? $activeSchoolId;
+        $schools = $this->assignableSchools();
+        if ($activeSchoolId !== null) {
+            $schools = $schools->where('id', $activeSchoolId);
+        }
         $students = $this->studentsQuery($schoolId)->with(['classRoom', 'enrolledClasses'])->orderBy('name')->get();
-        $sections = Section::query()->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
+        $sections = Section::forSchool($schoolId)
             ->orderBy('name')->get(['id', 'name', 'school_id']);
 
         return [
             'case' => $case,
-            'schools' => $this->assignableSchools(),
+            'schools' => $schools,
+            'activeSchoolId' => $activeSchoolId,
             'students' => $students,
-            'counselors' => (clone $users)->whereHas('jobTitle', fn ($q) => $q->where('slug', 'counselor'))->orderBy('name')->get(),
+            'counselors' => User::forSchool($schoolId)->whereHas('jobTitle', fn ($q) => $q->where('slug', 'counselor'))->orderBy('name')->get(),
             'sections' => $sections,
             'classes' => ClassRoom::whereIn('section_id', $sections->pluck('id'))->orderBy('name')->get(['id', 'name', 'division', 'section_id']),
             // Same grade/class rules as studentsQuery(), used by the form to filter the student picker.

@@ -32,7 +32,7 @@ class SupervisorReportController extends Controller
     /** Task 19 — per-supervisor summary with KPIs + table. */
     public function index(Request $request): View|StreamedResponse
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $filters  = $this->filters($request);
 
         $rows = $this->aggregator->supervisorSummary($schoolId, $filters);
@@ -52,7 +52,7 @@ class SupervisorReportController extends Controller
     /** Task 20a — one row per evaluation. */
     public function detailed(Request $request): View|StreamedResponse
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $filters  = $this->filters($request);
 
         $query = $this->aggregator->detailedQuery($schoolId, $filters);

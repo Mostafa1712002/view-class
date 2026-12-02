@@ -39,7 +39,7 @@ class ManagePointsController extends Controller
         if (! $sections->contains('id', $f['section_id'] ?? null)) {
             unset($f['section_id']);
         }
-        $classes = ClassRoom::whereIn('section_id', isset($f['section_id']) ? [$f['section_id']] : $sections->pluck('id'))
+        $classes = ClassRoom::forActiveSchool()->whereIn('section_id', isset($f['section_id']) ? [$f['section_id']] : $sections->pluck('id'))
             ->orderBy('name')->get(['id', 'name', 'division']);
         if (! $classes->contains('id', $f['class_id'] ?? null)) {
             unset($f['class_id']);

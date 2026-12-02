@@ -42,7 +42,6 @@ class ClassVisitController extends Controller
     /** Task 16 — list with filters + KPIs + statuses. */
     public function index(Request $request): View
     {
-        // Super-admin may override the active school via the filter dropdown.
         $schoolId = $this->resolveFilterSchool($request);
 
         $filters = [
@@ -280,7 +279,7 @@ class ClassVisitController extends Controller
     /** Shared data for create/edit views. */
     private function formViewData($visit): array
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         return [
             'visit'    => $visit,
@@ -298,15 +297,9 @@ class ClassVisitController extends Controller
         ];
     }
 
-    /** Super-admin can pick any school; everyone else is pinned to their own. */
     private function resolveFilterSchool(Request $request): ?int
     {
-        $auth = auth()->user();
-        if ($auth && $auth->isSuperAdmin()) {
-            return $request->integer('school_id') ?: $this->activeSchoolId();
-        }
-
-        return $this->activeSchoolId();
+        return $this->scopedSchoolId() ?? ($request->integer('school_id') ?: null);
     }
 
     /**
@@ -366,6 +359,7 @@ class ClassVisitController extends Controller
     {
         return SchedulePeriod::query()
             ->where('teacher_id', $teacherId)
+            ->whereHas('schedule.classRoom', fn ($q) => $q->forActiveSchool())
             ->with('subject:id,name')
             ->ordered()
             ->get();
@@ -423,7 +417,8 @@ class ClassVisitController extends Controller
     {
         $auth = auth()->user();
         if ($auth && $auth->isSuperAdmin()) {
-            return School::query()->orderBy('name')->get(['id', 'name']);
+            return School::query()->when($this->activeSchoolId(), fn ($q, $id) => $q->whereKey($id))
+                ->orderBy('name')->get(['id', 'name']);
         }
 
         return collect();

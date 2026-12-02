@@ -9,6 +9,7 @@ use App\Models\Section;
 use App\Models\Setting;
 use App\Models\User;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\ActiveSchool;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,10 +36,11 @@ class UserCardController extends Controller
         }
 
         $schoolId  = $this->resolveSchoolFilter($request);
-        $sections  = $this->sectionsForFilter($schoolId);
-        $classes   = $this->classesForFilter($schoolId);
+        $sections  = Section::forActiveSchool()->forSchool($schoolId)->orderBy('name')->get(['id', 'name', 'school_id']);
+        $classes   = ClassRoom::forActiveSchool()->forSchool($schoolId)->orderBy('name')->get(['id', 'name', 'section_id']);
         $schools   = auth()->user() && auth()->user()->isSuperAdmin()
-            ? School::query()->orderBy('name')->get(['id', 'name'])
+            ? School::query()->when($this->activeSchoolId(), fn ($q, $id) => $q->whereKey($id))
+                ->orderBy('name')->get(['id', 'name'])
             : collect();
 
         $users = $this->buildUserQuery($request, $tab, $schoolId)
@@ -60,7 +62,7 @@ class UserCardController extends Controller
             'totalStaff'      => $totalStaff,
             'filters'         => [
                 'q'             => $request->string('q')->toString(),
-                'school_id'     => $request->integer('school_id') ?: null,
+                'school_id'     => $this->activeSchoolId() ?? $schoolId,
                 'section_id'    => $request->integer('section_id') ?: null,
                 'class_room_id' => $request->integer('class_room_id') ?: null,
                 'role'          => $request->string('role')->toString(),
@@ -204,7 +206,7 @@ class UserCardController extends Controller
             $roleSlugs = [$role];
         }
 
-        $q = User::query()
+        $q = User::forActiveSchool()->forSchool($schoolId)
             ->whereHas('roles', function ($r) use ($roleSlugs) {
                 $r->whereIn('slug', $roleSlugs);
             });
@@ -212,10 +214,6 @@ class UserCardController extends Controller
         // Exclude super-admin from "staff" listing unless explicitly requested
         if ($tab === 'staff' && $role !== 'super-admin') {
             $q->whereDoesntHave('roles', fn ($r) => $r->where('slug', 'super-admin'));
-        }
-
-        if ($schoolId !== null) {
-            $q->where('users.school_id', $schoolId);
         }
 
         if ($search = trim($request->string('q')->toString())) {
@@ -248,37 +246,7 @@ class UserCardController extends Controller
 
     private function resolveSchoolFilter(Request $request): ?int
     {
-        $auth = auth()->user();
-        if (!$auth) {
-            return null;
-        }
-        if ($auth->isSuperAdmin()) {
-            $sid = $request->integer('school_id');
-            if ($sid) {
-                return $sid;
-            }
-            return session('admin.scope.school_id') ?: null;
-        }
-        return (int) $auth->school_id ?: null;
-    }
-
-    private function sectionsForFilter(?int $schoolId)
-    {
-        $q = Section::query();
-        if ($schoolId) {
-            $q->where('school_id', $schoolId);
-        }
-        return $q->orderBy('name')->get(['id', 'name', 'school_id']);
-    }
-
-    private function classesForFilter(?int $schoolId)
-    {
-        $q = ClassRoom::query();
-        if ($schoolId) {
-            // class -> section -> school
-            $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId));
-        }
-        return $q->orderBy('name')->get(['id', 'name', 'section_id']);
+        return ActiveSchool::seesAllSchools() ? ($request->integer('school_id') ?: null) : null;
     }
 
     private function describeUser(User $u): array

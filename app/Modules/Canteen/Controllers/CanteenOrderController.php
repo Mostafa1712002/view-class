@@ -27,7 +27,7 @@ class CanteenOrderController extends Controller
 
     public function index(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $status = $request->get('status');
 
         $orders = CanteenOrder::query()
@@ -43,7 +43,7 @@ class CanteenOrderController extends Controller
 
     public function create(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         $canteens = Canteen::query()->where('is_active', true)
             ->when($schoolId, fn ($w) => $w->where('school_id', $schoolId))
@@ -68,7 +68,7 @@ class CanteenOrderController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         $data = $request->validate([
             'canteen_id' => ['required', Rule::exists('canteens', 'id')->where(fn ($q) => $schoolId ? $q->where('school_id', $schoolId) : $q)],
@@ -237,7 +237,7 @@ class CanteenOrderController extends Controller
 
     private function findOrder(int $id): CanteenOrder
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         return CanteenOrder::query()
             ->when($schoolId, fn ($w) => $w->where('school_id', $schoolId))

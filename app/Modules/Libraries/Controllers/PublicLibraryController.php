@@ -21,7 +21,7 @@ class PublicLibraryController extends Controller
 
     public function index(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $filters = $request->only(['title', 'content_type', 'subject_id', 'teacher_id', 'tag', 'sort']);
         $items = $this->items->paginatePublic($schoolId, $filters);
 
@@ -35,8 +35,7 @@ class PublicLibraryController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        $teachers = User::query()
-            ->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
+        $teachers = User::forActiveSchool()
             ->whereHas('roles', fn ($q) => $q->where('name', 'teacher'))
             ->orderBy('name')
             ->limit(200)
@@ -276,7 +275,7 @@ class PublicLibraryController extends Controller
 
     private function formData(LibraryItem $item): array
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         $subjects = Subject::query()
             ->where(function ($q) use ($schoolId) {
@@ -288,8 +287,7 @@ class PublicLibraryController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        $teachers = User::query()
-            ->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
+        $teachers = User::forActiveSchool()
             ->whereHas('roles', fn ($q) => $q->where('name', 'teacher'))
             ->orderBy('name')
             ->limit(500)

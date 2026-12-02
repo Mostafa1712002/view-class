@@ -19,7 +19,7 @@ class ParentController extends Controller
     {
         $parent = auth()->user();
         $children = $parent->children()->with(['enrolledClasses', 'attendances', 'grades'])->get();
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
 
         $childrenData = $children->map(function ($child) use ($academicYear) {
             $class = $child->enrolledClasses()->first();
@@ -80,7 +80,7 @@ class ParentController extends Controller
             abort(403);
         }
 
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
         $class = $child->enrolledClasses()->first();
 
         // Attendance stats
@@ -151,10 +151,10 @@ class ParentController extends Controller
             abort(403);
         }
 
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
         $selectedYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->find($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
         $grades = collect();
 
@@ -189,10 +189,10 @@ class ParentController extends Controller
         }
 
         $academicYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->find($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
 
         $classIds = $child->enrolledClassIds();
 
@@ -238,10 +238,10 @@ class ParentController extends Controller
             abort(403);
         }
 
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
         $selectedYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->find($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
         $attendances = collect();
         $stats = null;
@@ -288,7 +288,7 @@ class ParentController extends Controller
         }
 
         $class = $child->enrolledClasses()->first();
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
 
         $schedule = null;
         $periods = collect();

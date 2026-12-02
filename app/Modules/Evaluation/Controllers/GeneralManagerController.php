@@ -32,7 +32,7 @@ class GeneralManagerController extends Controller
 
     public function index(Request $request): View|Response
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $filters  = $this->filters($request);
 
         $rows = $this->aggregator->teacherSummary($schoolId, $filters);

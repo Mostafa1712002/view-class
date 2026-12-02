@@ -12,11 +12,7 @@ class SectionController extends Controller
 {
     public function index()
     {
-        $query = Section::with('school')->withCount('classes');
-
-        if (!Auth::user()->isSuperAdmin()) {
-            $query->where('school_id', Auth::user()->school_id);
-        }
+        $query = Section::forActiveSchool()->with('school')->withCount('classes');
 
         $sections = $query->paginate(15);
         return view('admin.sections.index', compact('sections'));

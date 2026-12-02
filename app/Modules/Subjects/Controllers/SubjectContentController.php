@@ -36,12 +36,9 @@ class SubjectContentController extends Controller
      */
     private function resolveSubject(int $subjectId): Subject
     {
-        $schoolId = $this->activeSchoolId();
-        $user     = auth()->user();
+        $user = auth()->user();
 
-        $subject = Subject::query()
-            ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
-            ->findOrFail($subjectId);
+        $subject = Subject::forActiveSchool()->findOrFail($subjectId);
 
         // Super-admin and school-admin bypass the teaching-assignment check.
         if ($user->isSuperAdmin() || $user->hasRole('school-admin')) {

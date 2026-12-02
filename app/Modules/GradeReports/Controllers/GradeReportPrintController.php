@@ -4,27 +4,23 @@ namespace App\Modules\GradeReports\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\ClassRoom;
-use App\Models\GradeReport;
 use App\Models\StudentGradeValue;
 use App\Modules\GradeReports\Repositories\Contracts\GradeReportRepository;
+use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\Request;
 
 class GradeReportPrintController extends Controller
 {
-    public function __construct(private GradeReportRepository $reports) {}
+    use HasSchoolScope;
 
-    private function schoolId(): ?int
-    {
-        $u = auth()->user();
-        return $u && method_exists($u, 'isSuperAdmin') && $u->isSuperAdmin() ? null : $u?->school_id;
-    }
+    public function __construct(private GradeReportRepository $reports) {}
 
     /**
      * Transcript (كشف الدرجات) — all students in the report's class with their grades per column.
      */
     public function transcript(Request $request, int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->scopedSchoolId());
         abort_unless($report, 404);
 
         $columns = $report->columns->where('is_visible', true)->values();
@@ -32,9 +28,8 @@ class GradeReportPrintController extends Controller
         $classId = $request->integer('class_id') ?: $report->class_id;
         $students = collect();
         if ($classId) {
-            // Scope the class to the current school (cross-tenant IDOR guard); super-admin (null) sees all.
-            $class = ClassRoom::with(['students' => fn($q) => $q->orderBy('name')])
-                ->when($this->schoolId(), fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $this->schoolId())))
+            $class = ClassRoom::with(['students' => fn($q) => $q->forActiveSchool()->orderBy('name')])
+                ->forActiveSchool()
                 ->find($classId);
             if ($class) {
                 $students = $class->students;
@@ -49,8 +44,7 @@ class GradeReportPrintController extends Controller
                 ->keyBy(fn($v) => $v->student_id . '-' . $v->grade_report_column_id);
         }
 
-        $classes = ClassRoom::query()
-            ->when($this->schoolId(), fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $this->schoolId())))
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('grade_level')->orderBy('name')->get();
 
         return view('admin.grade-reports.transcript', compact('report', 'columns', 'students', 'values', 'classes', 'classId'));
@@ -62,7 +56,7 @@ class GradeReportPrintController extends Controller
      */
     public function notification(Request $request, int $id)
     {
-        $report = $this->reports->findScoped($id, $this->schoolId());
+        $report = $this->reports->findScoped($id, $this->scopedSchoolId());
         abort_unless($report, 404);
 
         $columns = $report->columns->where('is_visible', true)->values();
@@ -70,9 +64,8 @@ class GradeReportPrintController extends Controller
         $classId = $request->integer('class_id') ?: $report->class_id;
         $students = collect();
         if ($classId) {
-            // Scope the class to the current school (cross-tenant IDOR guard); super-admin (null) sees all.
-            $class = ClassRoom::with(['students' => fn($q) => $q->orderBy('name')])
-                ->when($this->schoolId(), fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $this->schoolId())))
+            $class = ClassRoom::with(['students' => fn($q) => $q->forActiveSchool()->orderBy('name')])
+                ->forActiveSchool()
                 ->find($classId);
             if ($class) {
                 $students = $class->students;
@@ -95,8 +88,7 @@ class GradeReportPrintController extends Controller
             }
         }
 
-        $classes = ClassRoom::query()
-            ->when($this->schoolId(), fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $this->schoolId())))
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('grade_level')->orderBy('name')->get();
 
         $isPublished = $report->opens_at && $report->opens_at->isPast()

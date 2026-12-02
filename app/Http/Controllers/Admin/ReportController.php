@@ -9,6 +9,7 @@ use App\Models\ClassRoom;
 use App\Models\Grade;
 use App\Models\Subject;
 use App\Models\User;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -20,24 +21,15 @@ class ReportController extends Controller
      */
     public function index(): View
     {
-        $user = auth()->user();
-        $academicYears = AcademicYear::orderByDesc('is_current')->orderByDesc('start_date')->get();
-        $currentYear = AcademicYear::where('is_current', true)->first();
+        $academicYears = AcademicYear::forActiveSchool()->orderByDesc('is_current')->orderByDesc('start_date')->get();
+        $currentYear = AcademicYear::forActiveSchool()->current()->first();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
+        $subjects = Subject::forActiveSchool()->orderBy('name')->get();
 
-        if ($user->isSuperAdmin()) {
-            $classes = ClassRoom::with('section')->orderBy('name')->get();
-        } else {
-            $classes = ClassRoom::whereHas('section', fn($q) => $q->where('school_id', $user->school_id))
-                ->with('section')
-                ->orderBy('name')
-                ->get();
-        }
+        $students = User::forActiveSchool()->whereHas('roles', fn ($q) => $q->where('slug', 'student'))
+            ->orderBy('name')->get();
 
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
-            ->orderBy('name')
-            ->get();
-
-        return view('admin.reports.index', compact('academicYears', 'currentYear', 'classes', 'subjects'));
+        return view('admin.reports.index', compact('academicYears', 'currentYear', 'classes', 'subjects', 'students'));
     }
 
     /**
@@ -50,15 +42,16 @@ class ReportController extends Controller
             'academic_year_id' => 'nullable|exists:academic_years,id',
         ]);
 
-        $student = User::findOrFail($request->student_id);
+        $student = User::forActiveSchool()->findOrFail($request->student_id);
         $academicYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
         // Resolve the student's class from the real sources: the class_room_id
         // column or the class_student pivot (enrolledClasses). Shaped as an
         // object exposing ->classRoom so the shared views keep working.
-        $classRoom = $student->classRoom ?: $student->enrolledClasses()->first();
+        $classRoom = $student->classRoom()->forActiveSchool()->first()
+            ?? $student->enrolledClasses()->forActiveSchool()->first();
         $classRoom?->loadMissing('section');
         $enrollment = $classRoom ? (object) ['classRoom' => $classRoom] : null;
 
@@ -81,7 +74,7 @@ class ReportController extends Controller
 
         $attendanceStats = $this->getAttendanceStats($student->id, $academicYear?->id);
 
-        $academicYears = AcademicYear::orderByDesc('is_current')->orderByDesc('start_date')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderByDesc('is_current')->orderByDesc('start_date')->get();
 
         return view('admin.reports.student-card', compact(
             'student',
@@ -103,15 +96,16 @@ class ReportController extends Controller
             'academic_year_id' => 'nullable|exists:academic_years,id',
         ]);
 
-        $student = User::findOrFail($request->student_id);
+        $student = User::forActiveSchool()->findOrFail($request->student_id);
         $academicYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
         // Resolve the student's class from the real sources: the class_room_id
         // column or the class_student pivot (enrolledClasses). Shaped as an
         // object exposing ->classRoom so the shared views keep working.
-        $classRoom = $student->classRoom ?: $student->enrolledClasses()->first();
+        $classRoom = $student->classRoom()->forActiveSchool()->first()
+            ?? $student->enrolledClasses()->forActiveSchool()->first();
         $classRoom?->loadMissing('section');
         $enrollment = $classRoom ? (object) ['classRoom' => $classRoom] : null;
 
@@ -154,18 +148,18 @@ class ReportController extends Controller
             'subject_id' => 'nullable|exists:subjects,id',
         ]);
 
-        $class = ClassRoom::with('section')->findOrFail($request->class_id);
+        $class = ClassRoom::forActiveSchool()->with('section')->findOrFail($request->class_id);
         $academicYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
-        $students = User::where(function ($query) use ($class) {
+        $students = User::forActiveSchool()->where(function ($query) use ($class) {
             $query->where('class_room_id', $class->id)
                 ->orWhereHas('enrolledClasses', fn ($q) => $q->where('classes.id', $class->id));
         })->get();
 
         $subjectId = $request->subject_id;
-        $subject = $subjectId ? Subject::find($subjectId) : null;
+        $subject = $subjectId ? Subject::forActiveSchool()->findOrFail($subjectId) : null;
 
         $studentsData = $students->map(function ($student) use ($academicYear, $subjectId) {
             $gradesQuery = Grade::where('student_id', $student->id)
@@ -191,8 +185,8 @@ class ReportController extends Controller
         $classAverage = $studentsData->avg('average');
         $classAttendanceRate = $studentsData->avg('attendance_rate');
 
-        $academicYears = AcademicYear::orderByDesc('is_current')->orderByDesc('start_date')->get();
-        $subjects = Subject::when(!auth()->user()->isSuperAdmin(), fn($q) => $q->where('school_id', auth()->user()->school_id))
+        $academicYears = AcademicYear::forActiveSchool()->orderByDesc('is_current')->orderByDesc('start_date')->get();
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
@@ -219,18 +213,18 @@ class ReportController extends Controller
             'subject_id' => 'nullable|exists:subjects,id',
         ]);
 
-        $class = ClassRoom::with('section')->findOrFail($request->class_id);
+        $class = ClassRoom::forActiveSchool()->with('section')->findOrFail($request->class_id);
         $academicYear = $request->academic_year_id
-            ? AcademicYear::find($request->academic_year_id)
-            : AcademicYear::where('is_current', true)->first();
+            ? AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id)
+            : AcademicYear::forActiveSchool()->current()->first();
 
-        $students = User::where(function ($query) use ($class) {
+        $students = User::forActiveSchool()->where(function ($query) use ($class) {
             $query->where('class_room_id', $class->id)
                 ->orWhereHas('enrolledClasses', fn ($q) => $q->where('classes.id', $class->id));
         })->get();
 
         $subjectId = $request->subject_id;
-        $subject = $subjectId ? Subject::find($subjectId) : null;
+        $subject = $subjectId ? Subject::forActiveSchool()->findOrFail($subjectId) : null;
 
         $studentsData = $students->map(function ($student) use ($academicYear, $subjectId) {
             $gradesQuery = Grade::where('student_id', $student->id)
@@ -275,11 +269,11 @@ class ReportController extends Controller
             'month' => 'nullable|date_format:Y-m',
         ]);
 
-        $class = ClassRoom::with('section')->findOrFail($request->class_id);
+        $class = ClassRoom::forActiveSchool()->with('section')->findOrFail($request->class_id);
         $month = $request->month ?? now()->format('Y-m');
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
 
-        $students = User::where(function ($query) use ($class) {
+        $students = User::forActiveSchool()->where(function ($query) use ($class) {
             $query->where('class_room_id', $class->id)
                 ->orWhereHas('enrolledClasses', fn ($q) => $q->where('classes.id', $class->id));
         })->get();
@@ -305,10 +299,7 @@ class ReportController extends Controller
             ];
         });
 
-        $user = auth()->user();
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
         return view('admin.reports.attendance-report', compact(
             'class',
@@ -328,11 +319,11 @@ class ReportController extends Controller
             'month' => 'nullable|date_format:Y-m',
         ]);
 
-        $class = ClassRoom::with('section')->findOrFail($request->class_id);
+        $class = ClassRoom::forActiveSchool()->with('section')->findOrFail($request->class_id);
         $month = $request->month ?? now()->format('Y-m');
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
 
-        $students = User::where(function ($query) use ($class) {
+        $students = User::forActiveSchool()->where(function ($query) use ($class) {
             $query->where('class_room_id', $class->id)
                 ->orWhereHas('enrolledClasses', fn ($q) => $q->where('classes.id', $class->id));
         })->get();
@@ -373,7 +364,7 @@ class ReportController extends Controller
         $query = Attendance::where('student_id', $studentId);
 
         if ($academicYearId) {
-            $academicYear = AcademicYear::find($academicYearId);
+            $academicYear = AcademicYear::forActiveSchool()->find($academicYearId);
             if ($academicYear) {
                 $query->whereBetween('date', [$academicYear->start_date, $academicYear->end_date]);
             }
@@ -402,21 +393,14 @@ class ReportController extends Controller
      */
     public function analytics(): View
     {
-        $user = auth()->user();
-        $academicYear = AcademicYear::where('is_current', true)->first();
-
-        $classesQuery = ClassRoom::query();
-        if (!$user->isSuperAdmin()) {
-            $classesQuery->whereHas('section', fn($q) => $q->where('school_id', $user->school_id));
-        }
-
-        $classes = $classesQuery->with('section')->get();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
+        $classes = ClassRoom::forActiveSchool()->with('section')->get();
 
         $classStats = $classes->map(function ($class) use ($academicYear) {
             $studentIds = DB::table('class_student')
                 ->where('class_id', $class->id)
                 ->pluck('student_id')
-                ->merge(User::where('class_room_id', $class->id)->pluck('id'))
+                ->merge(User::forActiveSchool()->where('class_room_id', $class->id)->pluck('id'))
                 ->unique()
                 ->values();
 
@@ -472,24 +456,19 @@ class ReportController extends Controller
     public function userReports(Request $request): View
     {
         $tab = $request->get('tab', 'teachers');
-        $user = auth()->user();
-        $schoolId = $user->isSuperAdmin() ? null : $user->school_id;
 
         $rows = collect();
         $perPage = 20;
         if ($tab === 'teachers') {
-            $rows = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'))
-                ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+            $rows = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'))
                 ->orderBy('name')
                 ->paginate($perPage);
         } elseif ($tab === 'students') {
-            $rows = User::whereHas('roles', fn($q) => $q->where('slug', 'student'))
-                ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+            $rows = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'student'))
                 ->orderBy('name')
                 ->paginate($perPage);
         } elseif ($tab === 'parents') {
-            $rows = User::whereHas('roles', fn($q) => $q->where('slug', 'parent'))
-                ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+            $rows = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'parent'))
                 ->orderBy('name')
                 ->paginate($perPage);
         }
@@ -503,8 +482,9 @@ class ReportController extends Controller
     public function schoolsGeneral(Request $request): View
     {
         $user = auth()->user();
+        $schoolId = ActiveSchool::id();
         $schoolsQuery = \App\Models\School::query()
-            ->when(!$user->isSuperAdmin(), fn($q) => $q->where('id', $user->school_id));
+            ->when(!ActiveSchool::seesAllSchools(), fn ($q) => $q->whereKey($schoolId ?? $user->managedSchoolIds()));
 
         $schools = $schoolsQuery->get();
         $rows = $schools->map(function ($s) {

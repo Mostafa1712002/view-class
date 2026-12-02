@@ -13,13 +13,7 @@ class ClassController extends Controller
 {
     public function index()
     {
-        $query = ClassRoom::with(['section.school', 'academicYear']);
-
-        if (!Auth::user()->isSuperAdmin()) {
-            $query->whereHas('section', function ($q) {
-                $q->where('school_id', Auth::user()->school_id);
-            });
-        }
+        $query = ClassRoom::forActiveSchool()->with(['section.school', 'academicYear']);
 
         $classes = $query->paginate(15);
         return view('admin.classes.index', compact('classes'));
@@ -121,21 +115,12 @@ class ClassController extends Controller
 
     private function getSections()
     {
-        if (Auth::user()->isSuperAdmin()) {
-            return Section::with('school')->where('is_active', true)->get();
-        }
-
-        return Section::where('school_id', Auth::user()->school_id)
-            ->where('is_active', true)->get();
+        return Section::forActiveSchool()->with('school')->where('is_active', true)->get();
     }
 
     private function getAcademicYears()
     {
-        if (Auth::user()->isSuperAdmin()) {
-            return AcademicYear::with('school')->get();
-        }
-
-        return AcademicYear::where('school_id', Auth::user()->school_id)->get();
+        return AcademicYear::forActiveSchool()->with('school')->get();
     }
 
     private function authorizeAccess(ClassRoom $class): void

@@ -12,28 +12,23 @@ use Illuminate\Support\Facades\DB;
 
 class GradeEntryController extends Controller
 {
-    private function schoolId(): ?int
+    private function schoolIdForWrite(): ?int
     {
         $u = auth()->user();
-        return $u && method_exists($u, 'isSuperAdmin') && $u->isSuperAdmin() ? null : $u?->school_id;
+        return $u?->isSuperAdmin() ? null : $u?->school_id;
     }
 
     public function index(Request $request)
     {
-        $schoolId = $this->schoolId();
-
-        $reports = GradeReport::query()
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+        $reports = GradeReport::forActiveSchool()
             ->where('is_active', true)
             ->orderByDesc('created_at')
             ->get();
 
-        $classes = ClassRoom::query()
-            ->when($schoolId, fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $schoolId)))
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('grade_level')->orderBy('name')->get();
 
-        $subjects = Subject::query()
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')->get();
 
         $selected = [
@@ -62,8 +57,8 @@ class GradeEntryController extends Controller
 
                 if ($selected['class_id']) {
                     $class = ClassRoom::with(['students' => function ($q) {
-                        $q->orderBy('name');
-                    }])->find($selected['class_id']);
+                        $q->forActiveSchool()->orderBy('name');
+                    }])->forActiveSchool()->find($selected['class_id']);
                     if ($class) {
                         $students = $class->students;
                     }
@@ -88,7 +83,7 @@ class GradeEntryController extends Controller
     {
         $reportId = (int) $request->input('report_id');
         $report = GradeReport::query()
-            ->when($this->schoolId(), fn($q, $sid) => $q->where('school_id', $sid))
+            ->when($this->schoolIdForWrite(), fn($q, $sid) => $q->where('school_id', $sid))
             ->find($reportId);
         abort_unless($report, 404);
 

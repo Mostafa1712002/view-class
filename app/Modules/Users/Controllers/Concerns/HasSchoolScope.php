@@ -3,6 +3,7 @@
 namespace App\Modules\Users\Controllers\Concerns;
 
 use App\Models\School;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 
 trait HasSchoolScope
@@ -42,23 +43,7 @@ trait HasSchoolScope
      */
     protected function activeSchoolId(): ?int
     {
-        $u = auth()->user();
-        if (!$u) {
-            return null;
-        }
-        if ($u->isSuperAdmin()) {
-            // The navbar scope selector stores the active school under
-            // session('scope.school_id'); keep the legacy key as a fallback.
-            $scoped = session('scope.school_id') ?? session('admin.scope.school_id');
-            return (int) ($scoped ?: $u->school_id) ?: null;
-        }
-        // Multi-school admins (card #307) may switch among their linked schools
-        // via the header scope selector; honour it when the school is allowed.
-        $scoped = session('scope.school_id');
-        if ($scoped && in_array((int) $scoped, $u->managedSchoolIds(), true)) {
-            return (int) $scoped;
-        }
-        return $u->school_id;
+        return ActiveSchool::id();
     }
 
     /**
@@ -84,17 +69,10 @@ trait HasSchoolScope
     }
 
     /**
-     * School id to filter the user-management LISTS by. A super-admin manages
-     * users across every tenant, so their directory is global (null = no school
-     * filter) regardless of the header scope — the scope narrows dashboards and
-     * settings, not the global user directory. Everyone else stays scoped to
-     * their own active school (fail-closed via activeSchoolId()).
+     * School id for user-management lists.
      */
     protected function listSchoolId(): ?int
     {
-        // Follow the active scope for everyone: a super-admin on "all schools"
-        // resolves to null (every school, with the school column shown), and a
-        // super-admin who picks one school in the header narrows the list to it.
-        return $this->activeSchoolId();
+        return $this->scopedSchoolId();
     }
 }

@@ -45,9 +45,12 @@ class TeacherController extends Controller
 
     public function create(): View
     {
-        [$sections, $classes] = $this->assignmentOptions($this->assignmentScopeIds());
+        [$sections, $classes] = $this->assignmentOptions();
+        $schoolId = $this->activeSchoolId();
+
         return view('admin.users.teachers.create', [
-            'schools' => $this->assignableSchools(),
+            'schools' => $this->assignableSchools()->filter(fn ($school) => $schoolId === null || $school->id === $schoolId),
+            'defaultSchoolId' => $schoolId,
             'subjects' => $this->assignableSubjects(),
             'selectedSubjectIds' => [],
             'sections' => $sections,
@@ -57,45 +60,24 @@ class TeacherController extends Controller
     }
 
     /**
-     * Schools the "التخصيص" picker may offer grades/classes from. Super-admin →
-     * every school they manage (the form's school <select> filters client-side);
-     * a school-admin → just their own active school.
-     * @return array<int, int>
-     */
-    private function assignmentScopeIds(?int $fallback = null): array
-    {
-        $ids = $this->assignableSchools()->pluck('id')->all();
-        if ($ids) {
-            return $ids;
-        }
-        $fb = $fallback ?? $this->activeSchoolId();
-        return $fb ? [$fb] : [];
-    }
-
-    /**
-     * Sections + their classes for the "التخصيص" picker, scoped to given schools.
-     * @param array<int, int> $schoolIds
+     * Sections and classes for the assignment picker.
+     *
      * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection}
      */
-    private function assignmentOptions(array $schoolIds): array
+    private function assignmentOptions(?int $schoolId = null): array
     {
-        $sections = Section::query()
-            ->when($schoolIds, fn ($q) => $q->whereIn('school_id', $schoolIds), fn ($q) => $q->whereRaw('0=1'))
-            ->orderBy('name')->get();
+        $sections = ($schoolId === null ? Section::forActiveSchool() : Section::forSchool($schoolId))
+            ->whereHas('school')->orderBy('name')->get();
         $classes = ClassRoom::query()->whereIn('section_id', $sections->pluck('id'))->orderBy('name')->get();
         return [$sections, $classes];
     }
 
     /**
-     * Subjects an admin may link a teacher to (card #319). Super-admin sees all;
-     * a school-admin is scoped to their own school's subjects.
+     * Subjects an admin may link to the teacher.
      */
     private function assignableSubjects(?int $schoolId = null): \Illuminate\Support\Collection
     {
-        $sid = $schoolId ?? $this->activeSchoolId();
-        return Subject::query()
-            ->when($sid, fn ($q) => $q->where('school_id', $sid))
-            ->orderBy('name')->get();
+        return ($schoolId === null ? Subject::forActiveSchool() : Subject::forSchool($schoolId))->orderBy('name')->get();
     }
 
     /**
@@ -176,7 +158,7 @@ class TeacherController extends Controller
 
         // "التخصيص" panel — assign the teacher to specific classes within their
         // school so their "طلابي" page lists those students (card #318).
-        [$sections, $classes] = $this->assignmentOptions($this->assignmentScopeIds($teacher->school_id));
+        [$sections, $classes] = $this->assignmentOptions($this->activeSchoolId() !== null ? $teacher->school_id : null);
         $assignedClassIds = DB::table('class_teacher')->where('teacher_id', $teacher->id)->pluck('class_id')->all();
 
         // "المواد" — subjects the teacher is linked to (card #319).
@@ -255,10 +237,8 @@ class TeacherController extends Controller
 
     public function workloads(): View
     {
-        $schoolId = $this->activeSchoolId();
-        $teachers = User::query()
+        $teachers = User::forActiveSchool()
             ->whereHas('roles', fn ($r) => $r->where('slug', 'teacher'))
-            ->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
             ->orderBy('name')
             ->get();
 

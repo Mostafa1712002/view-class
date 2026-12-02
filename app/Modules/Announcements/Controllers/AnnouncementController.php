@@ -17,14 +17,17 @@ use App\Modules\Announcements\DTOs\AnnouncementDto;
 use App\Modules\Announcements\Http\Requests\AnnouncementRequest;
 use App\Modules\Announcements\Repositories\Contracts\AnnouncementRepository;
 use App\Modules\Announcements\Services\AnnouncementNotifier;
+use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 
 class AnnouncementController extends Controller
 {
+    use HasSchoolScope;
+
     public function __construct(private AnnouncementRepository $announcements) {}
 
-    /** school_id used for queries: null for super-admin (all schools). */
-    protected function schoolId(): ?int
+    protected function schoolIdForWrite(): ?int
     {
         $user = auth()->user();
         return $user->isSuperAdmin() ? null : $user->school_id;
@@ -40,7 +43,7 @@ class AnnouncementController extends Controller
 
     public function index(Request $request)
     {
-        $schoolId = $this->schoolId();
+        $schoolId = $this->scopedSchoolId();
         $filters = $request->only(['search', 'status', 'type', 'target_type']);
 
         $announcements = $this->announcements->paginate($schoolId, $filters, 20);
@@ -80,14 +83,14 @@ class AnnouncementController extends Controller
 
     public function show(int $id)
     {
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->scopedSchoolId());
         return view('admin.announcements.show', compact('announcement'));
     }
 
     public function edit(int $id)
     {
         $this->authorizeWrite('announcements.edit');
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->scopedSchoolId());
         $announcement->load('targets');
 
         return view('admin.announcements.form', array_merge(
@@ -99,7 +102,7 @@ class AnnouncementController extends Controller
     public function update(AnnouncementRequest $request, UpdateAnnouncementAction $action, int $id)
     {
         $this->authorizeWrite('announcements.edit');
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->schoolIdForWrite());
 
         $publish = $request->input('action') === 'publish';
         if ($publish) {
@@ -122,7 +125,7 @@ class AnnouncementController extends Controller
     public function destroy(int $id)
     {
         $this->authorizeWrite('announcements.delete');
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->schoolIdForWrite());
 
         ActivityLog::logDelete($announcement, "حذف إعلان: {$announcement->title}");
         $this->announcements->delete($announcement);
@@ -135,7 +138,7 @@ class AnnouncementController extends Controller
     public function activate(int $id, AnnouncementNotifier $notifier)
     {
         $this->authorizeWrite('announcements.publish');
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->schoolIdForWrite());
 
         $wasPublished = $announcement->status === 'published';
         $announcement = $this->announcements->setStatus($announcement, 'published');
@@ -151,7 +154,7 @@ class AnnouncementController extends Controller
     public function stop(int $id)
     {
         $this->authorizeWrite('announcements.publish');
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->schoolIdForWrite());
 
         $this->announcements->setStatus($announcement, 'stopped');
         ActivityLog::log('update', "إيقاف إعلان: {$announcement->title}", $announcement);
@@ -162,7 +165,7 @@ class AnnouncementController extends Controller
     public function duplicate(int $id)
     {
         $this->authorizeWrite('announcements.create');
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->schoolIdForWrite());
 
         $copy = $this->announcements->duplicate($announcement);
         ActivityLog::logCreate($copy, "نسخ إعلان: {$copy->title}");
@@ -177,7 +180,7 @@ class AnnouncementController extends Controller
         if (!auth()->user()->canDo('announcements.read_log')) {
             abort(403, 'غير مصرح لك بعرض سجل القراءة');
         }
-        $announcement = $this->findOrFail($id);
+        $announcement = $this->findOrFail($id, $this->scopedSchoolId());
         $log = $this->announcements->readLog($announcement);
 
         return view('admin.announcements.read-log', [
@@ -190,9 +193,9 @@ class AnnouncementController extends Controller
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     /** Find honouring school scope; 404 when out of scope (blocks cross-school URLs). */
-    protected function findOrFail(int $id): Announcement
+    protected function findOrFail(int $id, ?int $schoolId): Announcement
     {
-        $announcement = $this->announcements->find($id, $this->schoolId());
+        $announcement = $this->announcements->find($id, $schoolId);
         if (!$announcement) {
             abort(404);
         }
@@ -211,30 +214,16 @@ class AnnouncementController extends Controller
 
     protected function formData(): array
     {
-        $user = auth()->user();
-        $schoolId = $this->schoolId();
-
-        $classesQuery = ClassRoom::query()
-            ->leftJoin('sections', 'sections.id', '=', 'classes.section_id');
-        $subjectsQuery = Subject::query();
-        $usersQuery = User::query();
-        $schools = collect();
-
-        if ($schoolId !== null) {
-            $classesQuery->where('sections.school_id', $schoolId);
-            $subjectsQuery->where('school_id', $schoolId);
-            $usersQuery->where('school_id', $schoolId);
-        } else {
-            $schools = School::orderBy('name')->get(['id', 'name']);
-        }
+        $schoolId = ActiveSchool::id();
 
         return [
             // school_id carried so the form can filter classes by the chosen school.
-            'classes'  => $classesQuery
+            'classes'  => ClassRoom::forActiveSchool()
+                ->leftJoin('sections', 'sections.id', '=', 'classes.section_id')
                 ->orderBy('classes.grade_level')
                 ->orderBy('classes.name')
                 ->get(['classes.id', 'classes.name', 'classes.grade_level', 'sections.school_id as school_id']),
-            'subjects' => $subjectsQuery->orderBy('name')->get(['id', 'name', 'school_id']),
+            'subjects' => Subject::forActiveSchool()->orderBy('name')->get(['id', 'name', 'school_id']),
             'roles'    => Role::orderBy('name')->get(['id', 'name', 'slug']),
             'jobTitles' => JobTitle::query()
                 ->active()
@@ -242,8 +231,11 @@ class AnnouncementController extends Controller
                 ->orderBy('sort_order')
                 ->orderBy('name_ar')
                 ->get(['id', 'name_ar', 'school_id']),
-            'users'    => $usersQuery->orderBy('name')->limit(500)->get(['id', 'name', 'school_id']),
-            'schools'  => $schools,
+            'users'    => User::forActiveSchool()->orderBy('name')->limit(500)->get(['id', 'name', 'school_id']),
+            'schools'  => auth()->user()->isSuperAdmin()
+                ? School::query()->when($schoolId !== null, fn ($q) => $q->whereKey($schoolId))->orderBy('name')->get(['id', 'name'])
+                : collect(),
+            'activeSchoolId' => $schoolId,
             'gradeLevels' => range(1, 12),
         ];
     }

@@ -67,7 +67,7 @@
             @if(($schools ?? collect())->isNotEmpty())
             <div class="form-group col-md-4">
                 <label>@lang('users.school') <span class="text-danger">*</span></label>
-                @php $selSchool = old('school_id', $teacher->school_id ?? ''); @endphp
+                @php $selSchool = old('school_id', $teacher->school_id ?? $defaultSchoolId ?? ''); @endphp
                 <select name="school_id" class="form-control" required>
                     <option value="">@lang('users.select_school')</option>
                     @foreach($schools as $s)

@@ -11,7 +11,7 @@
 @if(auth()->user()->isSuperAdmin() && !$case->exists)
 <label for="school_id">{{ __('counseling.school') }}</label><select class="form-control" name="school_id" id="school_id" required>
 <option value="">{{ __('counseling.choose') }}</option>
-@foreach($schools as $school)<option value="{{ $school->id }}" @selected(old('school_id', session('scope.school_id')) == $school->id)>{{ $school->name }}</option>@endforeach
+@foreach($schools as $school)<option value="{{ $school->id }}" @selected(old('school_id', $activeSchoolId) == $school->id)>{{ $school->name }}</option>@endforeach
 </select>
 @endif
 @if($case->exists)

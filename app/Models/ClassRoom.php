@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedToSchool;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ClassRoom extends Model
 {
+    use ScopedToSchool;
     use HasFactory;
     protected $table = 'classes';
 
@@ -46,6 +49,11 @@ class ClassRoom extends Model
         'number' => 'integer',
         'is_active' => 'boolean',
     ];
+
+    protected function applySchoolFilter(Builder $query, array $schoolIds): Builder
+    {
+        return $query->whereHas('section', fn (Builder $related) => $related->whereIn($related->qualifyColumn('school_id'), $schoolIds));
+    }
 
     public function section(): BelongsTo
     {

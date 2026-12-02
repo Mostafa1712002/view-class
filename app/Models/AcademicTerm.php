@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedToSchool;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AcademicTerm extends Model
 {
+    use ScopedToSchool;
     protected $fillable = [
         'academic_year_id',
         'name',
@@ -22,6 +25,11 @@ class AcademicTerm extends Model
         'end_date' => 'date',
         'is_current' => 'boolean',
     ];
+
+    protected function applySchoolFilter(Builder $query, array $schoolIds): Builder
+    {
+        return $query->whereHas('academicYear', fn (Builder $related) => $related->whereIn($related->qualifyColumn('school_id'), $schoolIds));
+    }
 
     public function academicYear(): BelongsTo
     {

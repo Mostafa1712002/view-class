@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedToSchool;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AcademicYear extends Model
 {
+    use ScopedToSchool;
     use HasFactory;
     protected $fillable = [
         'name',
@@ -42,11 +44,6 @@ class AcademicYear extends Model
     public function scopeCurrent($query)
     {
         return $query->where('is_current', true);
-    }
-
-    public function scopeForSchool($query, int $schoolId)
-    {
-        return $query->where('school_id', $schoolId);
     }
 
     public function setAsCurrent(): void

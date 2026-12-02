@@ -20,15 +20,14 @@ class ClassPeriodController extends Controller
 
     public function index(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         $periods = ClassPeriod::query()
             ->with(['teacher', 'subject', 'classRoom'])
             ->where('school_id', $schoolId)
-            ->when($request->get('q'), function ($q, $needle) {
-                $q->whereHas('teacher', fn ($qq) => $qq->where('name', 'like', "%$needle%"))
-                  ->orWhereHas('subject', fn ($qq) => $qq->where('name', 'like', "%$needle%"));
-            })
+            ->when($request->get('q'), fn ($q, $needle) => $q->where(fn ($search) => $search
+                ->whereHas('teacher', fn ($qq) => $qq->where('name', 'like', "%$needle%"))
+                ->orWhereHas('subject', fn ($qq) => $qq->where('name', 'like', "%$needle%"))))
             ->orderBy('grade_level')
             ->paginate(25)
             ->withQueryString();
@@ -38,21 +37,21 @@ class ClassPeriodController extends Controller
 
     public function create(): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $teachers = User::query()
             ->where('school_id', $schoolId)
             ->whereHas('roles', fn ($q) => $q->where('slug', 'teacher'))
             ->orderBy('name')
             ->get();
         $subjects = Subject::query()->where('school_id', $schoolId)->where('is_active', true)->orderBy('name')->get();
-        $classes = ClassRoom::query()->where('is_active', true)->orderBy('grade_level')->orderBy('division')->get();
+        $classes = ClassRoom::forActiveSchool()->where('is_active', true)->orderBy('grade_level')->orderBy('division')->get();
 
         return view('admin.class-periods.create', compact('teachers', 'subjects', 'classes'));
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
 
         $data = $request->validate([
             'teacher_id' => ['required', 'integer', 'exists:users,id'],
@@ -72,7 +71,7 @@ class ClassPeriodController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $period = ClassPeriod::query()->where('school_id', $schoolId)->whereKey($id)->firstOrFail();
         $period->delete();
 
@@ -83,7 +82,7 @@ class ClassPeriodController extends Controller
 
     public function advanced(): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $periods = ClassPeriod::query()
             ->with(['teacher', 'subject', 'classRoom'])
             ->where('school_id', $schoolId)

@@ -3,7 +3,6 @@
 namespace App\Modules\VirtualClasses\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Models\AcademicYear;
 use App\Models\ActivityLog;
 use App\Models\ClassRoom;
 use App\Models\JobTitle;
@@ -392,17 +391,12 @@ class VirtualClassController extends Controller
     {
         $schoolId = $this->activeSchoolId();
 
-        $classes = ClassRoom::query()
-            ->when($schoolId, function ($q) use ($schoolId) {
-                $yearIds = AcademicYear::where('school_id', $schoolId)->pluck('id');
-                $q->whereIn('academic_year_id', $yearIds);
-            })
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('grade_level')
             ->orderBy('name')
             ->get(['id', 'name', 'grade_level']);
 
-        $subjects = Subject::query()
-            ->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get(['id', 'name', 'grade_levels']);
 
@@ -415,15 +409,19 @@ class VirtualClassController extends Controller
             ->orderBy('name_ar')
             ->get(['id', 'name_ar', 'school_id']);
 
-        $users = User::query()
-            ->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
+        $users = User::forActiveSchool()
             ->orderBy('name')
             ->limit(500)
             ->get(['id', 'name', 'school_id']);
 
+        $teachers = User::forActiveSchool()
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['teacher', 'school-admin']))
+            ->orderBy('name')
+            ->get(['id', 'name', 'name_ar']);
+
         $gradeLevels = range(1, 12);
 
-        return compact('classes', 'subjects', 'roles', 'jobTitles', 'users', 'gradeLevels');
+        return compact('classes', 'subjects', 'roles', 'jobTitles', 'users', 'teachers', 'gradeLevels');
     }
 
     private function resolveOwned(int $id)

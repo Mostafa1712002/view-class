@@ -148,7 +148,7 @@
             <label>@lang('school_calendar.field_school')</label>
             <select name="school_id" id="cal-school" class="form-control">
                 @foreach($schools as $s)
-                <option value="{{ $s->id }}" {{ (int) old('school_id', $event?->school_id) === $s->id ? 'selected' : '' }}>{{ $s->name }}</option>
+                <option value="{{ $s->id }}" {{ (int) old('school_id', $event?->school_id ?? $activeSchoolId) === $s->id ? 'selected' : '' }}>{{ $s->name }}</option>
                 @endforeach
             </select>
             <small class="text-muted">@lang('school_calendar.school_hint')</small>

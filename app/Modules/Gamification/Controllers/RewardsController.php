@@ -85,7 +85,7 @@ class RewardsController extends Controller
         $sections = $this->sections($schoolId);
         // Filter ids must belong to the active school; anything else is dropped.
         $sectionId = $sections->contains('id', $f['section_id'] ?? null) ? (int) $f['section_id'] : null;
-        $classes = ClassRoom::whereIn('section_id', $sectionId ? [$sectionId] : $sections->pluck('id'))->orderBy('name')->get(['id', 'name', 'division']);
+        $classes = ClassRoom::forActiveSchool()->whereIn('section_id', $sectionId ? [$sectionId] : $sections->pluck('id'))->orderBy('name')->get(['id', 'name', 'division']);
         $classId = $classes->contains('id', $f['class_id'] ?? null) ? (int) $f['class_id'] : null;
         $subjects = Subject::query()->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(['id', 'name']);
         $subjectId = $subjects->contains('id', $f['subject_id'] ?? null) ? (int) $f['subject_id'] : null;

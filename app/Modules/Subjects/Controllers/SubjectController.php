@@ -22,7 +22,7 @@ class SubjectController extends Controller
 
     public function index(Request $request): View
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->scopedSchoolId();
         $subjects = $this->subjects->paginate($schoolId, $request->get('q'));
         $templatesCount = $this->subjects->platformTemplates() instanceof \Illuminate\Support\Collection
             ? $this->subjects->platformTemplates()->count()

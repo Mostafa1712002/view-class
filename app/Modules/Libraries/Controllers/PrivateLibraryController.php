@@ -175,12 +175,7 @@ class PrivateLibraryController extends Controller
 
     private function formData(Library $library): array
     {
-        $schoolId = $this->activeSchoolId();
-
-        $classes = ClassRoom::query()
-            ->when($schoolId, function ($q) use ($schoolId) {
-                $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId));
-            })
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('name')
             ->limit(500)
             ->get(['id', 'name']);
@@ -195,9 +190,9 @@ class PrivateLibraryController extends Controller
         $selectedTeacherIds = collect($currentAudiences['teacher'] ?? [])->pluck('audience_id')->all();
 
         $selectedStudents = empty($selectedStudentIds) ? collect()
-            : User::query()->whereIn('id', $selectedStudentIds)->orderBy('name')->get(['id', 'name']);
+            : User::forActiveSchool()->whereIn('id', $selectedStudentIds)->orderBy('name')->get(['id', 'name']);
         $selectedTeachers = empty($selectedTeacherIds) ? collect()
-            : User::query()->whereIn('id', $selectedTeacherIds)->orderBy('name')->get(['id', 'name']);
+            : User::forActiveSchool()->whereIn('id', $selectedTeacherIds)->orderBy('name')->get(['id', 'name']);
 
         return compact('library', 'classes', 'currentAudiences', 'selectedStudents', 'selectedTeachers');
     }
@@ -218,12 +213,7 @@ class PrivateLibraryController extends Controller
             return response()->json(['students' => [], 'teachers' => []]);
         }
 
-        $schoolId = $this->activeSchoolId();
-
-        // Keep only classes the current scope is allowed to see.
-        $scopedClassIds = ClassRoom::query()
-            ->whereIn('id', $classIds)
-            ->when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))
+        $scopedClassIds = ClassRoom::forActiveSchool()->whereIn('id', $classIds)
             ->pluck('id');
 
         if ($scopedClassIds->isEmpty()) {
@@ -239,9 +229,8 @@ class PrivateLibraryController extends Controller
             ->filter()->map(fn ($v) => (int) $v)->unique()->values();
 
         $students = $studentIds->isEmpty() ? collect()
-            : User::query()
+            : User::forActiveSchool()
                 ->whereIn('users.id', $studentIds)
-                ->when($schoolId, fn ($w) => $w->where('users.school_id', $schoolId))
                 ->leftJoin('student_profiles', 'student_profiles.user_id', '=', 'users.id')
                 ->orderBy('users.name')
                 ->get(['users.id', 'users.name', 'student_profiles.academic_id']);
@@ -264,9 +253,7 @@ class PrivateLibraryController extends Controller
         $teacherIds = $teacherIds->filter()->map(fn ($v) => (int) $v)->unique()->values();
 
         $teachers = $teacherIds->isEmpty() ? collect()
-            : User::query()
-                ->whereIn('id', $teacherIds)
-                ->when($schoolId, fn ($w) => $w->where('school_id', $schoolId))
+            : User::forActiveSchool()->whereIn('id', $teacherIds)
                 ->orderBy('name')
                 ->get(['id', 'name']);
 

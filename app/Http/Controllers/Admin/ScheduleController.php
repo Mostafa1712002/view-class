@@ -12,6 +12,7 @@ use App\Models\Section;
 use App\Models\Subject;
 use App\Models\User;
 use App\Models\WeeklyPlan;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -32,12 +33,6 @@ class ScheduleController extends Controller
         }
     }
 
-    protected function getSchoolId()
-    {
-        $user = auth()->user();
-        return $user->isSuperAdmin() ? null : $user->school_id;
-    }
-
     /**
      * Main schedule page — global weekly grid (defaults to per-class view).
      * Toggle to per-teacher view via ?view=teacher.
@@ -46,7 +41,6 @@ class ScheduleController extends Controller
     public function index(Request $request)
     {
         $this->authorizeAccess();
-        $schoolId = $this->getSchoolId();
 
         $view = $request->get('view', 'class'); // class|teacher
         if (!in_array($view, ['class', 'teacher'], true)) {
@@ -72,10 +66,10 @@ class ScheduleController extends Controller
                 'schedule.classRoom.section',
                 'schedule.academicYear',
             ])
-            ->whereHas('schedule', function ($q) use ($schoolId, $filters) {
+            ->whereHas('schedule', function ($q) use ($filters) {
                 $q->where('is_active', true);
-                if ($schoolId) {
-                    $q->whereHas('classRoom.section', fn($qq) => $qq->where('school_id', $schoolId));
+                if (!ActiveSchool::seesAllSchools()) {
+                    $q->whereHas('classRoom', fn($qq) => $qq->forActiveSchool());
                 }
                 if (!empty($filters['class_id'])) {
                     $q->where('class_id', $filters['class_id']);
@@ -100,15 +94,7 @@ class ScheduleController extends Controller
         if (!empty($filters['student_id'])) {
             // Student is linked to classes via class_student pivot; restrict periods
             // to schedules whose class_id is in the student's enrolled classes.
-            $classIds = DB::table('class_student')
-                ->where('student_id', $filters['student_id'])
-                ->pluck('class_id')
-                ->all();
-            if (empty($classIds)) {
-                $periodQuery->whereRaw('1=0');
-            } else {
-                $periodQuery->whereHas('schedule', fn($q) => $q->whereIn('class_id', $classIds));
-            }
+            $periodQuery->whereHas('schedule.classRoom.students', fn ($q) => $q->forActiveSchool()->whereKey($filters['student_id']));
         }
 
         $periods = $periodQuery->get();
@@ -164,10 +150,10 @@ class ScheduleController extends Controller
         }
 
         // Derived status indicators (overall, based on current filter scope)
-        $statusFlags = $this->computeStatusFlags($filters, $schoolId, $periods);
+        $statusFlags = $this->computeStatusFlags($filters);
 
         // Filter options
-        $optionData = $this->filterOptions($schoolId);
+        $optionData = $this->filterOptions();
 
         $totals = [
             'schedules' => $periods->pluck('schedule_id')->unique()->count(),
@@ -195,13 +181,12 @@ class ScheduleController extends Controller
     public function manageList(Request $request)
     {
         $this->authorizeAccess();
-        $schoolId = $this->getSchoolId();
 
         $query = Schedule::with(['classRoom.section', 'academicYear'])
             ->withCount('periods');
 
-        if ($schoolId) {
-            $query->whereHas('classRoom.section', fn($q) => $q->where('school_id', $schoolId));
+        if (!ActiveSchool::seesAllSchools()) {
+            $query->whereHas('classRoom', fn($q) => $q->forActiveSchool());
         }
         if ($request->filled('class_id')) {
             $query->where('class_id', $request->class_id);
@@ -215,7 +200,7 @@ class ScheduleController extends Controller
 
         $schedules = $query->latest()->paginate(20)->withQueryString();
 
-        $optionData = $this->filterOptions($schoolId);
+        $optionData = $this->filterOptions();
 
         return view('admin.schedules.manage', array_merge($optionData, [
             'schedules' => $schedules,
@@ -225,18 +210,9 @@ class ScheduleController extends Controller
     public function create()
     {
         $this->authorizeAccess();
-        $schoolId = $this->getSchoolId();
 
-        $classesQuery = ClassRoom::with('section')->active();
-        $yearsQuery = AcademicYear::query();
-
-        if ($schoolId) {
-            $classesQuery->whereHas('section', fn($q) => $q->where('school_id', $schoolId));
-            $yearsQuery->where('school_id', $schoolId);
-        }
-
-        $classes = $classesQuery->get();
-        $academicYears = $yearsQuery->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->active()->get();
+        $academicYears = AcademicYear::forActiveSchool()->get();
 
         return view('admin.schedules.create', compact('classes', 'academicYears'));
     }
@@ -277,6 +253,7 @@ class ScheduleController extends Controller
     public function show(Schedule $schedule)
     {
         $this->authorizeAccess();
+        $this->ensureScheduleInActiveSchool($schedule);
 
         $schedule->load(['classRoom.section', 'academicYear', 'periods.subject', 'periods.teacher']);
 
@@ -290,20 +267,12 @@ class ScheduleController extends Controller
     public function edit(Schedule $schedule)
     {
         $this->authorizeAccess();
-        $schoolId = $this->getSchoolId();
+        $this->ensureScheduleInActiveSchool($schedule);
 
         $schedule->load(['classRoom.section', 'academicYear', 'periods.subject', 'periods.teacher']);
 
-        $subjectsQuery = Subject::query();
-        $teachersQuery = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
-
-        if ($schoolId) {
-            $subjectsQuery->where('school_id', $schoolId);
-            $teachersQuery->where('school_id', $schoolId);
-        }
-
-        $subjects = $subjectsQuery->get();
-        $teachers = $teachersQuery->get();
+        $subjects = Subject::forActiveSchool()->get();
+        $teachers = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'))->get();
 
         // subject_id => [teacher user_ids] from the subject_teacher pivot, scoped to this
         // school's subjects. The pivot's teacher column is `user_id` (the model's
@@ -425,7 +394,7 @@ class ScheduleController extends Controller
             abort(403);
         }
 
-        $teacher = User::findOrFail($teacherId);
+        $teacher = User::forActiveSchool()->findOrFail($teacherId);
 
         $periods = SchedulePeriod::with(['schedule.classRoom.section', 'subject'])
             ->where('teacher_id', $teacherId)
@@ -439,11 +408,7 @@ class ScheduleController extends Controller
 
         $teachers = null;
         if ($user->isSuperAdmin() || $user->isSchoolAdmin()) {
-            $teachersQuery = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
-            if ($user->school_id) {
-                $teachersQuery->where('school_id', $user->school_id);
-            }
-            $teachers = $teachersQuery->get();
+            $teachers = User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'))->get();
         }
 
         $days = $this->activeDaysLabels();
@@ -466,7 +431,7 @@ class ScheduleController extends Controller
             abort(403);
         }
 
-        $teacher = User::findOrFail($teacherId);
+        $teacher = User::forActiveSchool()->findOrFail($teacherId);
 
         $periods = SchedulePeriod::with(['schedule.classRoom.section', 'subject'])
             ->where('teacher_id', $teacherId)
@@ -516,6 +481,11 @@ class ScheduleController extends Controller
 
     // ---------- helpers ----------
 
+    private function ensureScheduleInActiveSchool(Schedule $schedule): void
+    {
+        abort_unless(ActiveSchool::seesAllSchools() || $schedule->classRoom()->forActiveSchool()->exists(), 404);
+    }
+
     private function emptyGrid(): array
     {
         $grid = [];
@@ -556,38 +526,22 @@ class ScheduleController extends Controller
         return $timetable;
     }
 
-    private function filterOptions($schoolId): array
+    private function filterOptions(): array
     {
-        $classesQuery = ClassRoom::with('section');
-        $sectionsQuery = Section::query();
-        $teachersQuery = User::whereHas('roles', fn($q) => $q->where('slug', 'teacher'));
-        $subjectsQuery = Subject::query();
-        $studentsQuery = User::whereHas('roles', fn($q) => $q->where('slug', 'student'));
-        $yearsQuery = AcademicYear::query();
-
-        if ($schoolId) {
-            $classesQuery->whereHas('section', fn($q) => $q->where('school_id', $schoolId));
-            $sectionsQuery->where('school_id', $schoolId);
-            $teachersQuery->where('school_id', $schoolId);
-            $subjectsQuery->where('school_id', $schoolId);
-            $studentsQuery->where('school_id', $schoolId);
-            $yearsQuery->where('school_id', $schoolId);
-        }
-
         return [
-            'classes' => $classesQuery->orderBy('name')->get(),
-            'sections' => $sectionsQuery->orderBy('name')->get(),
-            'teachers' => $teachersQuery->orderBy('name')->get(),
-            'subjects' => $subjectsQuery->orderBy('name')->get(),
-            'students' => $studentsQuery->orderBy('name')->limit(500)->get(),
-            'academicYears' => $yearsQuery->orderBy('name', 'desc')->get(),
+            'classes' => ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get(),
+            'sections' => Section::forActiveSchool()->orderBy('name')->get(),
+            'teachers' => User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'teacher'))->orderBy('name')->get(),
+            'subjects' => Subject::forActiveSchool()->orderBy('name')->get(),
+            'students' => User::forActiveSchool()->whereHas('roles', fn($q) => $q->where('slug', 'student'))->orderBy('name')->limit(500)->get(),
+            'academicYears' => AcademicYear::forActiveSchool()->orderBy('name', 'desc')->get(),
         ];
     }
 
     /**
      * Aggregate availability of related data so the UI can show status badges.
      */
-    private function computeStatusFlags(array $filters, $schoolId, $periods): array
+    private function computeStatusFlags(array $filters): array
     {
         $flags = [
             'weekly_plan' => false,
@@ -598,8 +552,8 @@ class ScheduleController extends Controller
         // Weekly plans presence per scope
         if (Schema::hasTable('weekly_plans')) {
             $wp = WeeklyPlan::query();
-            if ($schoolId) {
-                $wp->whereHas('classRoom.section', fn($q) => $q->where('school_id', $schoolId));
+            if (!ActiveSchool::seesAllSchools()) {
+                $wp->whereHas('classRoom', fn($q) => $q->forActiveSchool());
             }
             if (!empty($filters['class_id'])) $wp->where('class_id', $filters['class_id']);
             if (!empty($filters['teacher_id'])) $wp->where('teacher_id', $filters['teacher_id']);
@@ -610,8 +564,8 @@ class ScheduleController extends Controller
         // Attendance presence per scope
         if (Schema::hasTable('attendances')) {
             $at = Attendance::query();
-            if ($schoolId) {
-                $at->whereHas('classRoom.section', fn($q) => $q->where('school_id', $schoolId));
+            if (!ActiveSchool::seesAllSchools()) {
+                $at->whereHas('classRoom', fn($q) => $q->forActiveSchool());
             }
             if (!empty($filters['class_id'])) $at->where('class_id', $filters['class_id']);
             if (!empty($filters['teacher_id'])) $at->where('teacher_id', $filters['teacher_id']);

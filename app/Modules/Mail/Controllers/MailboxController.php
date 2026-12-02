@@ -64,7 +64,7 @@ class MailboxController extends Controller
         abort_unless($user && ($user->canDo('mailbox.send') || $user->canDo('mailbox.draft')), 403);
 
         $filters = [
-            'school_id'       => $this->activeSchoolId(),
+            'school_id'       => $this->scopedSchoolId(),
             'exclude_user_id' => $user->id,
             'group'           => (string) $request->get('group', 'all'),
             'grades'          => $this->intList($request->get('grade_levels', [])),
@@ -400,8 +400,7 @@ class MailboxController extends Controller
         // School-scoped candidate pool — used ONLY to resolve display names for
         // already-selected recipients (edit draft / reply). The live recipient
         // picker is the AJAX results table; this is not rendered as a list.
-        $candidates = User::query()
-            ->when($schoolId && ! $user->isSuperAdmin(), fn ($q) => $q->where('school_id', $schoolId))
+        $candidates = User::forActiveSchool()
             ->whereNull('deleted_at')
             ->where('id', '!=', $user->id)
             ->orderBy('name')
@@ -415,9 +414,8 @@ class MailboxController extends Controller
         // Filter inputs for the shared <x-audience-selector> (job titles + the
         // grade/class grids shown when targeting students/parents), scoped to
         // the same school the recipient search uses.
-        $classes = ClassRoom::query()
+        $classes = ClassRoom::forActiveSchool()
             ->leftJoin('sections', 'sections.id', '=', 'classes.section_id')
-            ->when($schoolId, fn ($q) => $q->where('sections.school_id', $schoolId))
             ->orderBy('classes.grade_level')
             ->orderBy('classes.name')
             ->get(['classes.id', 'classes.name', 'classes.grade_level', 'sections.school_id as school_id']);

@@ -21,15 +21,15 @@ class AttendanceController extends Controller
      */
     public function index(Request $request)
     {
-        $classes = ClassRoom::with('students')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->orderBy('name')->get();
         // A teacher only sees the subjects linked to them (card #319); admins see all.
         $user = auth()->user();
         $teacherOnly = $user && $user->isTeacher() && !$user->isSchoolAdmin() && !$user->isSuperAdmin();
-        $subjects = Subject::query()
+        $subjects = Subject::forActiveSchool()
             ->when($teacherOnly, fn ($q) => $q->whereIn('id',
                 DB::table('subject_teacher')->where('user_id', $user->id)->pluck('subject_id')))
             ->orderBy('name')->get();
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
 
         $attendances = collect();
         $selectedClass = null;
@@ -37,26 +37,31 @@ class AttendanceController extends Controller
         $selectedPeriod = $request->period;
 
         if ($request->filled('class_id')) {
-            $selectedClass = ClassRoom::with('students')->find($request->class_id);
+            $selectedClass = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->findOrFail($request->class_id);
 
-            if ($selectedClass) {
-                // Get existing attendance records or create new ones
-                foreach ($selectedClass->students as $student) {
-                    $attendance = Attendance::firstOrNew([
-                        'student_id' => $student->id,
-                        'class_id' => $request->class_id,
-                        'date' => $selectedDate,
-                        'period' => $selectedPeriod,
-                    ], [
-                        'teacher_id' => Auth::id(),
-                        'academic_year_id' => $request->academic_year_id ?? AcademicYear::where('is_current', true)->first()?->id,
-                        'subject_id' => $request->subject_id,
-                        'status' => 'present',
-                    ]);
+            $academicYearId = $request->filled('academic_year_id')
+                ? AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id)->id
+                : AcademicYear::forActiveSchool()->current()->value('id');
+            if ($request->filled('subject_id')) {
+                Subject::forActiveSchool()->findOrFail($request->subject_id);
+            }
 
-                    $attendance->student = $student;
-                    $attendances->push($attendance);
-                }
+            // Get existing attendance records or create new ones
+            foreach ($selectedClass->students as $student) {
+                $attendance = Attendance::firstOrNew([
+                    'student_id' => $student->id,
+                    'class_id' => $request->class_id,
+                    'date' => $selectedDate,
+                    'period' => $selectedPeriod,
+                ], [
+                    'teacher_id' => Auth::id(),
+                    'academic_year_id' => $academicYearId,
+                    'subject_id' => $request->subject_id,
+                    'status' => 'present',
+                ]);
+
+                $attendance->student = $student;
+                $attendances->push($attendance);
             }
         }
 
@@ -133,7 +138,7 @@ class AttendanceController extends Controller
             'academic_year_id' => 'required|exists:academic_years,id',
         ]);
 
-        $classRoom = ClassRoom::with('students')->find($request->class_id);
+        $classRoom = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->findOrFail($request->class_id);
 
         DB::transaction(function () use ($request, $classRoom) {
             foreach ($classRoom->students as $student) {
@@ -162,13 +167,13 @@ class AttendanceController extends Controller
      */
     public function dailyReport(Request $request)
     {
-        $classes = ClassRoom::orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->orderBy('name')->get();
         $date = $request->date ?? now()->format('Y-m-d');
 
         $report = null;
 
         if ($request->filled('class_id')) {
-            $classRoom = ClassRoom::with('students')->find($request->class_id);
+            $classRoom = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->findOrFail($request->class_id);
 
             $attendances = Attendance::with('student')
                 ->where('class_id', $request->class_id)
@@ -192,14 +197,15 @@ class AttendanceController extends Controller
      */
     public function studentReport(Request $request)
     {
-        $students = User::whereHas('roles', fn ($q) => $q->where('slug', 'student'))->orderBy('name')->get();
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $students = User::forActiveSchool()->whereHas('roles', fn ($q) => $q->where('slug', 'student'))->orderBy('name')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
 
         $report = null;
 
         if ($request->filled(['student_id', 'academic_year_id'])) {
-            $student = User::find($request->student_id);
-            $academicYear = AcademicYear::find($request->academic_year_id);
+            $student = $students->find($request->student_id);
+            abort_unless($student, 404);
+            $academicYear = AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id);
 
             $startDate = $request->start_date ?? $academicYear->start_date;
             $endDate = $request->end_date ?? now();
@@ -250,14 +256,14 @@ class AttendanceController extends Controller
      */
     public function classReport(Request $request)
     {
-        $classes = ClassRoom::orderBy('name')->get();
-        $academicYears = AcademicYear::orderBy('start_date', 'desc')->get();
+        $classes = ClassRoom::forActiveSchool()->orderBy('name')->get();
+        $academicYears = AcademicYear::forActiveSchool()->orderBy('start_date', 'desc')->get();
 
         $report = null;
 
         if ($request->filled(['class_id', 'academic_year_id'])) {
-            $classRoom = ClassRoom::with('students')->find($request->class_id);
-            $academicYear = AcademicYear::find($request->academic_year_id);
+            $classRoom = ClassRoom::forActiveSchool()->with(['students' => fn ($q) => $q->forActiveSchool()])->findOrFail($request->class_id);
+            $academicYear = AcademicYear::forActiveSchool()->findOrFail($request->academic_year_id);
 
             $startDate = $request->start_date ?? $academicYear->start_date;
             $endDate = $request->end_date ?? now();
@@ -294,18 +300,19 @@ class AttendanceController extends Controller
      */
     public function calendar(Request $request)
     {
-        $classes = ClassRoom::orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->orderBy('name')->get();
+        $request->validate(['month' => 'nullable|date_format:Y-m']);
         $month = $request->month ?? now()->format('Y-m');
 
         $calendar = null;
 
         if ($request->filled('class_id')) {
-            $classRoom = ClassRoom::with('students')->find($request->class_id);
+            $classRoom = ClassRoom::forActiveSchool()->findOrFail($request->class_id);
             $startOfMonth = Carbon::parse($month)->startOfMonth();
             $endOfMonth = Carbon::parse($month)->endOfMonth();
 
             $attendances = Attendance::where('class_id', $request->class_id)
-                ->whereBetween('date', [$startOfMonth, $endOfMonth])
+                ->whereBetween('date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
                 ->get()
                 ->groupBy(function ($item) {
                     return $item->date->format('Y-m-d');

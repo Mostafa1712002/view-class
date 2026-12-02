@@ -17,35 +17,23 @@ use Illuminate\Support\Facades\Response;
 
 class GradeMonitorController extends Controller
 {
-    private function schoolId(): ?int
-    {
-        $u = auth()->user();
-        return $u && method_exists($u, 'isSuperAdmin') && $u->isSuperAdmin() ? null : $u?->school_id;
-    }
-
     /**
      * Grade-monitoring overview page.
      * Shows per-report × class × subject completion status.
      */
     public function index(Request $request)
     {
-        $schoolId = $this->schoolId();
-
         // Reference data for filters
-        $years = AcademicYear::query()
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+        $years = AcademicYear::forActiveSchool()
             ->orderByDesc('start_date')->get();
 
-        $terms = AcademicTerm::query()
-            ->when($schoolId, fn($q) => $q->whereHas('academicYear', fn($q2) => $q2->where('school_id', $schoolId)))
+        $terms = AcademicTerm::forActiveSchool()
             ->orderByDesc('start_date')->get();
 
-        $classes = ClassRoom::query()
-            ->when($schoolId, fn($q) => $q->whereHas('section', fn($q2) => $q2->where('school_id', $schoolId)))
+        $classes = ClassRoom::forActiveSchool()
             ->orderBy('grade_level')->orderBy('name')->get();
 
-        $subjects = Subject::query()
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')->get();
 
         // Filters from request
@@ -58,7 +46,7 @@ class GradeMonitorController extends Controller
         ];
 
         // Build monitoring rows
-        $rows = $this->buildMonitorRows($schoolId, $filters);
+        $rows = $this->buildMonitorRows($filters);
 
         $stats = [
             'total'    => count($rows),
@@ -75,7 +63,6 @@ class GradeMonitorController extends Controller
      */
     public function export(Request $request)
     {
-        $schoolId = $this->schoolId();
         $filters = [
             'year_id'    => $request->integer('year_id') ?: null,
             'term_id'    => $request->integer('term_id') ?: null,
@@ -84,7 +71,7 @@ class GradeMonitorController extends Controller
             'status'     => $request->get('status'),
         ];
 
-        $rows = $this->buildMonitorRows($schoolId, $filters);
+        $rows = $this->buildMonitorRows($filters);
 
         $headers = ['التقرير', 'الصف', 'المادة', 'المعلم', 'الطلاب المسجلون', 'درجات مُدخلة', 'درجات ناقصة', 'الحالة'];
         $output = "\xEF\xBB\xBF"; // UTF-8 BOM
@@ -121,11 +108,11 @@ class GradeMonitorController extends Controller
      * expected = enrolled_students × visible_columns
      * entered  = distinct (student, column) cells with a value in student_grade_values
      */
-    private function buildMonitorRows(?int $schoolId, array $filters): array
+    private function buildMonitorRows(array $filters): array
     {
         // Query reports with their columns and class relationship
         $reportsQuery = GradeReport::with(['classRoom', 'subject', 'columns' => fn($q) => $q->where('is_visible', true)])
-            ->when($schoolId, fn($q) => $q->where('school_id', $schoolId))
+            ->forActiveSchool()
             ->when($filters['year_id'], fn($q) => $q->where('academic_year_id', $filters['year_id']))
             ->when($filters['term_id'], fn($q) => $q->where('academic_term_id', $filters['term_id']))
             ->when($filters['class_id'], fn($q) => $q->where('class_id', $filters['class_id']))
@@ -135,8 +122,8 @@ class GradeMonitorController extends Controller
         $reports = $reportsQuery->get();
 
         // Preload teacher assignments: subject_teacher[subject_id] → teachers
-        $teachersBySubject = DB::table('subject_teacher')
-            ->join('users', 'users.id', '=', 'subject_teacher.user_id')
+        $teachersBySubject = User::withTrashed()->forActiveSchool()
+            ->join('subject_teacher', 'users.id', '=', 'subject_teacher.user_id')
             ->select('subject_teacher.subject_id', 'users.name as teacher_name')
             ->get()
             ->groupBy('subject_id');

@@ -9,6 +9,7 @@ use App\Models\AssignmentSubmission;
 use App\Models\ClassRoom;
 use App\Models\Subject;
 use App\Models\User;
+use App\Support\ActiveSchool;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -20,11 +21,7 @@ class AssignmentController extends Controller
     {
         $user = auth()->user();
 
-        $query = Assignment::with(['teacher', 'subject', 'classRoom', 'academicYear']);
-
-        if (!$user->isSuperAdmin()) {
-            $query->where('school_id', $user->school_id);
-        }
+        $query = Assignment::forActiveSchool()->with(['teacher', 'subject', 'classRoom', 'academicYear']);
 
         if ($user->isTeacher()) {
             $query->where('teacher_id', $user->id);
@@ -44,30 +41,24 @@ class AssignmentController extends Controller
 
         $assignments = $query->latest()->paginate(20)->withQueryString();
 
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
         return view('admin.assignments.index', compact('assignments', 'subjects', 'classes'));
     }
 
     public function create(): View
     {
-        $user = auth()->user();
-
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
 
         return view('admin.assignments.create', compact('subjects', 'classes', 'academicYear'));
     }
@@ -88,10 +79,10 @@ class AssignmentController extends Controller
             'status' => 'required|in:draft,published',
         ]);
 
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = AcademicYear::forActiveSchool()->current()->first();
 
         Assignment::create([
-            'school_id' => auth()->user()->school_id,
+            'school_id' => ActiveSchool::id(),
             'teacher_id' => auth()->id(),
             'subject_id' => $request->subject_id,
             'class_id' => $request->class_id,
@@ -117,7 +108,7 @@ class AssignmentController extends Controller
 
         $assignment->load(['teacher', 'subject', 'classRoom', 'academicYear']);
 
-        $students = User::whereHas('enrolledClasses', function ($q) use ($assignment) {
+        $students = User::forActiveSchool()->whereHas('enrolledClasses', function ($q) use ($assignment) {
             $q->where('class_student.class_id', $assignment->class_id)
                 ->where('classes.academic_year_id', $assignment->academic_year_id);
         })->get();
@@ -134,15 +125,11 @@ class AssignmentController extends Controller
     {
         $this->authorize($assignment);
 
-        $user = auth()->user();
-
-        $subjects = Subject::when(!$user->isSuperAdmin(), fn($q) => $q->where('school_id', $user->school_id))
+        $subjects = Subject::forActiveSchool()
             ->orderBy('name')
             ->get();
 
-        $classes = ClassRoom::when(!$user->isSuperAdmin(), function ($q) use ($user) {
-            $q->whereHas('section', fn($sq) => $sq->where('school_id', $user->school_id));
-        })->with('section')->orderBy('name')->get();
+        $classes = ClassRoom::forActiveSchool()->with('section')->orderBy('name')->get();
 
         return view('admin.assignments.edit', compact('assignment', 'subjects', 'classes'));
     }

@@ -16,11 +16,7 @@ class UserController extends Controller
 {
     public function index(Request $request)
     {
-        $query = User::with(['school', 'section', 'roles']);
-
-        if (!Auth::user()->isSuperAdmin()) {
-            $query->where('school_id', Auth::user()->school_id);
-        }
+        $query = User::forActiveSchool()->with(['school', 'section', 'roles']);
 
         if ($request->filled('role')) {
             $query->whereHas('roles', fn($q) => $q->where('slug', $request->role));
@@ -179,11 +175,7 @@ class UserController extends Controller
 
     private function getSections()
     {
-        if (Auth::user()->isSuperAdmin()) {
-            return Section::with('school')->where('is_active', true)->get();
-        }
-        return Section::where('school_id', Auth::user()->school_id)
-            ->where('is_active', true)->get();
+        return Section::forActiveSchool()->with('school')->where('is_active', true)->get();
     }
 
     private function getRoles()

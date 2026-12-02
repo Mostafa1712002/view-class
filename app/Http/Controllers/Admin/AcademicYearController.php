@@ -12,11 +12,7 @@ class AcademicYearController extends Controller
 {
     public function index()
     {
-        $query = AcademicYear::with('school')->withCount('classes');
-
-        if (!Auth::user()->isSuperAdmin()) {
-            $query->where('school_id', Auth::user()->school_id);
-        }
+        $query = AcademicYear::forActiveSchool()->with('school')->withCount('classes');
 
         $academicYears = $query->orderBy('start_date', 'desc')->paginate(15);
         return view('admin.academic-years.index', compact('academicYears'));

@@ -8,6 +8,7 @@ use App\Models\EducationalCompany;
 use App\Models\School;
 use App\Models\Section;
 use App\Modules\QuestionBankCore\Models\Compound;
+use App\Support\ActiveSchool;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -19,7 +20,8 @@ class ClassesOverviewController extends Controller
 {
     public function index(Request $request): View
     {
-        $schoolId = $request->integer('school_id') ?: null;
+        $activeSchoolId = ActiveSchool::id();
+        $schoolId = $activeSchoolId ?? ($request->integer('school_id') ?: null);
         $companyId = $request->integer('company_id') ?: null;
         $complexId = $request->integer('complex_id') ?: null;
         $grade = trim((string) $request->input('grade')) ?: null;
@@ -30,7 +32,7 @@ class ClassesOverviewController extends Controller
                 ->when($complexId, fn ($q) => $q->whereHas('compounds', fn ($c) => $c->where('compounds.id', $complexId)));
         };
 
-        $classes = ClassRoom::query()
+        $classes = ClassRoom::forActiveSchool()
             ->with(['section.school.educationalCompany', 'section.school.compounds'])
             ->withCount('students')
             ->whereHas('section', function ($s) use ($schoolFilter, $grade, $schoolId, $companyId, $complexId) {
@@ -41,13 +43,14 @@ class ClassesOverviewController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        $schools = School::when($companyId, fn ($q) => $q->where('educational_company_id', $companyId))
+        $schools = School::when($activeSchoolId, fn ($q, $id) => $q->whereKey($id))
+            ->when($companyId, fn ($q) => $q->where('educational_company_id', $companyId))
             ->when($complexId, fn ($q) => $q->whereHas('compounds', fn ($c) => $c->where('compounds.id', $complexId)))
             ->orderBy('name_ar')->get(['id', 'name_ar', 'name_en']);
         $companies = EducationalCompany::orderBy('name_ar')->get(['id', 'name_ar', 'name_en']);
         $complexes = Compound::when($companyId, fn ($q) => $q->whereHas('schools', fn ($s) => $s->where('educational_company_id', $companyId)))
             ->orderBy('name_ar')->get(['id', 'name_ar', 'name_en']);
-        $grades = Section::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
+        $grades = Section::forActiveSchool()
             ->whereHas('school', $schoolFilter)
             ->distinct()->orderBy('name')->pluck('name');
 

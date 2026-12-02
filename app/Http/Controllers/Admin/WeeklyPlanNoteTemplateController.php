@@ -9,12 +9,11 @@ use Illuminate\Http\Request;
 /**
  * Card 66 — الخطة الأسبوعية / الملاحظات الجاهزة.
  *
- * Tenant scoping: super-admin sees everything; school-admin sees only their
- * own templates (school_id matches their school_id, or null = global).
+ * Templates with no school are shared.
  */
 class WeeklyPlanNoteTemplateController extends Controller
 {
-    protected function baseQuery()
+    protected function writeQuery()
     {
         $user = auth()->user();
         $q = WeeklyPlanNoteTemplate::query()->with('creator')->latest();
@@ -30,7 +29,7 @@ class WeeklyPlanNoteTemplateController extends Controller
 
     public function index(Request $request)
     {
-        $query = $this->baseQuery();
+        $query = WeeklyPlanNoteTemplate::visibleInActiveSchool()->with('creator')->latest();
         if ($request->filled('q')) {
             $term = trim($request->get('q'));
             $query->where(function ($w) use ($term) {
@@ -65,7 +64,7 @@ class WeeklyPlanNoteTemplateController extends Controller
 
     public function update(Request $request, $id)
     {
-        $template = $this->baseQuery()->findOrFail($id);
+        $template = $this->writeQuery()->findOrFail($id);
 
         $validated = $request->validate([
             'title' => 'nullable|string|max:200',
@@ -81,7 +80,7 @@ class WeeklyPlanNoteTemplateController extends Controller
 
     public function destroy($id)
     {
-        $template = $this->baseQuery()->findOrFail($id);
+        $template = $this->writeQuery()->findOrFail($id);
         $template->delete();
         return redirect()->route('manage.weekly-plan-notes.index')
             ->with('success', __('weekly_plan.note_deleted'));

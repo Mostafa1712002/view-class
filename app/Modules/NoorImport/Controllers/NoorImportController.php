@@ -9,6 +9,7 @@ use App\Modules\NoorImport\Actions\ClassifyNoorRows;
 use App\Modules\NoorImport\Actions\ImportNoorUsersAction;
 use App\Modules\NoorImport\Actions\ParseNoorExcel;
 use App\Modules\NoorImport\Http\Requests\NoorImportRequest;
+use App\Support\ActiveSchool;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,18 +30,12 @@ class NoorImportController extends Controller
             'admins'            => __('noor.types.admins'),
         ];
 
-        // School selection: super-admin picks any school; school-admin is locked
-        // to their own.
-        if ($user->isSuperAdmin()) {
-            $schools = School::query()->orderBy('name')->get(['id', 'name']);
-            $lockedSchoolId = null;
-        } else {
-            $schools = School::query()->whereKey($user->school_id)->get(['id', 'name']);
-            $lockedSchoolId = $user->school_id;
-        }
+        $lockedSchoolId = ActiveSchool::id();
+        $schools = School::query()
+            ->when(! ActiveSchool::seesAllSchools(), fn ($q) => $q->whereKey($lockedSchoolId ?? $user->managedSchoolIds()))
+            ->orderBy('name')->get(['id', 'name']);
 
-        $academicYears = AcademicYear::query()
-            ->when($lockedSchoolId, fn ($q) => $q->where('school_id', $lockedSchoolId))
+        $academicYears = AcademicYear::forActiveSchool()
             ->orderByDesc('is_current')
             ->orderByDesc('start_date')
             ->get(['id', 'name', 'school_id', 'is_current']);
@@ -322,22 +317,23 @@ class NoorImportController extends Controller
 
     private function resolveSchoolId(Request $request, $user): ?int
     {
-        if ($user->isSuperAdmin()) {
-            $id = $request->integer('school_id') ?: null;
-            if ($id && School::whereKey($id)->exists()) {
-                return $id;
-            }
-            // Fallback to session scope or first school.
-            return (int) (session('scope.school_id') ?: School::query()->orderBy('id')->value('id')) ?: null;
+        if (($schoolId = ActiveSchool::id()) !== null) {
+            return $schoolId;
         }
-        return $user->school_id ? (int) $user->school_id : null;
+
+        $id = $request->integer('school_id');
+        if ($user->isSuperAdmin()) {
+            return $id && School::whereKey($id)->exists() ? $id : School::query()->orderBy('id')->value('id');
+        }
+
+        return in_array($id, $user->managedSchoolIds(), true) ? $id : null;
     }
 
     private function findOwnedLog(int $log, $user): ?object
     {
         $q = DB::table('noor_imports')->where('id', $log);
         if (! $user->isSuperAdmin()) {
-            $q->where('school_id', $user->school_id);
+            $q->whereIn('school_id', $user->managedSchoolIds());
         }
         return $q->first();
     }
@@ -345,8 +341,9 @@ class NoorImportController extends Controller
     private function history($user)
     {
         $q = DB::table('noor_imports')->orderByDesc('id')->limit(20);
-        if (! $user->isSuperAdmin() && $user->school_id) {
-            $q->where('school_id', $user->school_id);
+        if (! ActiveSchool::seesAllSchools()) {
+            $schoolId = ActiveSchool::id();
+            $q->whereIn('school_id', $schoolId === null ? $user->managedSchoolIds() : [$schoolId]);
         }
         return $q->get();
     }

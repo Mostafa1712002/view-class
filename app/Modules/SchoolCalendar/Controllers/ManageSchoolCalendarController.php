@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Modules\SchoolCalendar\Repositories\Contracts\SchoolEventRepository;
 use App\Modules\SchoolCalendar\Services\SchoolEventNotifier;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\ActiveSchool;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -89,6 +90,7 @@ class ManageSchoolCalendarController extends Controller
     {
         $this->authorizeCalendar('calendar.edit_event');
         $event = $this->resolveOwned($id);
+        abort_unless(ActiveSchool::seesAllSchools() || $event->school_id === $this->scopedSchoolId(), 404);
         $event->load('targets');
 
         return view('school-calendar.manage.edit', array_merge(
@@ -359,28 +361,19 @@ class ManageSchoolCalendarController extends Controller
     /** Lookup data the create/edit form needs for targeting. */
     private function formData(): array
     {
-        $user     = auth()->user();
-        $schoolId = $user->isSuperAdmin() ? null : $user->school_id;
-
-        $classesQuery = ClassRoom::query()
-            ->leftJoin('sections', 'sections.id', '=', 'classes.section_id');
-        $usersQuery = User::query();
-        $schools    = collect();
-
-        if ($schoolId !== null) {
-            $classesQuery->where('sections.school_id', $schoolId);
-            $usersQuery->where('school_id', $schoolId);
-        } else {
-            $schools = School::orderBy('name')->get(['id', 'name']);
-        }
+        $schoolId = ActiveSchool::id();
 
         return [
-            'classes' => $classesQuery
+            'classes' => ClassRoom::forActiveSchool()
+                ->leftJoin('sections', 'sections.id', '=', 'classes.section_id')
                 ->orderBy('classes.grade_level')
                 ->orderBy('classes.name')
                 ->get(['classes.id', 'classes.name', 'classes.grade_level', 'sections.school_id as school_id']),
-            'users'       => $usersQuery->orderBy('name')->limit(500)->get(['id', 'name', 'school_id']),
-            'schools'     => $schools,
+            'users'       => User::forActiveSchool()->orderBy('name')->limit(500)->get(['id', 'name', 'school_id']),
+            'schools'     => auth()->user()->isSuperAdmin()
+                ? School::query()->when($schoolId !== null, fn ($q) => $q->whereKey($schoolId))->orderBy('name')->get(['id', 'name'])
+                : collect(),
+            'activeSchoolId' => $schoolId,
             'gradeLevels' => range(1, 12),
         ];
     }

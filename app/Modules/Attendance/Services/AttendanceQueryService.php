@@ -48,10 +48,10 @@ class AttendanceQueryService
             ->get();
     }
 
-    public function currentAcademicYearId(): ?int
+    public function currentAcademicYearId(?int $schoolId = null): ?int
     {
-        return AcademicYear::where('is_current', true)->value('id')
-            ?? AcademicYear::orderByDesc('start_date')->value('id');
+        return AcademicYear::forSchool($schoolId)->current()->value('id')
+            ?? AcademicYear::forSchool($schoolId)->orderByDesc('start_date')->value('id');
     }
 
     /**
@@ -70,7 +70,7 @@ class AttendanceQueryService
             return new Collection();
         }
 
-        return $class->students()
+        return $class->students()->forSchool($schoolId)
             ->when(! empty($filters['name']), fn ($q) => $q->where('users.name', 'like', '%'.$filters['name'].'%'))
             ->when(! empty($filters['national_id']), fn ($q) => $q->where('users.national_id', 'like', '%'.$filters['national_id'].'%'))
             ->orderBy('users.name')
