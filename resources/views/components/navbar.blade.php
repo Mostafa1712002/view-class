@@ -214,7 +214,7 @@
     $shellCurrentYear = $shellSchool?->academicYears()->where('is_current', true)->first();
 
     $shellScopeSession = array_merge([
-        'company_id' => optional($shellSchool)->educational_company_id,
+        'company_id' => $shellUser?->isSuperAdmin() ? null : optional($shellSchool)->educational_company_id,
         'compound_id' => null,
         'school_id' => $shellScopeSchoolId,
         'academic_year_id' => $shellCurrentYear?->id,
