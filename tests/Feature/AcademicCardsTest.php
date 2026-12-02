@@ -276,14 +276,14 @@ class AcademicCardsTest extends TestCase
         }
     }
 
-    public function test_landings_use_school_scope_or_shared_picker_and_require_super_admin(): void
+    public function test_landings_use_default_or_selected_school_and_require_super_admin(): void
     {
         $school = School::factory()->create();
         $this->actingAs($this->createSuperAdmin());
         foreach (['admin.promotion.landing' => 'admin.schools.promotion.preview',
             'admin.terms-weeks.landing' => 'admin.schools.academic-years.index'] as $landing => $target) {
-            $this->withSession(['scope.school_id' => null])->get(route($landing))->assertOk()
-                ->assertSee(route($target, $school))->assertViewIs('admin.schools.academic-picker');
+            $this->withSession(['scope.school_id' => null])->get(route($landing))
+                ->assertRedirect(route($target, $school));
             $this->withSession(['scope.school_id' => $school->id])->get(route($landing))
                 ->assertRedirect(route($target, $school));
         }

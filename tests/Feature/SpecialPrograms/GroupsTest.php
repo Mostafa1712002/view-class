@@ -48,7 +48,7 @@ class GroupsTest extends TestCase
         return (int) DB::table('sp_subjects')->where('code', $code)->value('id');
     }
 
-    public function test_pages_render_for_school_admin_and_super_admin_without_school(): void
+    public function test_pages_render_for_school_admin_and_super_admin_with_default_school(): void
     {
         $school = School::factory()->create();
         $admin = $this->createSchoolAdmin($school);
@@ -61,9 +61,11 @@ class GroupsTest extends TestCase
         $this->get(route('manage.special-programs.teachers.index', 'qiyas'))->assertOk();
 
         $this->actingAs($this->createSuperAdmin())->withSession(['scope.school_id' => null]);
-        $this->get(route('manage.special-programs.groups.index', 'qiyas'))->assertOk()->assertSee('alert-warning', false);
-        $this->get(route('manage.special-programs.teachers.index', 'qiyas'))->assertOk()->assertSee('alert-warning', false);
-        $this->post(route('manage.special-programs.groups.store', 'qiyas'), ['name' => 'X'])->assertStatus(422);
+        $this->get(route('manage.special-programs.groups.index', 'qiyas'))->assertOk()
+            ->assertViewHas('needsSchool', false)->assertSee($group->name);
+        $this->get(route('manage.special-programs.teachers.index', 'qiyas'))->assertOk()->assertViewHas('needsSchool', false);
+        $this->post(route('manage.special-programs.groups.store', 'qiyas'), ['name' => 'X'])->assertRedirect();
+        $this->assertDatabaseHas('sp_groups', ['name' => 'X', 'school_id' => $school->id]);
     }
 
     public function test_students_and_teachers_cannot_manage_groups(): void

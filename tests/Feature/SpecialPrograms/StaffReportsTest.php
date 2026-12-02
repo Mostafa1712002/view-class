@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\SpecialPrograms;
 
+use App\Models\AcademicYear;
 use App\Models\Role;
 use App\Models\School;
 use App\Models\User;
@@ -49,13 +50,19 @@ class StaffReportsTest extends TestCase
         return $id;
     }
 
-    public function test_page_renders_for_admin_and_super_admin_without_school(): void
+    public function test_page_renders_for_admin_and_super_admin_with_default_school(): void
     {
-        $school = School::factory()->create();
+        $school = School::factory()->create(['sort_order' => 1]);
         $student = $this->person('student', $school);
         $this->attempt($school, $student);
-        $mine = \App\Models\ClassRoom::factory()->create(['name' => 'OWN-CLASS', 'section_id' => \App\Models\Section::factory()->create(['school_id' => $school->id])->id]);
-        \App\Models\ClassRoom::factory()->create(['name' => 'OTHER-CLASS', 'section_id' => \App\Models\Section::factory()->create()->id]);
+        $otherSchool = School::factory()->create(['sort_order' => 2]);
+        foreach ([[$school, 'OWN-CLASS'], [$otherSchool, 'OTHER-CLASS']] as [$classSchool, $name]) {
+            \App\Models\ClassRoom::factory()->create([
+                'name' => $name,
+                'section_id' => \App\Models\Section::factory()->for($classSchool),
+                'academic_year_id' => AcademicYear::factory()->for($classSchool),
+            ]);
+        }
         foreach (['qiyas', 'tahsili', 'nafis'] as $p) {
             // class filter lists the school's classes through their section (classes have no school_id)
             $this->actingAs($this->person('school-admin', $school))->get(route('manage.special-programs.reports.index', $p))->assertOk()
@@ -64,7 +71,8 @@ class StaffReportsTest extends TestCase
         $this->actingAs($student->fresh())->get(route('manage.special-programs.reports.index', 'qiyas'))->assertForbidden();
 
         $this->actingAs($this->createSuperAdmin())->withSession(['scope.school_id' => null]);
-        $this->get(route('manage.special-programs.reports.index', 'qiyas'))->assertOk()->assertSee('alert-warning', false);
+        $this->get(route('manage.special-programs.reports.index', 'qiyas'))->assertOk()
+            ->assertViewHas('allSchools', false)->assertSee('OWN-CLASS')->assertDontSee('OTHER-CLASS');
         $this->get(route('manage.special-programs.reports.print', 'qiyas'))->assertOk();
     }
 

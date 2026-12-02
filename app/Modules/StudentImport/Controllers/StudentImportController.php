@@ -9,6 +9,7 @@ use App\Modules\StudentImport\Actions\ClassifyStudentRows;
 use App\Modules\StudentImport\Actions\ImportStudentsAction;
 use App\Modules\StudentImport\Actions\ParseStudentExcel;
 use App\Modules\StudentImport\Http\Requests\StudentImportRequest;
+use App\Support\ActiveSchool;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -31,8 +32,8 @@ class StudentImportController extends Controller
             $lockedSchoolId = $user->school_id;
         }
 
-        // Grades (sections) for the copy-buttons. Super-admin: scope by session school.
-        $scopeSchoolId = $lockedSchoolId ?: (int) (session('scope.school_id') ?: 0);
+        // Grades (sections) for the copy-buttons.
+        $scopeSchoolId = $lockedSchoolId ?: ActiveSchool::id();
         $grades = $scopeSchoolId
             ? Section::where('school_id', $scopeSchoolId)->orderBy('name')->pluck('name')
             : collect();
@@ -223,7 +224,7 @@ class StudentImportController extends Controller
                 return $id;
             }
 
-            return (int) (session('scope.school_id') ?: School::query()->orderBy('id')->value('id')) ?: null;
+            return ActiveSchool::id();
         }
 
         return $user->school_id ? (int) $user->school_id : null;

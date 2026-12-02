@@ -13,16 +13,12 @@ final class SetScopeAction
     public function __construct(private ScopeRepository $repo) {}
 
     /**
-     * @param array{company_id?:int|string|null,compound_id?:int|null,school_id?:int|null,academic_year_id?:int|null,academic_term_id?:int|null} $input
+     * @param array{company_id?:int|string|null,compound_id?:int|null,school_id?:int|string|null,academic_year_id?:int|null,academic_term_id?:int|null} $input
      * @return array{company_id:int|string|null,compound_id:int|null,school_id:int|null,academic_year_id:int|null,academic_term_id:int|null}
      */
     public function execute(User $user, array $input): array
     {
-        // 'none' is the "بدون شركة" sentinel (companyless schools) — distinct from
-        // null, which keeps meaning "no filter / global" everywhere else (Option A,
-        // educational-companies-complexes card: never force the implicit global
-        // super-admin view away). This session key is UI-only today — nothing
-        // scopes actual data reads by it — so introducing the sentinel is safe.
+        // 'none' filters to companyless schools. Null leaves the company unfiltered.
         $companyRaw = $input['company_id'] ?? null;
         if ($companyRaw === 'none') {
             $companyId = 'none';
@@ -46,9 +42,6 @@ final class SetScopeAction
         $yearId = $this->nullableInt($input['academic_year_id'] ?? null);
         $termId = $this->nullableInt($input['academic_term_id'] ?? null);
 
-        if ($schoolId !== null && ! $this->repo->schoolExistsFor($user, $schoolId)) {
-            $schoolId = null;
-        }
         if ($yearId !== null && ! $this->repo->yearExistsFor($user, $yearId)) {
             $yearId = null;
         }
@@ -83,6 +76,14 @@ final class SetScopeAction
             $companyId = $locked->educational_company_id ?: null;
             if (! $locked->compounds->contains('id', $compoundId)) {
                 $compoundId = null;
+            }
+        } else {
+            if ($compoundId !== null && ! in_array($compoundId, array_column($this->repo->complexesFor($companyId, $user), 'id'), true)) {
+                $compoundId = null;
+            }
+            $schoolIds = array_column($this->repo->schoolsFor($user, $companyId, $compoundId), 'id');
+            if (! in_array($schoolId, $schoolIds, true)) {
+                $schoolId = $schoolIds[0] ?? null;
             }
         }
 

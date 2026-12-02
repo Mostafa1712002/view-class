@@ -58,7 +58,6 @@ return [
     'nav_admission_form' => 'إعدادات التسجيل',
     'nav_admission_schools' => 'المدارس المخصصة بالتسجيل',
     'nav_admission_info' => 'معلومات التسجيل',
-    'scope_all_schools' => 'جميع المدارس',
     'scope_all_years' => 'جميع الفصول',
     'scope_apply' => 'تطبيق',
     'scope_year' => 'العام الدراسي',

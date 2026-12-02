@@ -25,6 +25,7 @@ use App\Modules\Dashboard\Actions\GetMostActiveAction;
 use App\Modules\Dashboard\Actions\GetWeeklyActivityAction;
 use App\Modules\Dashboard\Repositories\Contracts\DashboardStatsRepository;
 use App\Modules\Mail\Repositories\Contracts\MailboxRepository;
+use App\Support\ActiveSchool;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 
@@ -48,7 +49,7 @@ class DashboardController extends Controller
         } elseif ($user->isSuperAdmin()) {
             $data = $this->getSuperAdminStats();
         } elseif ($user->isSchoolAdmin()) {
-            $data = $this->getSchoolAdminStats($user);
+            $data = $this->getSchoolAdminStats();
         } elseif ($user->isTeacher()) {
             $data = $this->getTeacherStats($user, $mailbox);
         }
@@ -56,7 +57,7 @@ class DashboardController extends Controller
         // Sprint 1 QA round 2 — sections 2-7 are rendered from the same repository the API uses.
         // Honour the active scope so a multi-school admin's dashboard follows the
         // school they switched to in the header (not just their primary school).
-        $schoolId = $this->activeSchoolId($user);
+        $schoolId = $this->activeSchoolId();
         $companyId = $schoolId
             ? School::whereKey($schoolId)->value('educational_company_id')
             : optional($user->school)->educational_company_id;
@@ -71,22 +72,9 @@ class DashboardController extends Controller
         return view('dashboard', $data);
     }
 
-    /**
-     * The school the dashboard should report on: the active scope school when it
-     * is one the user may see (super-admin → any; multi-school admin → a managed
-     * school), otherwise the user's primary school. Mirrors HasSchoolScope so the
-     * dashboard follows the header school switcher.
-     */
-    private function activeSchoolId(User $user): ?int
+    private function activeSchoolId(): ?int
     {
-        $scoped = session('scope.school_id');
-        if ($user->isSuperAdmin()) {
-            return (int) ($scoped ?: $user->school_id) ?: null;
-        }
-        if ($scoped && in_array((int) $scoped, $user->managedSchoolIds(), true)) {
-            return (int) $scoped;
-        }
-        return $user->school_id;
+        return ActiveSchool::id();
     }
 
     private function getSuperAdminStats(): array
@@ -110,9 +98,9 @@ class DashboardController extends Controller
         ];
     }
 
-    private function getSchoolAdminStats(User $user): array
+    private function getSchoolAdminStats(): array
     {
-        $schoolId = $this->activeSchoolId($user);
+        $schoolId = $this->activeSchoolId();
         $today = Carbon::today();
         $thisWeek = Carbon::now()->startOfWeek();
         $thisMonth = Carbon::now()->startOfMonth();

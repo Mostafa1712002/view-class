@@ -167,7 +167,7 @@ class EducationalSiteController extends Controller
     private function payload(EducationalSiteRequest $request, ?int $schoolId, ?EducationalSite $existing = null): array
     {
         return [
-            'school_id'      => $existing?->school_id ?? $schoolId,
+            'school_id'      => $existing ? $existing->school_id : $schoolId,
             'name_ar'        => $request->input('name_ar'),
             'name_en'        => $request->input('name_en'),
             'description_ar' => $request->input('description_ar'),

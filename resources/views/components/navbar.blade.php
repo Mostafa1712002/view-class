@@ -204,12 +204,7 @@
 
 @php
     $shellUser = auth()->user();
-    // The header + scope selectors reflect the ACTIVE school (the one picked in
-    // the scope switcher), not merely the account's primary school — so a
-    // multi-school admin (or a super-admin) sees the school they switched to.
-    // session('scope.school_id') is already validated server-side (SetScopeAction
-    // → schoolExistsFor), so trusting it here can't leak another tenant's school.
-    $shellScopeSchoolId = session('scope.school_id') ?: $shellUser?->school_id;
+    $shellScopeSchoolId = \App\Support\ActiveSchool::id();
     $shellSchool = $shellScopeSchoolId ? \App\Models\School::find($shellScopeSchoolId) : null;
     $shellCompany = $shellSchool?->educationalCompany;
     $shellLocale = app()->getLocale();
@@ -218,13 +213,13 @@
     $shellCompanyName = $shellCompany ? ($shellLocale === 'en' ? ($shellCompany->name_en ?: $shellCompany->name_ar) : ($shellCompany->name_ar ?: $shellCompany->name_en)) : null;
     $shellCurrentYear = $shellSchool?->academicYears()->where('is_current', true)->first();
 
-    $shellScopeSession = session('scope', [
+    $shellScopeSession = array_merge([
         'company_id' => optional($shellSchool)->educational_company_id,
         'compound_id' => null,
         'school_id' => $shellScopeSchoolId,
         'academic_year_id' => $shellCurrentYear?->id,
         'academic_term_id' => null,
-    ]);
+    ], (array) session('scope', []));
     $shellScopeCompanies = [];
     $shellScopeComplexes = [];
     $shellScopeSchools = [];
@@ -266,7 +261,11 @@
             $shellLockedSchool = $scopeRepo->lockedSchoolFor($shellUser);
             $shellHasCompanyless = $shellUser->isSuperAdmin() || \App\Models\School::whereIn('id', $shellUser->managedSchoolIds())->whereNull('educational_company_id')->exists();
             $shellScopeSchools = $scopeRepo->schoolsFor($shellUser, $shellScopeSession['company_id'] ?? null, $shellScopeSession['compound_id'] ?? null);
-            $shellScopeYears = $scopeRepo->yearsFor($shellUser, $shellScopeSession['school_id'] ?? null);
+            // Keep the resolved school visible when the current filters exclude it.
+            if ($shellUser->isSuperAdmin() && $shellSchool && ! in_array($shellScopeSchoolId, array_column($shellScopeSchools, 'id'), true)) {
+                $shellScopeSchools[] = $shellSchool->only(['id', 'name', 'name_ar', 'name_en']);
+            }
+            $shellScopeYears = $scopeRepo->yearsFor($shellUser, $shellScopeSchoolId);
             // Effective year for term-list resolution: scope year (when allowed) else current.
             $shellEffectiveYearId = ($shellIsStudent && ! $shellAllowPrev)
                 ? $shellCurrentYear?->id
@@ -359,10 +358,6 @@
             @else
                 <form id="shell-scope-form" method="POST" action="{{ route('scope.set') }}" class="shell-nav-center d-none d-xl-flex align-items-center m-0">
                     @csrf
-                    {{-- Company: no literal "all" option per card (Option A) — leaving nothing
-                         selected keeps the implicit super-admin global view (session stays
-                         null until an actual choice is submitted). «بدون شركة» is a real,
-                         distinct choice (companyless schools), not the removed "all". --}}
                     @if($shellLockedSchool)
                         {{-- Account tied to ONE school: company / complex / school are fixed context (enforced in SetScopeAction). --}}
                         @foreach([
@@ -397,10 +392,9 @@
                         @endif
                     </select>
                     <select name="school_id" class="form-control form-control-sm mx-1" style="min-width:140px; max-width:180px" onchange="this.form.submit()" aria-label="@lang('shell.scope_school')">
-                        <option value="" @selected(($shellScopeSession['school_id'] ?? null) === null)>@lang('shell.scope_all_schools')</option>
                         @foreach($shellScopeSchools as $s)
-                            <option value="{{ $s['id'] }}" @selected(($shellScopeSession['school_id'] ?? null) == $s['id'])>
-                                {{ $shellLocale === 'en' ? ($s['name_en'] ?: $s['name_ar']) : ($s['name_ar'] ?: $s['name_en']) }}
+                            <option value="{{ $s['id'] }}" @selected($shellScopeSchoolId == $s['id'])>
+                                {{ $shellLocale === 'en' ? ($s['name_en'] ?: $s['name_ar'] ?: $s['name']) : ($s['name_ar'] ?: $s['name_en'] ?: $s['name']) }}
                             </option>
                         @endforeach
                     </select>
@@ -626,10 +620,9 @@
                     @endif
                 </select>
                 <select name="school_id" class="form-control form-control-sm" style="flex:1 1 130px; max-width:200px; height:30px; font-size:.82rem; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.18); color:#fff; border-radius:6px;" onchange="this.form.submit()" aria-label="@lang('shell.scope_school')">
-                    <option value="" style="color:#333;" @selected(($shellScopeSession['school_id'] ?? null) === null)>@lang('shell.scope_all_schools')</option>
                     @foreach($shellScopeSchools as $s)
-                        <option value="{{ $s['id'] }}" style="color:#333;" @selected(($shellScopeSession['school_id'] ?? null) == $s['id'])>
-                            {{ $shellLocale === 'en' ? ($s['name_en'] ?: $s['name_ar']) : ($s['name_ar'] ?: $s['name_en']) }}
+                        <option value="{{ $s['id'] }}" style="color:#333;" @selected($shellScopeSchoolId == $s['id'])>
+                            {{ $shellLocale === 'en' ? ($s['name_en'] ?: $s['name_ar'] ?: $s['name']) : ($s['name_ar'] ?: $s['name_en'] ?: $s['name']) }}
                         </option>
                     @endforeach
                 </select>

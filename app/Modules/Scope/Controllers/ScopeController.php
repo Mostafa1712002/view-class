@@ -5,6 +5,7 @@ namespace App\Modules\Scope\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Scope\Actions\SetScopeAction;
 use App\Modules\Scope\Repositories\Contracts\ScopeRepository;
+use App\Support\ActiveSchool;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -17,16 +18,16 @@ class ScopeController extends Controller
         $user = $request->user();
         $companyId = $request->integer('company_id') ?: null;
         $schoolId = $request->integer('school_id') ?: null;
+        $current = array_merge([
+            'company_id' => optional($user->school)->educational_company_id,
+            'academic_year_id' => null,
+        ], (array) session('scope', []), ['school_id' => ActiveSchool::id()]);
 
         return ApiResponse::ok([
             'companies' => $repo->companiesFor($user),
             'schools' => $repo->schoolsFor($user, $companyId),
             'academic_years' => $repo->yearsFor($user, $schoolId),
-            'current' => session('scope', [
-                'company_id' => optional($user->school)->educational_company_id,
-                'school_id' => $user->school_id,
-                'academic_year_id' => null,
-            ]),
+            'current' => $current,
         ]);
     }
 

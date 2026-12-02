@@ -21,7 +21,7 @@ class PlatformOverviewController extends Controller
     public function show(Request $request, HubPlatform $platform)
     {
         $super = $request->user()->isSuperAdmin();
-        $schoolId = $this->scopedSchoolId(); // null only for a super-admin without a school scope
+        $schoolId = $super ? null : $this->scopedSchoolId();
         $tab = $request->query('tab', 'packages');
         abort_unless(in_array($tab, ['packages', 'subscribers', 'students'], true), 404);
         abort_if($tab === 'students' && ! $super, 403);

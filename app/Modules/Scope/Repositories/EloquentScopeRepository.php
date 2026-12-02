@@ -60,7 +60,7 @@ final class EloquentScopeRepository implements ScopeRepository
             $query->whereIn('id', $user->managedSchoolIds());
         }
 
-        return $query->get(['id', 'name_ar', 'name_en', 'educational_company_id'])->toArray();
+        return $query->get(['id', 'name', 'name_ar', 'name_en', 'educational_company_id'])->toArray();
     }
 
     /**

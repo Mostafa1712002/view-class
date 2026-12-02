@@ -57,7 +57,6 @@ return [
     'nav_admission_form' => 'Registration settings',
     'nav_admission_schools' => 'Schools open for registration',
     'nav_admission_info' => 'Registration information',
-    'scope_all_schools' => 'All schools',
     'scope_all_years' => 'All semesters',
     'scope_apply' => 'Apply',
     'scope_year' => 'Academic year',
