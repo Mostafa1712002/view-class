@@ -107,6 +107,9 @@
                                     <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
                                            data-subject="{{ $question->subject_id ?: ($question->bank->subjects->first()?->id ?? '') }}"
                                            data-grade="{{ $question->grade_id ?? $question->bank->grade_level ?? '' }}"
+                                           data-subject-name="{{ $question->subject?->name ?? $question->bank->subjects->pluck('name')->join('، ') }}"
+                                           data-grade-name="{{ $grades[$question->grade_id ?? $question->bank->grade_level] ?? '—' }}"
+                                           data-school-name="{{ $question->bank->school?->name ?? '—' }}"
                                            aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
                                 </td>
                                 <td>
@@ -144,6 +147,24 @@
             @if($questions->hasPages())
                 <div class="mt-2">{{ $questions->links() }}</div>
             @endif
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="review-mixed-modal" tabindex="-1" aria-labelledby="review-mixed-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="review-mixed-title">@lang('question_banks.awwal_plus_review.mixed_title')</h5>
+                <button type="button" class="close btn-close" data-dismiss="modal" data-bs-dismiss="modal" aria-label="@lang('question_banks.awwal_plus_review.close')"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="mb-3 pr-3" id="review-mixed-reasons"></ul>
+                <p class="mb-0 text-muted">@lang('question_banks.awwal_plus_review.mixed_rule')</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-dismiss="modal" data-bs-dismiss="modal">@lang('question_banks.awwal_plus_review.mixed_ok')</button>
+            </div>
         </div>
     </div>
 </div>
@@ -190,9 +211,30 @@
     if (selectAll) {
         const rows = Array.from(document.querySelectorAll('#review-copy-form input[name="question_ids[]"]'));
         const copy = document.getElementById('review-copy');
-        const mixedSelection = @json(__('question_banks.awwal_plus_review.mixed_selection'));
+        const mixedModal = document.getElementById('review-mixed-modal');
+        const mixedReasons = document.getElementById('review-mixed-reasons');
+        const mixedText = @json(__('question_banks.awwal_plus_review.mixed_reasons'));
+        const fill = (text, values) => text.replace(/:(\w+)/g, (_, key) => values[key] ?? '');
         const sameGroup = (row, reference) => row.dataset.subject === reference.dataset.subject
             && row.dataset.grade === reference.dataset.grade;
+        function showMixed(row, reference) {
+            const d = row.dataset, r = reference.dataset;
+            const reasons = [];
+            if (d.subject !== r.subject) {
+                reasons.push(fill(d.subjectName === r.subjectName ? mixedText.same_name_subject : mixedText.subject, {
+                    new: d.subjectName, new_school: d.schoolName, current: r.subjectName, current_school: r.schoolName,
+                }));
+            }
+            if (d.grade !== r.grade) {
+                reasons.push(fill(mixedText.grade, { new: d.gradeName, current: r.gradeName }));
+            }
+            mixedReasons.replaceChildren(...reasons.map(text => Object.assign(document.createElement('li'), { textContent: text })));
+            if (window.jQuery && jQuery.fn.modal) {
+                jQuery(mixedModal).modal('show');
+            } else if (window.bootstrap?.Modal) {
+                bootstrap.Modal.getOrCreateInstance(mixedModal).show();
+            }
+        }
         function syncSelection() {
             const selected = rows.filter(row => row.checked).length;
             selectAll.checked = selected === rows.length;
@@ -202,15 +244,17 @@
         selectAll.addEventListener('change', () => {
             const reference = rows.find(row => row.checked) || rows[0];
             rows.forEach(row => { row.checked = selectAll.checked && sameGroup(row, reference); });
-            if (selectAll.checked && rows.some(row => !row.checked)) {
-                alert(mixedSelection);
+            const skipped = selectAll.checked && rows.find(row => !row.checked);
+            if (skipped) {
+                showMixed(skipped, reference);
             }
             syncSelection();
         });
         rows.forEach(row => row.addEventListener('change', () => {
-            if (row.checked && rows.some(other => other.checked && !sameGroup(row, other))) {
+            const other = row.checked && rows.find(item => item !== row && item.checked && !sameGroup(row, item));
+            if (other) {
                 row.checked = false;
-                alert(mixedSelection);
+                showMixed(row, other);
             }
             syncSelection();
         }));

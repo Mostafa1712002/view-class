@@ -438,9 +438,6 @@
     </div>
 
     {{-- Table --}}
-    @if($isSuperAdmin && $activeTab === 'owner')
-        <p class="text-muted small mb-2">@lang('question_banks.owner_tab_admin_hint')</p>
-    @endif
     <div class="qb-surface">
         <div class="table-responsive">
             <table class="table qb-table">
@@ -553,6 +550,18 @@
                                     <x-svg-icon name="pencil-square" :size="16" class="ic-gold" />
                                 </a>
                                 @endif
+                                @if($bank->is_owner_bank)
+                                    {{-- Owner banks: request/copy are inline above, so no extra-actions menu --}}
+                                    @if($canEdit)
+                                        <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
+                                              onsubmit="return confirm('@lang('question_banks.confirm_delete')');">
+                                            @csrf @method('DELETE')
+                                            <button class="qb-action-btn" type="submit" title="@lang('question_banks.action_delete')">
+                                                <x-svg-icon name="trash3-fill" :size="16" class="ic-danger" />
+                                            </button>
+                                        </form>
+                                    @endif
+                                @else
                                 {{-- Dropdown for extra actions --}}
                                 <div class="qb-dropdown">
                                     <button class="qb-action-btn more" type="button"
@@ -591,29 +600,6 @@
                                                 </button>
                                             </form>
                                         @endif
-                                        {{-- Owner bank: a school requests access, then copies once approved --}}
-                                        @if($bank->is_owner_bank && ! $isSuperAdmin)
-                                            @if(in_array($bank->id, $approvedOwnerBankIds ?? []))
-                                                <form action="{{ route('admin.question-banks.copy-from-owner', $bank->id) }}" method="POST"
-                                                      onsubmit="return confirm('@lang('question_banks.confirm_copy_to_school')')">
-                                                    @csrf
-                                                    <button type="submit" class="qb-dropdown-item">
-                                                        <x-svg-icon name="files" :size="16" class="ic-success" /> @lang('question_banks.action_copy_from_owner')
-                                                    </button>
-                                                </form>
-                                            @elseif(in_array($bank->id, $pendingOwnerBankIds ?? []))
-                                                <span class="qb-dropdown-item text-muted">
-                                                    <x-svg-icon name="hourglass-split" :size="16" class="ic-warn" /> @lang('question_banks.access_pending')
-                                                </span>
-                                            @else
-                                                <form action="{{ route('admin.question-banks.access-request', $bank->id) }}" method="POST">
-                                                    @csrf
-                                                    <button type="submit" class="qb-dropdown-item">
-                                                        <x-svg-icon name="unlock-fill" :size="16" class="ic-gold" /> @lang('question_banks.action_request_access')
-                                                    </button>
-                                                </form>
-                                            @endif
-                                        @endif
                                         @if($canEdit)
                                             <div class="qb-dropdown-divider"></div>
                                             <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
@@ -626,6 +612,7 @@
                                         @endif
                                     </div>
                                 </div>
+                                @endif
                             </div>
                         </td>
                     </tr>

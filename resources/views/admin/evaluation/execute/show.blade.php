@@ -246,7 +246,7 @@
                     if ($needsReview) $alerts[] = ['secondary', __('evaluation.execute.alerts.needs_review')];
                     if ($isLocked) $alerts[] = ['dark', __('evaluation.execute.alerts.locked')];
                 @endphp
-                <div class="ex-item" @if ($usesLevels) data-criterion-weight="{{ $item['weight'] }}" @endif>
+                <div class="ex-item" @if ($usesLevels) data-criterion-weight="{{ $item['weight'] }}" data-criterion-name="{{ $item['name'] }}" @endif>
                     <div class="ex-item-head d-flex justify-content-between align-items-center">
                         <span class="fw-bold">{{ $item['name'] }}
                             @if (!empty($item['is_required']))<span class="badge bg-danger">@lang('evaluation.execute.required_badge')</span>@endif
@@ -433,7 +433,8 @@ jQuery(function ($) {
         f.appendTo('body').trigger('submit');
     });
 
-    var earnedOf = @json(__('evaluation.execute.fields.earned_of'));
+    var criterionScore = @json(__('evaluation.execute.fields.criterion_score'));
+    var indicatorScore = @json(__('evaluation.execute.fields.indicator_score'));
     var manual = @json(!empty($payload['form']['manual_level_percentages']));
     function roundScore(earned) {
         var cents = Math.abs(earned * 100);
@@ -452,12 +453,13 @@ jQuery(function ($) {
             var ratio = Number($select.find(':selected').attr('data-ratio')) || 0;
             var earned = share * ratio;
             total += manual ? earned : roundScore(earned);
-            $select.siblings('.ex-indicator-score').text(earnedOf
+            $select.siblings('.ex-indicator-score').text(indicatorScore
                 .replace(':earned', roundScore(earned))
                 .replace(':max', roundScore(share)));
         });
 
-        $criterion.find('.ex-criterion-score').text(earnedOf
+        $criterion.find('.ex-criterion-score').text(criterionScore
+            .replace(':name', $criterion.attr('data-criterion-name'))
             .replace(':earned', roundScore(total))
             .replace(':max', weight));
     }

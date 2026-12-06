@@ -96,7 +96,6 @@
             </div>
         @endfor
     </div>
-    <small class="text-muted">@lang('evaluation.form.fields.levels_help')</small>
 </div>
 <div id="ev-checklist-note" class="alert alert-info" style="display:none;">@lang('evaluation.form.fields.checklist_note')</div>
 <div id="ev-percentage-note" class="alert alert-info" style="display:none;">@lang('evaluation.form.fields.percentage_note')</div>
