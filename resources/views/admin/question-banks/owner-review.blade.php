@@ -8,6 +8,7 @@
         'school_id' => ['filter_school', $schools->pluck('name', 'id')],
         'subject_id' => ['filter_subject', $subjects->pluck('name', 'id')],
         'grade' => ['filter_grade', $grades],
+        'term' => ['col_term', $terms->mapWithKeys(fn ($term) => [$term => $term])],
         'type' => ['awwal_plus_review.type', collect($types)->mapWithKeys(fn ($type) => [$type => __('questions.types.'.$type)])],
         'visibility' => ['filter_visibility', ['private' => __('question_banks.visibility_private'), 'public' => __('question_banks.visibility_public')]],
         'copied' => ['awwal_plus_review.copied_filter', ['not_copied' => __('question_banks.awwal_plus_review.not_copied')]],
@@ -96,20 +97,20 @@
                             <th style="min-width:10rem">@lang('question_banks.awwal_plus_review.bank')</th>
                             <th>@lang('question_banks.col_subject')</th>
                             <th>@lang('question_banks.col_grade')</th>
+                            <th>@lang('question_banks.col_term')</th>
                             <th>@lang('question_banks.col_creator')</th>
                             <th>@lang('question_banks.col_created_at')</th>
                             <th>@lang('question_banks.col_actions')</th>
                         </tr></thead>
                         <tbody>
                         @forelse($questions as $question)
+                            @php($termName = $question->effectiveTermName())
                             <tr>
                                 <td>
                                     <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
                                            data-subject="{{ $question->subject_id ?: ($question->bank->subjects->first()?->id ?? '') }}"
                                            data-grade="{{ $question->grade_id ?? $question->bank->grade_level ?? '' }}"
-                                           data-subject-name="{{ $question->subject?->name ?? $question->bank->subjects->pluck('name')->join('، ') }}"
-                                           data-grade-name="{{ $grades[$question->grade_id ?? $question->bank->grade_level] ?? '—' }}"
-                                           data-school-name="{{ $question->bank->school?->name ?? '—' }}"
+                                           data-term="{{ $termName }}"
                                            aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
                                 </td>
                                 <td>
@@ -127,6 +128,7 @@
                                 </td>
                                 <td>{{ $question->subject?->name ?? ($question->bank->subjects->pluck('name')->join('، ') ?: '—') }}</td>
                                 <td>{{ $grades[$question->grade_id ?? $question->bank->grade_level] ?? '—' }}</td>
+                                <td>{{ $termName !== '' ? $termName : '—' }}</td>
                                 <td>{{ $question->creator->name ?? $question->creator->username ?? '—' }}</td>
                                 <td>{{ $question->created_at?->format('Y-m-d') }}</td>
                                 <td>
@@ -137,7 +139,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="10" class="text-center text-muted">@lang('question_banks.owner_review_empty')</td></tr>
+                            <tr><td colspan="11" class="text-center text-muted">@lang('question_banks.owner_review_empty')</td></tr>
                         @endforelse
                         </tbody>
                     </table>
@@ -214,19 +216,20 @@
         const mixedModal = document.getElementById('review-mixed-modal');
         const mixedReasons = document.getElementById('review-mixed-reasons');
         const mixedText = @json(__('question_banks.awwal_plus_review.mixed_reasons'));
-        const fill = (text, values) => text.replace(/:(\w+)/g, (_, key) => values[key] ?? '');
         const sameGroup = (row, reference) => row.dataset.subject === reference.dataset.subject
-            && row.dataset.grade === reference.dataset.grade;
+            && row.dataset.grade === reference.dataset.grade
+            && row.dataset.term === reference.dataset.term;
         function showMixed(row, reference) {
             const d = row.dataset, r = reference.dataset;
             const reasons = [];
             if (d.subject !== r.subject) {
-                reasons.push(fill(d.subjectName === r.subjectName ? mixedText.same_name_subject : mixedText.subject, {
-                    new: d.subjectName, new_school: d.schoolName, current: r.subjectName, current_school: r.schoolName,
-                }));
+                reasons.push(mixedText.subject);
             }
             if (d.grade !== r.grade) {
-                reasons.push(fill(mixedText.grade, { new: d.gradeName, current: r.gradeName }));
+                reasons.push(mixedText.grade);
+            }
+            if (d.term !== r.term) {
+                reasons.push(mixedText.term);
             }
             mixedReasons.replaceChildren(...reasons.map(text => Object.assign(document.createElement('li'), { textContent: text })));
             if (window.jQuery && jQuery.fn.modal) {

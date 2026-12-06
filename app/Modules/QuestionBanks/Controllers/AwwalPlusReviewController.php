@@ -24,6 +24,7 @@ final class AwwalPlusReviewController extends Controller
             'school_id' => ['nullable', 'integer'],
             'subject_id' => ['nullable', 'integer'],
             'grade' => ['nullable', 'integer', 'between:1,12'],
+            'term' => ['nullable', 'string', 'max:255'],
             'type' => ['nullable', Rule::in(BankQuestion::TYPES)],
             'visibility' => ['nullable', 'in:private,public'],
             'q' => ['nullable', 'string'],
@@ -42,6 +43,7 @@ final class AwwalPlusReviewController extends Controller
             'schools' => $schools,
             'schoolGrades' => $schoolGrades,
             'subjects' => $this->banks->reviewSubjects(),
+            'terms' => $this->banks->reviewTerms(),
             'types' => BankQuestion::TYPES,
             'grades' => __('question_banks.grades'),
             'destinations' => $this->banks->reviewDestinations(),
@@ -68,10 +70,11 @@ final class AwwalPlusReviewController extends Controller
             'question_ids.*' => ['required', 'integer', 'min:1'],
             'destination_bank_id' => ['required', 'integer'],
         ]);
-        $selectionGroups = BankQuestion::with('bank.subjects')->whereKey($data['question_ids'])->get()
+        $selectionGroups = BankQuestion::with(['bank.subjects', 'semester', 'bank.term'])->whereKey($data['question_ids'])->get()
             ->map(fn (BankQuestion $question) => [
                 (string) ($question->subject_id ?: ($question->bank?->subjects->first()?->id ?? '')),
                 (string) ($question->grade_id ?? $question->bank?->grade_level ?? ''),
+                $question->effectiveTermName(),
             ])->uniqueStrict();
 
         if ($selectionGroups->count() > 1) {

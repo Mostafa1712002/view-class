@@ -74,6 +74,8 @@ interface QuestionBankRepository
 
     public function reviewSubjects(): Collection;
 
+    public function reviewTerms(): Collection;
+
     public function reviewerCandidates(): Collection;
 
     public function saveAllowedSchools(array $ids): void;

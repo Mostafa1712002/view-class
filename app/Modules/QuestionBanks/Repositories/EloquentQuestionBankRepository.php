@@ -2,6 +2,7 @@
 
 namespace App\Modules\QuestionBanks\Repositories;
 
+use App\Models\AcademicTerm;
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
 use App\Models\School;
@@ -313,7 +314,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     public function reviewQuestions(array $filters): LengthAwarePaginator
     {
-        $query = $this->reviewableQuestions()->with(['bank.school', 'bank.subjects', 'creator', 'subject']);
+        $query = $this->reviewableQuestions()->with(['bank.school', 'bank.subjects', 'creator', 'subject', 'semester', 'bank.term']);
 
         if (! empty($filters['school_id'])) {
             $query->whereHas('bank', fn (Builder $bank) => $bank->where('school_id', $filters['school_id']));
@@ -342,6 +343,14 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                     $questions->orWhere('grade_id', $grade);
                 }
             });
+        }
+
+        if (isset($filters['term']) && $filters['term'] !== '') {
+            $termIds = AcademicTerm::pluck('name', 'id')
+                ->filter(fn ($name) => trim($name) === $filters['term'])->keys();
+            $query->where(fn (Builder $questions) => $questions->whereIn('semester_id', $termIds)
+                ->orWhere(fn (Builder $questions) => $questions->whereNull('semester_id')
+                    ->whereHas('bank', fn (Builder $bank) => $bank->whereIn('semester_id', $termIds))));
         }
 
         if (! empty($filters['type'])) {
@@ -419,6 +428,17 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
         return School::whereIn('id', QuestionBank::whereIn('id', $bankIds)->select('school_id'))
             ->orderBy('name')->get(['id', 'name', 'stage']);
+    }
+
+    public function reviewTerms(): Collection
+    {
+        $questionTerms = $this->reviewableQuestions()->select('semester_id');
+        $fallbackBanks = $this->reviewableQuestions()->whereNull('semester_id')->select('question_bank_id');
+        $bankTerms = QuestionBank::whereIn('id', $fallbackBanks)->select('semester_id');
+
+        return AcademicTerm::whereIn('id', $questionTerms)->orWhereIn('id', $bankTerms)
+            ->pluck('name')->map(fn ($name) => trim($name))
+            ->filter(fn ($name) => $name !== '')->uniqueStrict()->sort()->values();
     }
 
     public function reviewSubjects(): Collection

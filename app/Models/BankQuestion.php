@@ -95,6 +95,18 @@ class BankQuestion extends Model
         return $this->belongsTo(QuestionBank::class, 'question_bank_id');
     }
 
+    public function semester(): BelongsTo
+    {
+        return $this->belongsTo(AcademicTerm::class, 'semester_id');
+    }
+
+    public function effectiveTermName(): string
+    {
+        $semester = $this->semester_id ? $this->semester : $this->bank?->term;
+
+        return trim($semester?->name ?? '');
+    }
+
     /** Reading passage (القطعة) this question belongs to; kept even if the passage is soft-deleted. */
     public function passage(): BelongsTo
     {
