@@ -3,6 +3,7 @@
 @section('title', __('question_banks.owner_review_title'))
 
 @php
+    $subjectSchools = $subjects->pluck('school_ids', 'id');
     $selectFilters = [
         'school_id' => ['filter_school', $schools->pluck('name', 'id')],
         'subject_id' => ['filter_subject', $subjects->pluck('name', 'id')],
@@ -39,7 +40,9 @@
                         <select id="review-{{ $name }}" name="{{ $name }}" class="form-control">
                             <option value="">@lang('question_banks.filter_all')</option>
                             @foreach($options as $value => $text)
-                                <option value="{{ $value }}" @selected(($filters[$name] ?? null) == $value)>{{ $text }}</option>
+                                <option value="{{ $value }}"
+                                        @if($name === 'subject_id') data-schools="{{ $subjectSchools[$value] }}" @endif
+                                        @selected(($filters[$name] ?? null) == $value)>{{ $text }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -160,6 +163,28 @@
 @push('scripts')
 <script>
 (function () {
+    const school = document.getElementById('review-school_id');
+    const grade = document.getElementById('review-grade');
+    const subject = document.getElementById('review-subject_id');
+    const schoolGrades = @json($schoolGrades);
+
+    function filterOptions(select, isAllowed) {
+        for (const option of select.options) {
+            option.hidden = option.disabled = Boolean(option.value && school.value && !isAllowed(option));
+        }
+        if (select.selectedOptions[0]?.disabled) {
+            select.value = '';
+        }
+    }
+
+    function syncSchoolFilters() {
+        filterOptions(grade, option => schoolGrades[school.value]?.includes(Number(option.value)));
+        filterOptions(subject, option => !option.dataset.schools || option.dataset.schools.split(',').includes(school.value));
+    }
+
+    school.addEventListener('change', syncSchoolFilters);
+    syncSchoolFilters();
+
     const selectAll = document.getElementById('review-select-all');
     if (selectAll) {
         const rows = Array.from(document.querySelectorAll('#review-copy-form input[name="question_ids[]"]'));

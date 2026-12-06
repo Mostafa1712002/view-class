@@ -223,6 +223,7 @@ return [
     'access_approve' => 'Approve',
     'access_reject' => 'Reject',
     'access_pending' => 'Awaiting approval',
+    'owner_tab_admin_hint' => 'Schools send access requests from this tab using a school admin account; they appear under «Awwal Plus access requests» for approval.',
     'action_request_access' => 'Request access',
     'action_copy_from_owner' => 'Copy to my school',
     'access_only_owner' => 'Requests apply only to Al-Awwal banks.',

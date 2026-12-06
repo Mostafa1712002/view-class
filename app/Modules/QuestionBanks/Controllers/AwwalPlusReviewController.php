@@ -4,6 +4,7 @@ namespace App\Modules\QuestionBanks\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\BankQuestion;
+use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use Illuminate\Http\RedirectResponse;
@@ -29,11 +30,17 @@ final class AwwalPlusReviewController extends Controller
             'copied' => ['nullable', 'in:all,not_copied'],
         ]);
         $questions = $this->banks->reviewQuestions($filters);
+        $schools = $this->banks->reviewSchools();
+        $schoolGrades = $schools->mapWithKeys(fn ($school) => [
+            $school->id => array_keys(array_filter(StandardGrades::all(),
+                fn ($grade) => $school->stage === null || $grade['level'] === $school->stage)),
+        ]);
 
         return view('admin.question-banks.owner-review', [
             'questions' => $questions,
             'filters' => $filters,
-            'schools' => $this->banks->reviewSchools(),
+            'schools' => $schools,
+            'schoolGrades' => $schoolGrades,
             'subjects' => $this->banks->reviewSubjects(),
             'types' => BankQuestion::TYPES,
             'grades' => __('question_banks.grades'),

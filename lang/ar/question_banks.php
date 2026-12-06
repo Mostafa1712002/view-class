@@ -267,6 +267,7 @@ return [
     'access_approve' => 'قبول',
     'access_reject' => 'رفض',
     'access_pending' => 'بانتظار الموافقة',
+    'owner_tab_admin_hint' => 'طلب الوصول يُرسَل من حساب مدير المدرسة من هذا التبويب، ويظهر هنا في «طلبات الوصول لبنوك الأول بلس» للموافقة أو الرفض.',
     'action_request_access' => 'طلب الوصول',
     'action_copy_from_owner' => 'نسخ إلى مدرستي',
     'access_only_owner' => 'الطلب متاح فقط لبنوك الأول بلس.',

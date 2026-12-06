@@ -7,6 +7,7 @@ use App\Models\QuestionBank;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
+use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -320,12 +321,19 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
         if (! empty($filters['subject_id'])) {
             $subjectId = $filters['subject_id'];
-            $query->where(fn (Builder $questions) => $questions->where('subject_id', $subjectId)
-                ->orWhereHas('bank.subjects', fn (Builder $subjects) => $subjects->whereKey($subjectId)));
+            $name = Subject::whereKey($subjectId)->value('name');
+            $subjectIds = $name === null ? [$subjectId] : Subject::pluck('name', 'id')
+                ->filter(fn ($subjectName) => trim($subjectName) === trim($name))->keys()->all();
+            $query->where(fn (Builder $questions) => $questions->whereIn('subject_id', $subjectIds)
+                ->orWhereHas('bank.subjects', fn (Builder $subjects) => $subjects->whereKey($subjectIds)));
         }
 
-        if (! empty($filters['grade'])) {
-            $grade = $filters['grade'];
+        $grade = $filters['grade'] ?? null;
+        $stage = $grade && ! empty($filters['school_id'])
+            ? School::whereKey($filters['school_id'])->value('stage')
+            : null;
+
+        if ($grade && ($stage === null || $stage === StandardGrades::level((int) $grade))) {
             $query->where(function (Builder $questions) use ($grade) {
                 $questions->whereHas('bank', fn (Builder $bank) => $bank->where('grade_level', $grade));
                 if (Schema::hasColumn('grades', 'number')) {
@@ -410,7 +418,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         $bankIds = $this->reviewableQuestions()->select('question_bank_id');
 
         return School::whereIn('id', QuestionBank::whereIn('id', $bankIds)->select('school_id'))
-            ->orderBy('name')->get(['id', 'name']);
+            ->orderBy('name')->get(['id', 'name', 'stage']);
     }
 
     public function reviewSubjects(): Collection
@@ -418,10 +426,23 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         $bankSubjects = DB::table('question_bank_subjects')->select('subject_id')
             ->whereIn('question_bank_id', $this->reviewableQuestions()->select('question_bank_id'));
 
-        return Subject::where(fn (Builder $subjects) => $subjects
+        $reviewNames = Subject::where(fn (Builder $subjects) => $subjects
             ->whereIn('id', $this->reviewableQuestions()->select('subject_id'))
             ->orWhereIn('id', $bankSubjects))
-            ->orderBy('name')->get(['id', 'name']);
+            ->pluck('name')->map(fn ($name) => trim($name))->flip();
+
+        return Subject::orderBy('id')->get(['id', 'name', 'school_id'])
+            ->groupBy(fn (Subject $subject) => trim($subject->name))
+            ->intersectByKeys($reviewNames)
+            ->map(function (Collection $subjects) {
+                $schoolIds = $subjects->pluck('school_id');
+                $subject = $subjects->first();
+                $subject->name = trim($subject->name);
+                $subject->school_ids = $schoolIds->containsStrict(null) ? '' : $schoolIds->unique()->implode(',');
+
+                return $subject;
+            })
+            ->sortBy('name')->values();
     }
 
     public function reviewerCandidates(): Collection

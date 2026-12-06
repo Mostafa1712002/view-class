@@ -438,6 +438,9 @@
     </div>
 
     {{-- Table --}}
+    @if($isSuperAdmin && $activeTab === 'owner')
+        <p class="text-muted small mb-2">@lang('question_banks.owner_tab_admin_hint')</p>
+    @endif
     <div class="qb-surface">
         <div class="table-responsive">
             <table class="table qb-table">
@@ -521,6 +524,26 @@
                                    title="@lang('question_banks.action_view_questions')">
                                     <x-svg-icon name="eye-fill" :size="16" class="ic-info" />
                                 </a>
+                                @if($bank->is_owner_bank && ! $isSuperAdmin)
+                                    @if(in_array($bank->id, $approvedOwnerBankIds ?? []))
+                                        <form action="{{ route('admin.question-banks.copy-from-owner', $bank->id) }}" method="POST"
+                                              onsubmit="return confirm('@lang('question_banks.confirm_copy_to_school')')">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-outline-success text-nowrap">
+                                                <x-svg-icon name="files" :size="16" /> @lang('question_banks.action_copy_from_owner')
+                                            </button>
+                                        </form>
+                                    @elseif(in_array($bank->id, $pendingOwnerBankIds ?? []))
+                                        <span class="qb-pill source text-nowrap">@lang('question_banks.access_pending')</span>
+                                    @else
+                                        <form action="{{ route('admin.question-banks.access-request', $bank->id) }}" method="POST">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-outline-primary text-nowrap">
+                                                <x-svg-icon name="unlock-fill" :size="16" /> @lang('question_banks.action_request_access')
+                                            </button>
+                                        </form>
+                                    @endif
+                                @endif
                                 @if($canEdit)
                                 <a href="{{ route('admin.question-banks.edit', $bank->id) }}"
                                    class="qb-action-btn edit"
