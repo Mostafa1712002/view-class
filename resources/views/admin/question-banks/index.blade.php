@@ -288,11 +288,6 @@
             <x-svg-icon name="inbox" :size="16" /> @lang('question_banks.access_requests_title')
         </a>
         @endif
-        @unless(auth()->user()?->isTeacher())
-        <a class="btn-gold" href="{{ route('admin.question-banks.create') }}">
-            <x-svg-icon name="plus-lg" :size="16" /> @lang('question_banks.add')
-        </a>
-        @endunless
     </div>
 </div>
 

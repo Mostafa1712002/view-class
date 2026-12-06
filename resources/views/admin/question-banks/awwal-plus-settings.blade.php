@@ -61,10 +61,20 @@
             <form method="POST" action="{{ route('admin.question-banks.awwal-plus-settings.reviewers') }}">
                 @csrf
                 @method('PUT')
+                <label for="awwal-job-title-filter" class="form-label">@lang('question_banks.awwal_plus_settings.job_title')</label>
+                <select class="form-control mb-2" id="awwal-job-title-filter">
+                    <option value="">@lang('question_banks.awwal_plus_settings.all_job_titles')</option>
+                    @foreach($jobTitles as $jobTitle)
+                        <option value="{{ $jobTitle->id }}">{{ $jobTitle->name_ar }}</option>
+                    @endforeach
+                </select>
                 <select class="form-control select2" id="awwal-reviewers" name="reviewer_ids[]" aria-describedby="awwal-reviewers-hint" multiple>
                     @foreach($staff as $member)
-                        <option value="{{ $member->id }}" @selected($member->is_awwal_plus_reviewer)>
+                        <option value="{{ $member->id }}" data-job-title="{{ $member->job_title_id }}" @selected($member->is_awwal_plus_reviewer)>
                             {{ $member->name ?: $member->username }} — {{ $member->school?->name_ar ?: ($member->school?->name ?? '—') }}
+                            @if($member->jobTitle?->name_ar)
+                                — {{ $member->jobTitle->name_ar }}
+                            @endif
                         </option>
                     @endforeach
                 </select>
@@ -81,6 +91,23 @@ document.getElementById('awwal-school-search').addEventListener('input', functio
     const term = this.value.trim().toLocaleLowerCase();
     document.querySelectorAll('#awwal-school-rows tr').forEach(function (row) {
         row.hidden = !row.textContent.toLocaleLowerCase().includes(term);
+    });
+});
+
+jQuery(function ($) {
+    const reviewers = $('#awwal-reviewers');
+    const allOptions = reviewers.find('option').clone();
+
+    $('#awwal-job-title-filter').on('change', function () {
+        const jobTitle = this.value;
+        const selected = new Set(reviewers.val());
+        const options = allOptions.filter(function () {
+            return !jobTitle || this.dataset.jobTitle === jobTitle || selected.has(this.value);
+        }).clone().each(function () {
+            this.selected = selected.has(this.value);
+        });
+
+        reviewers.empty().append(options).trigger('change');
     });
 });
 </script>

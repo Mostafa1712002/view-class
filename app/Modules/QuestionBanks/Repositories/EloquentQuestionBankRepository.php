@@ -405,14 +405,28 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         return School::with('educationalCompany')->orderBy('name')->get();
     }
 
+    public function reviewSchools(): Collection
+    {
+        $bankIds = $this->reviewableQuestions()->select('question_bank_id');
+
+        return School::whereIn('id', QuestionBank::whereIn('id', $bankIds)->select('school_id'))
+            ->orderBy('name')->get(['id', 'name']);
+    }
+
     public function reviewSubjects(): Collection
     {
-        return Subject::orderBy('name')->get(['id', 'name']);
+        $bankSubjects = DB::table('question_bank_subjects')->select('subject_id')
+            ->whereIn('question_bank_id', $this->reviewableQuestions()->select('question_bank_id'));
+
+        return Subject::where(fn (Builder $subjects) => $subjects
+            ->whereIn('id', $this->reviewableQuestions()->select('subject_id'))
+            ->orWhereIn('id', $bankSubjects))
+            ->orderBy('name')->get(['id', 'name']);
     }
 
     public function reviewerCandidates(): Collection
     {
-        return User::with('school')->whereHas('roles', fn (Builder $roles) => $roles
+        return User::with(['school', 'jobTitle'])->whereHas('roles', fn (Builder $roles) => $roles
             ->whereIn('slug', ['super-admin', 'school-admin', 'teacher']))->orderBy('name')->get();
     }
 

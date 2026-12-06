@@ -17,9 +17,12 @@ final class AwwalPlusSettingsController extends Controller
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
 
+        $staff = $this->banks->reviewerCandidates();
+
         return view('admin.question-banks.awwal-plus-settings', [
             'schools' => $this->banks->settingsSchools(),
-            'staff' => $this->banks->reviewerCandidates(),
+            'staff' => $staff,
+            'jobTitles' => $staff->pluck('jobTitle')->filter()->unique('id')->sortBy('name_ar'),
         ]);
     }
 

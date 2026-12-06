@@ -83,6 +83,8 @@
                             <tr>
                                 <td>
                                     <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
+                                           data-subject="{{ $question->subject_id ?: ($question->bank->subjects->first()?->id ?? '') }}"
+                                           data-grade="{{ $question->grade_id ?? $question->bank->grade_level ?? '' }}"
                                            aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
                                 </td>
                                 <td>
@@ -162,6 +164,9 @@
     if (selectAll) {
         const rows = Array.from(document.querySelectorAll('#review-copy-form input[name="question_ids[]"]'));
         const copy = document.getElementById('review-copy');
+        const mixedSelection = @json(__('question_banks.awwal_plus_review.mixed_selection'));
+        const sameGroup = (row, reference) => row.dataset.subject === reference.dataset.subject
+            && row.dataset.grade === reference.dataset.grade;
         function syncSelection() {
             const selected = rows.filter(row => row.checked).length;
             selectAll.checked = selected === rows.length;
@@ -169,10 +174,20 @@
             copy.disabled = selected === 0;
         }
         selectAll.addEventListener('change', () => {
-            rows.forEach(row => { row.checked = selectAll.checked; });
+            const reference = rows.find(row => row.checked) || rows[0];
+            rows.forEach(row => { row.checked = selectAll.checked && sameGroup(row, reference); });
+            if (selectAll.checked && rows.some(row => !row.checked)) {
+                alert(mixedSelection);
+            }
             syncSelection();
         });
-        rows.forEach(row => row.addEventListener('change', syncSelection));
+        rows.forEach(row => row.addEventListener('change', () => {
+            if (row.checked && rows.some(other => other.checked && !sameGroup(row, other))) {
+                row.checked = false;
+                alert(mixedSelection);
+            }
+            syncSelection();
+        }));
         syncSelection();
     }
 

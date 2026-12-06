@@ -33,7 +33,7 @@ final class AwwalPlusReviewController extends Controller
         return view('admin.question-banks.owner-review', [
             'questions' => $questions,
             'filters' => $filters,
-            'schools' => $this->banks->settingsSchools(),
+            'schools' => $this->banks->reviewSchools(),
             'subjects' => $this->banks->reviewSubjects(),
             'types' => BankQuestion::TYPES,
             'grades' => __('question_banks.grades'),
@@ -61,6 +61,16 @@ final class AwwalPlusReviewController extends Controller
             'question_ids.*' => ['required', 'integer', 'min:1'],
             'destination_bank_id' => ['required', 'integer'],
         ]);
+        $selectionGroups = BankQuestion::with('bank.subjects')->whereKey($data['question_ids'])->get()
+            ->map(fn (BankQuestion $question) => [
+                (string) ($question->subject_id ?: ($question->bank?->subjects->first()?->id ?? '')),
+                (string) ($question->grade_id ?? $question->bank?->grade_level ?? ''),
+            ])->uniqueStrict();
+
+        if ($selectionGroups->count() > 1) {
+            return back()->withErrors(['question_ids' => __('question_banks.awwal_plus_review.mixed_selection')]);
+        }
+
         $destination = $this->banks->findReviewDestination($data['destination_bank_id']);
         abort_if(! $destination, 422, __('question_banks.awwal_plus_review.invalid_destination'));
 

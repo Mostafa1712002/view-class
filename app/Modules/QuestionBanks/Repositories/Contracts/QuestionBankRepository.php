@@ -70,6 +70,8 @@ interface QuestionBankRepository
 
     public function settingsSchools(): Collection;
 
+    public function reviewSchools(): Collection;
+
     public function reviewSubjects(): Collection;
 
     public function reviewerCandidates(): Collection;
