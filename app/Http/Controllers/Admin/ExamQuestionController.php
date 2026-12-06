@@ -201,7 +201,7 @@ class ExamQuestionController extends Controller
             })
             ->orderBy('name_ar')
             ->get();
-        // «الأول بلس» banks stay listed but locked until the school is allowed/approved.
+        // «الأول بلس» banks stay listed but locked until the school has permission.
         $access = new AwwalPlusAccess;
         $schoolId = $this->resolveExamSchool($exam);
         $banks->each(fn ($bank) => $bank->setAttribute('locked', ! $access->canUseBank(auth()->user(), $bank, $schoolId)));
@@ -256,11 +256,13 @@ class ExamQuestionController extends Controller
 
         $access = new AwwalPlusAccess;
         $schoolId = $this->resolveExamSchool($exam);
-        $banks = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->get(['id', 'semester_id', 'is_owner_bank'])
-            ->filter(fn ($bank) => $access->canUseBank(auth()->user(), $bank, $schoolId));
-        if ($banks->isEmpty()) {
+        $matchingBanks = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->get(['id', 'semester_id', 'is_owner_bank']);
+        if ($matchingBanks->isEmpty()) {
             return back()->withInput()->withErrors(['bank_ids' => 'البنوك المختارة غير متاحة لهذا الاختبار.']);
         }
+
+        $banks = $matchingBanks->filter(fn ($bank) => $access->canUseBank(auth()->user(), $bank, $schoolId));
+        abort_if($banks->isEmpty(), 403, __('question_banks.access_not_granted'));
 
         $chosenWeeks = collect($data['weeks'] ?? []);
         $weekTerms = StudyWeek::whereIn('id', $chosenWeeks->flatten()->unique())->pluck('academic_term_id', 'id');

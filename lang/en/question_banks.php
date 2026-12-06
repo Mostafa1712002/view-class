@@ -233,7 +233,6 @@ return [
     'access_reject' => 'Reject',
     'access_pending' => 'Awaiting approval',
     'action_request_access' => 'Request access',
-    'action_copy_from_owner' => 'Copy to my school',
     'access_only_owner' => 'Requests apply only to Al-Awwal banks.',
     'access_not_granted' => 'Your access to this bank has not been approved yet.',
     'flash_access_requested' => 'Access request sent, awaiting the owner\'s approval.',

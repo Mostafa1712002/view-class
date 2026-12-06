@@ -277,7 +277,6 @@ return [
     'access_reject' => 'رفض',
     'access_pending' => 'بانتظار الموافقة',
     'action_request_access' => 'طلب الوصول',
-    'action_copy_from_owner' => 'نسخ إلى مدرستي',
     'access_only_owner' => 'الطلب متاح فقط لبنوك الأول بلس.',
     'access_not_granted' => 'لم تتم الموافقة على وصولك لهذا البنك بعد.',
     'flash_access_requested' => 'تم إرسال طلب الوصول، بانتظار موافقة المالك.',

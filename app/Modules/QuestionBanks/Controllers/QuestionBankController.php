@@ -17,6 +17,7 @@ use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -46,20 +47,17 @@ class QuestionBankController extends Controller
 
         $vocab = $this->vocabulary();
 
-        // Owner-bank access state for a school-admin (drives request/copy buttons).
-        $approvedOwnerBankIds = [];
+        // Pending owner-bank requests drive the request-access buttons.
         $pendingOwnerBankIds = [];
         $user = auth()->user();
         if ($user && ! $user->isSuperAdmin() && $schoolId) {
-            $reqs = QuestionBankAccessRequest::where('school_id', $schoolId)->get(['question_bank_id', 'status']);
-            $approvedOwnerBankIds = $reqs->where('status', 'approved')->pluck('question_bank_id')->all();
-            $pendingOwnerBankIds = $reqs->where('status', 'pending')->pluck('question_bank_id')->all();
+            $pendingOwnerBankIds = QuestionBankAccessRequest::where('school_id', $schoolId)
+                ->where('status', 'pending')->pluck('question_bank_id')->all();
         }
 
         return view('admin.question-banks.index', [
             'banks'        => $banks,
             'stats'        => $stats,
-            'approvedOwnerBankIds' => $approvedOwnerBankIds,
             'pendingOwnerBankIds'  => $pendingOwnerBankIds,
             'schoolAddsAwwalPlus'  => (new AwwalPlusAccess)->schoolAllowed($schoolId),
             'filters'      => $filters,
@@ -481,7 +479,13 @@ class QuestionBankController extends Controller
         $decision = $request->validate(['decision' => ['required', 'in:approved,rejected']])['decision'];
         $req = QuestionBankAccessRequest::with('bank')->findOrFail($requestId);
 
-        $req->update(['status' => $decision, 'decided_by' => auth()->id(), 'decided_at' => now()]);
+        DB::transaction(function () use ($req, $decision) {
+            $req->update(['status' => $decision, 'decided_by' => auth()->id(), 'decided_at' => now()]);
+
+            if ($decision === 'approved') {
+                School::whereKey($req->school_id)->update(['can_add_awwal_plus' => true]);
+            }
+        });
 
         $admins = User::where('school_id', $req->school_id)
             ->whereHas('roles', fn ($r) => $r->where('slug', 'school-admin'))
@@ -491,23 +495,6 @@ class QuestionBankController extends Controller
         }
 
         return redirect()->back()->with('success', __('question_banks.flash_access_decided'));
-    }
-
-    /** School copies from an owner bank — gated by an approved access request. */
-    public function copyFromOwner(Request $request, int $bankId): RedirectResponse
-    {
-        $schoolId = $this->activeSchoolId();
-        abort_if(! $schoolId, 403);
-
-        $bank = QuestionBank::findOrFail($bankId);
-        abort_unless($bank->is_owner_bank, 422);
-        abort_unless($this->banks->hasApprovedAccess($bank->id, $schoolId), 403, __('question_banks.access_not_granted'));
-
-        $copy = $this->banks->copyToSchool($bank, $schoolId, auth()->id());
-
-        return redirect()
-            ->route('admin.question-banks.edit', $copy->id)
-            ->with('success', __('question_banks.flash_copied'));
     }
 
     /** @return \Illuminate\Support\Collection<int,User> */

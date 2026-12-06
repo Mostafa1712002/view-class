@@ -2,14 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicTerm;
+use App\Models\AcademicYear;
+use App\Models\ClassRoom;
 use App\Models\EducationalCompany;
+use App\Models\Exam;
 use App\Models\Permission;
+use App\Models\QuestionBankAccessRequest;
 use App\Models\QuestionImportBatch;
 use App\Models\School;
+use App\Models\Section;
 use App\Models\Subject;
 use App\Models\User;
 use App\Modules\QuestionBankCore\Models\Passage;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Tests\Concerns\BuildsAwwalPlusFixtures;
 use Tests\TestCase;
 
@@ -30,15 +36,13 @@ class AwwalPlusPermissionsTest extends TestCase
         $this->actingAs($admin);
 
         $this->get(route($questionRoutes.'index', $bank))->assertForbidden();
-        DB::table('question_bank_access_requests')->insert([
+        QuestionBankAccessRequest::create([
             'question_bank_id' => $bank->id,
             'school_id' => $admin->school_id,
             'requested_by' => $admin->id,
             'status' => 'approved',
         ]);
-        $this->get(route($questionRoutes.'index', $bank))->assertOk()
-            ->assertDontSee(route($questionRoutes.'create', $bank))
-            ->assertDontSee(route($questionRoutes.'edit', [$bank, $question]));
+        $this->get(route($questionRoutes.'index', $bank))->assertForbidden();
         $this->get(route($questionRoutes.'create', $bank))->assertForbidden();
         $this->post(route($questionRoutes.'store', $bank), $payload)->assertForbidden();
         $this->post(route($questionRoutes.'duplicate', [$bank, $question]))->assertForbidden();
@@ -57,7 +61,93 @@ class AwwalPlusPermissionsTest extends TestCase
         $this->assertSame(1, $bank->questions()->count());
     }
 
-    public function test_allowed_school_can_add_owner_questions_and_edit_its_own(): void
+    public function test_owner_bank_list_and_exam_picker_respect_the_school_permission(): void
+    {
+        $school = School::factory()->create();
+        $admin = $this->createSchoolAdmin($school);
+        $bank = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public', 'status' => 'active']);
+        $question = $this->question($bank, $admin, ['status' => 'approved', 'difficulty' => 1]);
+        $year = AcademicYear::factory()->for($school)->create();
+        $term = AcademicTerm::create(['academic_year_id' => $year->id, 'name' => 'الفصل الأول']);
+        $class = ClassRoom::factory()->for(Section::factory()->for($school), 'section')->for($year)->create();
+        $exam = Exam::factory()->create([
+            'class_id' => $class->id,
+            'subject_id' => Subject::factory()->for($school),
+            'academic_year_id' => $year->id,
+            'semester_id' => $term->id,
+        ]);
+        $accessRequest = QuestionBankAccessRequest::create([
+            'question_bank_id' => $bank->id,
+            'school_id' => $school->id,
+            'requested_by' => $admin->id,
+            'status' => 'approved',
+        ]);
+        $listUrl = route('admin.question-banks.index', ['tab' => 'owner']);
+        $questionsUrl = route('admin.question-banks.questions.index', $bank);
+        $requestUrl = route('admin.question-banks.access-request', $bank);
+        $pickerUrl = route('admin.exams.questions.bank-picker', $exam);
+        $addUrl = route('admin.exams.questions.add-from-bank', $exam);
+        $selection = ['bank_ids' => [$bank->id], 'count' => 1, 'easy' => 100, 'medium' => 0, 'hard' => 0];
+
+        $this->actingAs($admin)->get($listUrl)->assertOk()
+            ->assertSee($bank->name_ar)->assertSee($requestUrl)
+            ->assertDontSee($questionsUrl)->assertDontSee('copy-from-owner');
+        $accessRequest->update(['status' => 'pending']);
+        $this->get($listUrl)->assertOk()->assertSee(__('question_banks.access_pending'))->assertDontSee($requestUrl);
+        $accessRequest->update(['status' => 'approved']);
+
+        $this->get($questionsUrl)->assertForbidden();
+        $this->get($pickerUrl)->assertOk()->assertViewHas('ownerLocked', true);
+        $this->post($addUrl, $selection)->assertForbidden();
+        $this->assertSame(0, $exam->questions()->count());
+
+        $school->update(['can_add_awwal_plus' => true]);
+        $this->get($listUrl)->assertOk()->assertSee($questionsUrl)
+            ->assertDontSee($requestUrl)->assertDontSee(__('question_banks.access_pending'))->assertDontSee('copy-from-owner');
+        $this->get($pickerUrl)->assertOk()->assertViewHas('ownerLocked', false);
+        $this->post($addUrl, $selection)->assertSessionHasNoErrors();
+        $this->assertEquals($question->id, $exam->questions()->sole()->source_bank_question_id);
+    }
+
+    public function test_super_admin_approval_sets_the_school_permission(): void
+    {
+        Notification::fake();
+        $school = School::factory()->create();
+        $admin = $this->createSchoolAdmin($school);
+        $bank = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public']);
+        $accessRequest = QuestionBankAccessRequest::create([
+            'question_bank_id' => $bank->id,
+            'school_id' => $school->id,
+            'requested_by' => $admin->id,
+            'status' => 'pending',
+        ]);
+        $url = route('admin.question-banks.access-requests.decide', $accessRequest);
+
+        $this->actingAs($admin)->post($url, ['decision' => 'approved'])->assertForbidden();
+        $this->assertFalse($school->fresh()->can_add_awwal_plus);
+
+        $this->actingAs($this->createSuperAdmin())->post($url, ['decision' => 'rejected'])->assertRedirect();
+        $this->assertFalse($school->fresh()->can_add_awwal_plus);
+
+        $this->post($url, ['decision' => 'approved'])->assertRedirect();
+        $this->assertSame('approved', $accessRequest->fresh()->status);
+        $this->assertTrue($school->fresh()->can_add_awwal_plus);
+
+        $this->post($url, ['decision' => 'rejected'])->assertRedirect();
+        $this->assertTrue($school->fresh()->can_add_awwal_plus);
+    }
+
+    public function test_copy_from_owner_endpoint_is_removed(): void
+    {
+        $admin = $this->createSchoolAdmin(School::factory()->create(['can_add_awwal_plus' => true]));
+        $bank = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public']);
+
+        $response = $this->actingAs($admin)->post('/admin/question-banks/'.$bank->id.'/copy-from-owner');
+
+        $this->assertContains($response->status(), [404, 405]);
+    }
+
+    public function test_allowed_school_can_view_owner_questions_add_questions_and_edit_its_own(): void
     {
         $admin = $this->createSchoolAdmin(School::factory()->create(['can_add_awwal_plus' => true]));
         $this->grantQuestionPermissions($admin, ['create']);
@@ -68,7 +158,8 @@ class AwwalPlusPermissionsTest extends TestCase
         $payload = ['type' => 'essay', 'body_ar' => 'School question'];
         $routes = 'admin.question-banks.questions.';
 
-        $this->actingAs($admin)->post(route($routes.'store', $owner), $payload)
+        $this->actingAs($admin)->get(route($routes.'index', $owner))->assertOk();
+        $this->post(route($routes.'store', $owner), $payload)
             ->assertRedirect(route($routes.'index', $owner));
         $ownQuestion = $owner->questions()->where('created_by', $admin->id)->sole();
         $this->assertSame('School question', $ownQuestion->body_ar);

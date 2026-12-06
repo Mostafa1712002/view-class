@@ -548,7 +548,6 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::post('question-banks/access-requests/{requestId}/decide', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'decideAccessRequest'])->name('question-banks.access-requests.decide');
     Route::post('question-banks/{bankId}/questions/copy', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'copyQuestions'])->name('question-banks.questions.copy');
     Route::post('question-banks/{bankId}/access-request', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'requestAccess'])->name('question-banks.access-request');
-    Route::post('question-banks/{bankId}/copy-from-owner', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'copyFromOwner'])->name('question-banks.copy-from-owner');
 
     // Retired duplicate "إدارة المواد / class-periods" tab — consolidated into الحصص (/admin/lessons).
     // Keep the old URLs alive as redirects so bookmarks/links don't 404.

@@ -516,23 +516,15 @@
                         </td>
                         <td data-label="@lang('question_banks.col_actions')" class="actions-cell text-{{ $isRtl ? 'start' : 'end' }}">
                             <div class="qb-actions">
-                                @if(! $bank->is_owner_bank || $isSuperAdmin || ($schoolAddsAwwalPlus ?? false) || in_array($bank->id, $approvedOwnerBankIds ?? []))
+                                @if(! $bank->is_owner_bank || $isSuperAdmin || $schoolAddsAwwalPlus)
                                 <a href="{{ route('admin.question-banks.questions.index', $bank->id) }}"
                                    class="qb-action-btn view"
                                    title="@lang('question_banks.action_view_questions')">
                                     <x-svg-icon name="eye-fill" :size="16" class="ic-info" />
                                 </a>
                                 @endif
-                                @if($bank->is_owner_bank && ! $isSuperAdmin)
-                                    @if(in_array($bank->id, $approvedOwnerBankIds ?? []))
-                                        <form action="{{ route('admin.question-banks.copy-from-owner', $bank->id) }}" method="POST"
-                                              onsubmit="return confirm('@lang('question_banks.confirm_copy_to_school')')">
-                                            @csrf
-                                            <button type="submit" class="btn btn-sm btn-outline-success text-nowrap">
-                                                <x-svg-icon name="files" :size="16" /> @lang('question_banks.action_copy_from_owner')
-                                            </button>
-                                        </form>
-                                    @elseif(in_array($bank->id, $pendingOwnerBankIds ?? []))
+                                @if($bank->is_owner_bank && ! $isSuperAdmin && ! $schoolAddsAwwalPlus)
+                                    @if(in_array($bank->id, $pendingOwnerBankIds))
                                         <span class="qb-pill source text-nowrap">@lang('question_banks.access_pending')</span>
                                     @else
                                         <form action="{{ route('admin.question-banks.access-request', $bank->id) }}" method="POST">
@@ -551,7 +543,7 @@
                                 </a>
                                 @endif
                                 @if($bank->is_owner_bank)
-                                    {{-- Owner banks: request/copy are inline above, so no extra-actions menu --}}
+                                    {{-- Owner banks: access requests are inline above, so no extra-actions menu --}}
                                     @if($canEdit)
                                         <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
                                               onsubmit="return confirm('@lang('question_banks.confirm_delete')');">

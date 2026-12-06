@@ -84,7 +84,4 @@ interface QuestionBankRepository
 
     /** @return array{copied:int, duplicates:int, passages:int} */
     public function copyQuestions(array $questionIds, QuestionBank $dest, int $userId, ?int $srcBankId = null): array;
-
-    /** True when $schoolId has an APPROVED access request for owner bank $bankId. */
-    public function hasApprovedAccess(int $bankId, int $schoolId): bool;
 }

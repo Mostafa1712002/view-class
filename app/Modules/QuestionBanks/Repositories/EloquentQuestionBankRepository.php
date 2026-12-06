@@ -556,15 +556,6 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         });
     }
 
-    public function hasApprovedAccess(int $bankId, int $schoolId): bool
-    {
-        return DB::table('question_bank_access_requests')
-            ->where('question_bank_id', $bankId)
-            ->where('school_id', $schoolId)
-            ->where('status', 'approved')
-            ->exists();
-    }
-
     private function withoutNulls(array $payload): array
     {
         return array_filter($payload, static fn ($v) => $v !== null && $v !== '');

@@ -18,8 +18,8 @@ final class AwwalPlusAccess
     }
 
     /**
-     * View questions / use them in exams. A «الأول بلس» bank is open only to a super-admin, a school
-     * allowed to add to it, or a school whose access request was approved (view + use, never edit).
+     * View questions or use them in exams. A «الأول بلس» bank is open only to a super-admin
+     * or a user whose school has the «الأول بلس» permission.
      */
     public function canUseBank(?User $user, QuestionBank $bank, ?int $schoolId): bool
     {
@@ -27,9 +27,7 @@ final class AwwalPlusAccess
             return true;
         }
 
-        return $user !== null && ($this->schoolAllowed($schoolId) || ($schoolId !== null
-            && \Illuminate\Support\Facades\DB::table('question_bank_access_requests')->where('question_bank_id', $bank->id)
-                ->where('school_id', $schoolId)->where('status', 'approved')->exists()));
+        return $user !== null && $this->schoolAllowed($schoolId);
     }
 
     public function schoolAllowed(?int $schoolId): bool
