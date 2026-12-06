@@ -5,7 +5,7 @@
 
 @php
     $items   = collect($payload['items'] ?? [])->filter(fn($i) => ($i['status'] ?? 'active') !== 'disabled')->sortBy('sort_order')->values();
-    $levels  = collect($payload['levels'] ?? [])->sortBy('sort_order')->values();
+    $usesLevels = in_array($type, ['rubric', 'rating_scale'], true);
     $allowItemNotes = (bool) ($form?->setting('allow_item_notes', false));
     $allowGeneralNotes = (bool) ($form?->setting('allow_general_notes', true));
     // Single source of truth for "show the fill form vs. the read-only result".
@@ -194,7 +194,7 @@
                     @if ($type !== 'checklist')<span class="badge bg-secondary">{{ $item['weight'] }}%</span>@endif
                 </div>
                 <div class="ex-item-body">
-                    @if ($type === 'rubric')
+                    @if ($type === 'rubric' && !isset($indicatorWeights[$item['id']]))
                         @php $chosen = $responses['items'][$item['id']] ?? null; @endphp
                         @foreach ($levels as $lvl)
                             <div>@if($chosen===$lvl['id'])<i class="la la-check-circle text-success"></i>@else<i class="la la-circle text-muted"></i>@endif {{ $lvl['label'] }}</div>
@@ -233,7 +233,8 @@
                 @php
                     $iid = $item['id']; $nodeKey = 'item:'.$iid;
                     $meta = ($itemMeta ?? [])[$iid] ?? ['status'=>null,'has_evidence'=>false,'evidence_pending'=>false];
-                    $answered = $type === 'rubric' || $type === 'percentage'
+                    $criterionLevel = $type === 'rubric' && !isset($indicatorWeights[$iid]);
+                    $answered = $criterionLevel || $type === 'percentage'
                         ? array_key_exists($iid, $responses['items'] ?? [])
                         : collect($item['indicators'] ?? [])->contains(fn($ind) => array_key_exists($ind['id'], $responses['indicators'] ?? []));
                     $isLocked   = in_array($meta['status'], ['pending_review','approved'], true) || in_array($iid, $lockedItemIds ?? [], true);
@@ -245,7 +246,7 @@
                     if ($needsReview) $alerts[] = ['secondary', __('evaluation.execute.alerts.needs_review')];
                     if ($isLocked) $alerts[] = ['dark', __('evaluation.execute.alerts.locked')];
                 @endphp
-                <div class="ex-item">
+                <div class="ex-item" @if ($usesLevels) data-criterion-weight="{{ $item['weight'] }}" @endif>
                     <div class="ex-item-head d-flex justify-content-between align-items-center">
                         <span class="fw-bold">{{ $item['name'] }}
                             @if (!empty($item['is_required']))<span class="badge bg-danger">@lang('evaluation.execute.required_badge')</span>@endif
@@ -257,6 +258,9 @@
                         @if ($type !== 'checklist')<span class="badge bg-secondary">{{ $item['weight'] }}%</span>@endif
                     </div>
                     <div class="ex-item-body">
+                        @if ($usesLevels)
+                            <div class="ex-criterion-score fw-bold mb-2" aria-live="polite"></div>
+                        @endif
                         @if (!empty($item['description']))<p class="text-muted small">{{ $item['description'] }}</p>@endif
                         @if (!empty($alerts))
                             <div class="mb-2">
@@ -266,18 +270,16 @@
                             </div>
                         @endif
 
-                        @if ($type === 'rubric')
-                            @php $chosen = $responses['items'][$iid] ?? null; @endphp
+                        @if ($criterionLevel)
+                            @php $chosen = (int) old('items.'.$iid, $responses['items'][$iid] ?? 0); @endphp
                             <div class="ex-level-pick" data-item="{{ $iid }}">
                                 @foreach ($levels as $lvl)
                                     <label>
-                                        <input type="radio" name="items[{{ $iid }}]" value="{{ $lvl['id'] }}" data-rank="{{ $loop->iteration }}" @checked($chosen===$lvl['id'])>
+                                        <input type="radio" name="items[{{ $iid }}]" value="{{ $lvl['id'] }}" data-ratio="{{ $lvl['ratio'] }}" @checked($chosen===$lvl['id'])>
                                         <span>{{ $lvl['label'] }}</span>
                                     </label>
                                 @endforeach
                             </div>
-                            {{-- Evidence at item level for rubric --}}
-                            @include('admin.evaluation.execute._evidence', ['nodeType'=>'item','nodeId'=>$iid,'nodeKey'=>$nodeKey])
                         @elseif ($type === 'percentage')
                             @php $chosen = $responses['items'][$iid] ?? null; @endphp
                             <div class="d-flex align-items-center flex-wrap gap-2" style="max-width:420px;">
@@ -311,16 +313,22 @@
                                             <label class="btn btn-outline-danger" for="ind-{{ $indId }}-0">@lang('evaluation.execute.fields.not_met')</label>
                                         </div>
                                     @else
-                                        <select name="indicators[{{ $indId }}]" class="form-control form-control-sm" style="max-width:280px;">
+                                        @php $ans = (int) old('indicators.'.$indId, $ans); @endphp
+                                        <select name="indicators[{{ $indId }}]" class="form-control form-control-sm ex-indicator-level" data-weight="{{ $indicatorWeights[$iid][$indId] }}" style="max-width:280px;">
                                             <option value="">@lang('evaluation.execute.fields.pick_level')</option>
                                             @foreach ($levels as $lvl)
-                                                <option value="{{ $lvl['id'] }}" @selected($ans===$lvl['id'])>{{ $lvl['label'] }}</option>
+                                                <option value="{{ $lvl['id'] }}" data-ratio="{{ $lvl['ratio'] }}" @selected($ans===$lvl['id'])>{{ $lvl['label'] }}</option>
                                             @endforeach
                                         </select>
+                                        <div class="ex-indicator-score text-muted small mt-1" aria-live="polite"></div>
                                     @endif
                                     @include('admin.evaluation.execute._evidence', ['nodeType'=>'indicator','nodeId'=>$indId,'nodeKey'=>$indKey])
                                 </div>
                             @endforeach
+                        @endif
+
+                        @if ($type === 'rubric')
+                            @include('admin.evaluation.execute._evidence', ['nodeType'=>'item','nodeId'=>$iid,'nodeKey'=>$nodeKey])
                         @endif
 
                         @if ($allowItemNotes)
@@ -424,6 +432,40 @@ jQuery(function ($) {
         f.attr('action', f.data('base') + '/' + $(this).data('id'));
         f.appendTo('body').trigger('submit');
     });
+
+    var earnedOf = @json(__('evaluation.execute.fields.earned_of'));
+    var manual = @json(!empty($payload['form']['manual_level_percentages']));
+    function roundScore(earned) {
+        var cents = Math.abs(earned * 100);
+        return Math.sign(earned) * Math.round(cents + Number.EPSILON * cents) / 100;
+    }
+
+    function updateLevelScores() {
+        var $criterion = $(this);
+        var weight = Number($criterion.attr('data-criterion-weight'));
+        var ratio = Number($criterion.find('input[data-ratio]:checked').attr('data-ratio')) || 0;
+        var total = weight * ratio;
+
+        $criterion.find('.ex-indicator-level').each(function () {
+            var $select = $(this);
+            var share = Number($select.attr('data-weight'));
+            var ratio = Number($select.find(':selected').attr('data-ratio')) || 0;
+            var earned = share * ratio;
+            total += manual ? earned : roundScore(earned);
+            $select.siblings('.ex-indicator-score').text(earnedOf
+                .replace(':earned', roundScore(earned))
+                .replace(':max', roundScore(share)));
+        });
+
+        $criterion.find('.ex-criterion-score').text(earnedOf
+            .replace(':earned', roundScore(total))
+            .replace(':max', weight));
+    }
+
+    $('[data-criterion-weight]').each(updateLevelScores)
+        .on('change', 'input[data-ratio], .ex-indicator-level', function () {
+            updateLevelScores.call($(this).closest('[data-criterion-weight]')[0]);
+        });
 
     // Percentage items: live-update the calculated contribution (entered% × weight%).
     $(document).on('input', '.ex-pct', function () {

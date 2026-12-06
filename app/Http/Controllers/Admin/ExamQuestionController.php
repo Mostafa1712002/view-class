@@ -9,6 +9,7 @@ use App\Models\ExamQuestion;
 use App\Models\QuestionBank;
 use App\Models\StudyWeek;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\Request;
 
@@ -200,6 +201,11 @@ class ExamQuestionController extends Controller
             })
             ->orderBy('name_ar')
             ->get();
+        // «الأول بلس» banks stay listed but locked until the school is allowed/approved.
+        $access = new AwwalPlusAccess;
+        $schoolId = $this->resolveExamSchool($exam);
+        $banks->each(fn ($bank) => $bank->setAttribute('locked', ! $access->canUseBank(auth()->user(), $bank, $schoolId)));
+        $ownerLocked = ! $banks->where('is_owner_bank', true)->contains('locked', false);
 
         $weeksByTerm = StudyWeek::whereIn('academic_term_id', $banks->pluck('semester_id')->filter()->unique())
             ->orderBy('sort_order')->get(['id', 'academic_term_id', 'name'])->groupBy('academic_term_id');
@@ -215,7 +221,7 @@ class ExamQuestionController extends Controller
         $exam->load('subject:id,name', 'term:id,name');
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'weeksByTerm', 'weekCounts', 'routePrefix'));
+        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'weeksByTerm', 'weekCounts', 'routePrefix', 'ownerLocked'));
     }
 
     /**
@@ -248,7 +254,10 @@ class ExamQuestionController extends Controller
             return back()->withInput()->withErrors(['easy' => 'مجموع نسب المستويات يجب أن يساوي 100%.']);
         }
 
-        $banks = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->get(['id', 'semester_id']);
+        $access = new AwwalPlusAccess;
+        $schoolId = $this->resolveExamSchool($exam);
+        $banks = $this->matchingBanks($exam)->whereIn('id', $data['bank_ids'])->get(['id', 'semester_id', 'is_owner_bank'])
+            ->filter(fn ($bank) => $access->canUseBank(auth()->user(), $bank, $schoolId));
         if ($banks->isEmpty()) {
             return back()->withInput()->withErrors(['bank_ids' => 'البنوك المختارة غير متاحة لهذا الاختبار.']);
         }

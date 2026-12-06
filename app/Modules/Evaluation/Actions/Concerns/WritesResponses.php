@@ -5,12 +5,13 @@ namespace App\Modules\Evaluation\Actions\Concerns;
 use App\Models\Evaluation;
 use App\Models\EvaluationResponse;
 use App\Modules\Evaluation\Enums\FormType;
+use App\Modules\Evaluation\Scoring\Concerns\ReadsSnapshot;
 
 /**
  * Shared logic for persisting an evaluator's answers into EvaluationResponse rows
  * in the EXACT shape each scoring strategy requires:
  *
- *  - Rubric:       ONE row per ITEM      → indicator_id = NULL, level_id = chosen level.
+ *  - Rubric:       Level per indicator on new snapshots, per item on legacy snapshots.
  *  - Rating scale: ONE row per INDICATOR → indicator_id + level_id set.
  *  - Checklist:    ONE row per INDICATOR → indicator_id + checklist_value (bool).
  *
@@ -19,13 +20,15 @@ use App\Modules\Evaluation\Enums\FormType;
  */
 trait WritesResponses
 {
+    use ReadsSnapshot;
+
     /**
      * Re-write all responses for the evaluation from the submitted answers.
      * Validity is bounded by the FROZEN snapshot (unknown item/indicator/level
      * ids are ignored), never the live form.
      *
      * @param array $answers Raw request input:
-     *   - rubric:       ['items' => [itemId => levelId], 'item_notes' => [itemId => note]]
+     *   - legacy rubric: ['items' => [itemId => levelId], 'item_notes' => [itemId => note]]
      *   - rating_scale: ['indicators' => [indicatorId => levelId], 'item_notes' => [...]]
      *   - checklist:    ['indicators' => [indicatorId => '1'|'0'], 'item_notes' => [...]]
      */
@@ -41,20 +44,7 @@ trait WritesResponses
         $rows = [];
 
         if ($type === FormType::Rubric) {
-            $chosen = is_array($answers['items'] ?? null) ? $answers['items'] : [];
-            foreach ($items as $itemId => $item) {
-                $levelId = isset($chosen[$itemId]) ? (int) $chosen[$itemId] : null;
-                $note    = $this->note($itemNotes, $itemId);
-                if ($levelId === null && $note === null) {
-                    continue;
-                }
-                $rows[] = [
-                    'item_id'      => $itemId,
-                    'indicator_id' => null,
-                    'level_id'     => $levelId !== null && in_array($levelId, $levelIds, true) ? $levelId : null,
-                    'note'         => $note,
-                ];
-            }
+            $rows = $this->rubricResponseRows($snapshotPayload, $items, $levelIds, $answers);
         } elseif ($type === FormType::Percentage) {
             // One row per item; the evaluator's 0–100 percentage is stored on `score`.
             $chosen = is_array($answers['items'] ?? null) ? $answers['items'] : [];
@@ -107,6 +97,42 @@ trait WritesResponses
         foreach ($rows as $row) {
             EvaluationResponse::create(array_merge(['evaluation_id' => $evaluation->id], $row));
         }
+    }
+
+    protected function rubricResponseRows(array $payload, array $items, array $levelIds, array $answers): array
+    {
+        $itemLevels = (array) ($answers['items'] ?? []);
+        $indicatorLevels = (array) ($answers['indicators'] ?? []);
+        $itemNotes = (array) ($answers['item_notes'] ?? []);
+        $rows = [];
+
+        foreach ($items as $itemId => $item) {
+            $note = $this->note($itemNotes, $itemId);
+            $levelId = null;
+
+            if ($this->usesRubricIndicators($payload, $item)) {
+                foreach (array_keys($item['indicators']) as $indicatorId) {
+                    $rawLevel = $indicatorLevels[$indicatorId] ?? null;
+                    $chosen = is_scalar($rawLevel) ? (int) $rawLevel : 0;
+                    if (in_array($chosen, $levelIds, true)) {
+                        $rows[] = ['item_id' => $itemId, 'indicator_id' => $indicatorId, 'level_id' => $chosen];
+                    }
+                }
+            } elseif (isset($itemLevels[$itemId])) {
+                $levelId = (int) $itemLevels[$itemId];
+            }
+
+            if ($levelId !== null || $note !== null) {
+                $rows[] = [
+                    'item_id'      => $itemId,
+                    'indicator_id' => null,
+                    'level_id'     => in_array($levelId, $levelIds, true) ? $levelId : null,
+                    'note'         => $note,
+                ];
+            }
+        }
+
+        return $rows;
     }
 
     /**

@@ -519,11 +519,13 @@
                         </td>
                         <td data-label="@lang('question_banks.col_actions')" class="actions-cell text-{{ $isRtl ? 'start' : 'end' }}">
                             <div class="qb-actions">
+                                @if(! $bank->is_owner_bank || $isSuperAdmin || ($schoolAddsAwwalPlus ?? false) || in_array($bank->id, $approvedOwnerBankIds ?? []))
                                 <a href="{{ route('admin.question-banks.questions.index', $bank->id) }}"
                                    class="qb-action-btn view"
                                    title="@lang('question_banks.action_view_questions')">
                                     <x-svg-icon name="eye-fill" :size="16" class="ic-info" />
                                 </a>
+                                @endif
                                 @if($bank->is_owner_bank && ! $isSuperAdmin)
                                     @if(in_array($bank->id, $approvedOwnerBankIds ?? []))
                                         <form action="{{ route('admin.question-banks.copy-from-owner', $bank->id) }}" method="POST"

@@ -202,27 +202,15 @@ class SaveEvaluationDraft
         $rows = [];
 
         if ($type === FormType::Rubric) {
-            $chosen = is_array($answers['items'] ?? null) ? $answers['items'] : [];
-            foreach ($items as $itemId => $item) {
-                if (!isset($responsibleSet[$itemId])) {
-                    continue;
-                }
-                $levelId = isset($chosen[$itemId]) ? (int) $chosen[$itemId] : null;
-                $note    = $this->snapshotNote($itemNotes, $itemId);
-                if ($levelId === null && $note === null) {
-                    continue;
-                }
-                $rows[] = [
-                    'item_id'          => $itemId,
-                    'indicator_id'     => null,
-                    'level_id'         => $levelId !== null && in_array($levelId, $levelIds, true) ? $levelId : null,
-                    'note'             => $note,
-                    // Phase E metadata
+            $rows = $this->rubricResponseRows($payload, array_intersect_key($items, $responsibleSet), $levelIds, $answers);
+            foreach ($rows as &$row) {
+                $row += [
                     'filled_by'        => $userId,
-                    'responsible_role' => $itemRoleMap[$itemId] ?? null,
+                    'responsible_role' => $itemRoleMap[$row['item_id']] ?? null,
                     'item_status'      => 'draft',
                 ];
             }
+            unset($row);
         } elseif ($type === FormType::Percentage) {
             // One row per item; the evaluator's 0–100 percentage is stored on `score`.
             $chosen = is_array($answers['items'] ?? null) ? $answers['items'] : [];
@@ -369,15 +357,9 @@ class SaveEvaluationDraft
     protected function refreshCounters(Evaluation $evaluation): void
     {
         $evaluation->load('responses');
-        $itemIds      = $evaluation->responses->whereNull('indicator_id')->pluck('item_id')->filter()->unique();
         $indicatorIds = $evaluation->responses->whereNotNull('indicator_id')->pluck('indicator_id')->unique();
 
-        // Rubric records per item; rating/checklist record per indicator. Count
-        // the distinct answered nodes so the progress UI is meaningful either way.
-        $itemsAnswered = $itemIds->count() ?: $evaluation->responses
-            ->whereNotNull('indicator_id')->pluck('item_id')->filter()->unique()->count();
-
-        $evaluation->items_completed      = $itemsAnswered;
+        $evaluation->items_completed      = $evaluation->responses->pluck('item_id')->filter()->unique()->count();
         $evaluation->indicators_completed = $indicatorIds->count();
         $evaluation->evidence_count       = $evaluation->evidences()->count();
     }

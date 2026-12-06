@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Task 2 + Task 3 — create or update an evaluation form, syncing its performance
- * levels according to the form type (rubric/rating use levels; checklist uses none).
+ * levels according to the form type.
  */
 class SaveEvaluationForm
 {
@@ -23,19 +23,19 @@ class SaveEvaluationForm
         return DB::transaction(function () use ($form, $data, $schoolId, $userId) {
             $isNew    = $form === null;
             $settings = (array) ($data['settings'] ?? []);
-            $type     = $data['type'];
+            $type     = FormType::from($data['type']);
 
             $payload = [
                 'title'                    => $data['title'],
                 'description'              => $data['description'] ?? null,
                 'internal_notes'           => $data['internal_notes'] ?? null,
-                'type'                     => $type,
+                'type'                     => $type->value,
                 'usage_domain'             => $data['usage_domain'],
                 // Phase E (#202): shared_mode — one evaluation per subject, items distributed by responsible_role
                 'shared_mode'              => (bool) ($data['shared_mode'] ?? false),
                 'start_date'               => $data['start_date'] ?? null,
                 'close_date'               => $data['close_date'] ?? null,
-                'levels_count'             => $this->levelCountFor($type, $data),
+                'levels_count'             => $type->usesLevels() ? (int) $data['levels_count'] : 0,
                 'is_class_visit_only'      => (bool) ($settings['class_visit_only'] ?? false),
                 'links_to_job_performance' => (bool) ($settings['links_to_job_performance'] ?? false),
                 'settings'                 => $settings,
@@ -54,7 +54,7 @@ class SaveEvaluationForm
                 $this->audit->updated($form, "تعديل نموذج تقييم: {$form->title}", $old);
             }
 
-            $this->syncLevels($form, $type, (array) ($data['level_labels'] ?? []));
+            $this->syncLevels($form, $type, $data);
 
             return $form->refresh();
         });
@@ -91,39 +91,27 @@ class SaveEvaluationForm
         return array_merge($existing, $updates);
     }
 
-    private function levelCountFor(string $type, array $data): int
+    private function syncLevels(EvaluationForm $form, FormType $type, array $data): void
     {
-        if ($type === FormType::Checklist->value) {
-            return 0;
-        }
-
-        return (int) ($data['levels_count'] ?? 0);
-    }
-
-    /** Rebuild the form's levels. Checklist has none; rubric/rating store ordered labels. */
-    private function syncLevels(EvaluationForm $form, string $type, array $labels): void
-    {
-        $form->levels()->delete();
-
-        if ($type === FormType::Checklist->value) {
+        if (!$type->usesLevels()) {
+            $form->levels()->delete();
             return;
         }
 
-        $labels = array_values(array_filter($labels, fn ($l) => trim((string) $l) !== ''));
-        $count  = count($labels);
-        if ($count === 0) {
-            return;
-        }
-
-        foreach ($labels as $i => $label) {
+        $existing = $form->levels()->get()->values();
+        foreach ($data['level_labels'] as $i => $label) {
             $rank = $i + 1;
-            $form->levels()->create([
+            $level = $existing->get($i) ?? $form->levels()->make();
+            $level->fill([
                 'label'      => $label,
                 'value'      => $rank,
-                // Rubric: level N of M is worth (N/M)*100% of the item weight.
-                'percentage' => round(($rank / $count) * 100, 2),
+                'percentage' => round((float) $data['level_percentages'][$i], 2),
                 'sort_order' => $rank,
-            ]);
+            ])->save();
+        }
+
+        foreach ($existing->slice(count($data['level_labels'])) as $level) {
+            $level->delete();
         }
     }
 }

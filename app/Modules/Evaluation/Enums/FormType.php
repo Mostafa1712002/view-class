@@ -37,6 +37,11 @@ enum FormType: string
         return $this === self::Percentage;
     }
 
+    public function usesLevels(): bool
+    {
+        return $this === self::Rubric || $this === self::RatingScale;
+    }
+
     /** @return array<string,string> value => label */
     public static function options(): array
     {

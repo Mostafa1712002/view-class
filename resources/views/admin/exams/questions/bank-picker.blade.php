@@ -103,7 +103,7 @@
                     <select name="tier" class="custom-select">
                         <option value="">كل الأنواع</option>
                         @foreach($tierLabels as $k => $label)
-                            <option value="{{ $k }}" @selected(request('tier') === $k)>{{ $label }}</option>
+                            <option value="{{ $k }}" @selected(request('tier') === $k) @disabled($k === 'owner' && $ownerLocked)>{{ $label }}@if($k === 'owner' && $ownerLocked) (غير مصرح) @endif</option>
                         @endforeach
                     </select>
                 </div>
@@ -136,9 +136,9 @@
                                 @foreach($banks as $bank)
                                     <tr>
                                         <td><input type="checkbox" name="bank_ids[]" value="{{ $bank->id }}" class="picker-cb" aria-label="{{ $bank->name_ar }}"
-                                                   @checked(in_array($bank->id, (array) old('bank_ids', [])))></td>
+                                                   @disabled($bank->locked) @checked(! $bank->locked && in_array($bank->id, (array) old('bank_ids', [])))></td>
                                         <td>{{ $bank->name_ar }}@if($bank->term){{ ' - '.$bank->term->name }}@endif</td>
-                                        <td><span class="badge {{ $tierBadges[$bank->tier] }}">{{ $tierLabels[$bank->tier] }}</span></td>
+                                        <td><span class="badge {{ $tierBadges[$bank->tier] }}">{{ $tierLabels[$bank->tier] }}</span>@if($bank->locked) <small class="text-muted d-block">غير مصرح — اطلب الوصول من صفحة بنوك الأسئلة</small>@endif</td>
                                         <td>{{ $bank->school?->name ?? '—' }}</td>
                                         <td>{{ $bank->questions_count }}</td>
                                     </tr>
@@ -230,7 +230,7 @@
 <script>
 (function () {
     var all = document.getElementById('select-all');
-    var bankInputs = Array.from(document.querySelectorAll('.picker-cb'));
+    var bankInputs = Array.from(document.querySelectorAll('.picker-cb:not(:disabled)'));
     var summary = document.getElementById('bank-week-summary');
 
     function addWeekRow(body, name, count) {

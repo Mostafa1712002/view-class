@@ -217,7 +217,7 @@ class EvaluationFormController extends Controller
             'form'     => $form,
             'types'    => FormType::options(),
             'domains'  => UsageDomain::options(),
-            'levels'   => $form ? $form->levels->pluck('label')->all() : [],
+            'levels'   => $form?->levels,
             'ayStart'  => $year?->start_date?->format('Y-m-d'),
             'ayEnd'    => $year?->end_date?->format('Y-m-d'),
         ];

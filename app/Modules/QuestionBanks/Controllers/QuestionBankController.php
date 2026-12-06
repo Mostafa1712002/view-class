@@ -61,6 +61,7 @@ class QuestionBankController extends Controller
             'stats'        => $stats,
             'approvedOwnerBankIds' => $approvedOwnerBankIds,
             'pendingOwnerBankIds'  => $pendingOwnerBankIds,
+            'schoolAddsAwwalPlus'  => (new AwwalPlusAccess)->schoolAllowed($schoolId),
             'filters'      => $filters,
             'schools'      => $schools,
             'terms'        => $terms,

@@ -4,7 +4,13 @@
     $val = fn (string $key, $default = null) => old($key, $f?->{$key} ?? $default);
     $typeVal = old('type', $f?->type?->value ?? 'rating_scale');
     $domainVal = old('usage_domain', $f?->usage_domain?->value ?? 'teacher');
-    $levelLabels = old('level_labels', $levels ?? []);
+    $levels = $levels ?? collect();
+    $levelLabels = (array) old('level_labels', $levels->pluck('label')->all());
+    $levelPercentages = (array) old('level_percentages', $levels->map(
+        fn ($level, $i) => $level->percentage ?? round(($i + 1) / $levels->count() * 100, 2)
+    )->all());
+    $levelCount = (int) filter_var($val('levels_count', $levels->count() ?: 4), FILTER_VALIDATE_INT) ?: 4;
+    $usesLevels = in_array($typeVal, ['rubric', 'rating_scale'], true);
     $toggles = [
         'allow_edit', 'allow_subject_view_results', 'allow_subject_comment', 'show_total_avg',
         'hide_percentages', 'class_visit_only', 'require_all_indicators', 'allow_general_notes',
@@ -46,7 +52,7 @@
     </div>
     <div class="col-md-4 col-12 mb-3" id="ev-levels-count-wrap">
         <label class="form-label">@lang('evaluation.form.fields.levels_count')</label>
-        <input type="number" name="levels_count" id="ev-levels-count" value="{{ $val('levels_count', count($levelLabels) ?: 4) }}" class="form-control" min="2" max="10">
+        <input type="number" name="levels_count" id="ev-levels-count" value="{{ $levelCount }}" class="form-control" min="2" max="10" required @disabled(!$usesLevels)>
     </div>
 
     {{-- Card #335: optional quick-fill. Picking أسبوع/شهر/سنة auto-computes the
@@ -76,9 +82,19 @@
 <div id="ev-levels-block" class="card p-3 mb-3" style="background:#fffdf8;border:1px solid #ece6d8;border-radius:12px;">
     <label class="form-label mb-2"><i class="la la-layer-group"></i> @lang('evaluation.form.fields.level_names')</label>
     <div class="row" id="ev-levels-list">
-        @foreach ($levelLabels as $i => $lbl)
-            <div class="col-md-3 col-6 mb-2"><input type="text" name="level_labels[]" value="{{ $lbl }}" class="form-control" placeholder="{{ __('evaluation.form.fields.level_n', ['n' => $i + 1]) }}"></div>
-        @endforeach
+        @for ($i = 0; $i < max(2, min(10, $levelCount)); $i++)
+            @php
+                $label = $levelLabels[$i] ?? '';
+                $percentage = $levelPercentages[$i] ?? '';
+            @endphp
+            <div class="col-md-3 col-6 mb-2">
+                <input type="text" name="level_labels[]" value="{{ is_scalar($label) ? $label : '' }}" class="form-control" placeholder="{{ __('evaluation.form.fields.level_n', ['n' => $i + 1]) }}" required @disabled(!$usesLevels)>
+                <label class="form-label mt-1 w-100">
+                    @lang('evaluation.form.fields.level_percentage')
+                    <input type="number" name="level_percentages[]" value="{{ is_numeric($percentage) ? $percentage : '' }}" class="form-control" min="0" max="100" step="0.01" required @disabled(!$usesLevels)>
+                </label>
+            </div>
+        @endfor
     </div>
     <small class="text-muted">@lang('evaluation.form.fields.levels_help')</small>
 </div>
@@ -160,20 +176,22 @@ jQuery(function ($) {
 
     function renderLevels() {
         var n = Math.max(2, Math.min(10, parseInt($count.val(), 10) || 4));
-        var current = $list.find('input').map(function () { return this.value; }).get();
-        $list.empty();
-        for (var i = 0; i < n; i++) {
-            var ph = T.levelN.replace('__N__', i + 1);
-            var v = current[i] || '';
-            $list.append('<div class="col-md-3 col-6 mb-2"><input type="text" name="level_labels[]" class="form-control" placeholder="' + ph + '" value="' + $('<div>').text(v).html() + '"></div>');
+        var $rows = $list.children();
+        $rows.slice(n).remove();
+        for (var i = $rows.length; i < n; i++) {
+            var $row = $rows.first().clone();
+            $row.find('input').val('');
+            $row.find('input[type="text"]').attr('placeholder', T.levelN.replace('__N__', i + 1));
+            $list.append($row);
         }
     }
 
     function applyType() {
         var t = $type.val();
+        $count.add($list.find('input')).prop('disabled', !usesLevels());
         if (usesLevels()) {
             $block.show(); $countWrap.show(); $note.hide(); $pctNote.hide();
-            if ($list.find('input').length === 0) renderLevels();
+            renderLevels();
         } else {
             $block.hide(); $countWrap.hide();
             $note.toggle(t === 'checklist');

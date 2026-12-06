@@ -12,9 +12,11 @@ use App\Models\User;
 use App\Modules\Evaluation\Actions\SaveEvaluationDraft;
 use App\Modules\Evaluation\Actions\StartEvaluation;
 use App\Modules\Evaluation\Actions\SubmitEvaluation;
+use App\Modules\Evaluation\Enums\FormType;
 use App\Modules\Evaluation\Permissions\EvaluationPermissions;
 use App\Modules\Evaluation\Repositories\Contracts\EvaluationFormRepository;
 use App\Modules\Evaluation\Repositories\Contracts\EvaluationRepository;
+use App\Modules\Evaluation\Scoring\Concerns\ReadsSnapshot;
 use App\Modules\Evaluation\Services\AuditTrail;
 use App\Modules\Evaluation\Services\EvaluationNotifier;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
@@ -30,6 +32,7 @@ use Illuminate\View\View;
 class EvaluationExecutionController extends Controller
 {
     use HasSchoolScope;
+    use ReadsSnapshot;
 
     public function __construct(
         private readonly EvaluationFormRepository $forms,
@@ -181,6 +184,7 @@ class EvaluationExecutionController extends Controller
             'form'            => $form,
             'payload'         => $payload,
             'type'            => $form?->type?->value ?? ($payload['form']['type'] ?? null),
+            ...$this->executionLevelData($payload, $form?->type),
             'responses'       => $this->indexResponses($eval),
             'evidences'       => $this->indexEvidences($eval),
             'locked'          => ($eval->status?->isLocked() ?? false) || !$isEvaluator,
@@ -251,6 +255,7 @@ class EvaluationExecutionController extends Controller
             'form'             => $form,
             'payload'          => $visiblePayload,
             'type'             => $form->type?->value ?? ($payload['form']['type'] ?? null),
+            ...$this->executionLevelData($visiblePayload, $form->type),
             'responses'        => $this->indexResponses($eval),
             'evidences'        => $this->indexEvidences($eval),
             'locked'           => $eval->status?->isLocked() ?? false,
@@ -401,6 +406,33 @@ class EvaluationExecutionController extends Controller
 
     /* --------------------------------------------------------------- helpers */
 
+    private function executionLevelData(array $payload, ?FormType $type): array
+    {
+        $type ??= FormType::tryFrom($payload['form']['type'] ?? '');
+        $levels = collect();
+        $indicatorWeights = [];
+
+        if ($type?->usesLevels()) {
+            $ratios = $this->levelRatios($payload, $type);
+            $levels = collect($this->orderedLevels($payload))->map(function ($level) use ($ratios) {
+                $ratio = $ratios[$level['id']];
+                return [
+                    'id'    => (int) $level['id'],
+                    'label' => $level['label'].' - '.round($ratio * 100, 2).'%',
+                    'ratio' => $ratio,
+                ];
+            });
+
+            foreach ($this->activeItems($payload) as $item) {
+                if ($type === FormType::RatingScale || $this->usesRubricIndicators($payload, $item)) {
+                    $indicatorWeights[$item['id']] = $this->indicatorWeights($item);
+                }
+            }
+        }
+
+        return compact('levels', 'indicatorWeights');
+    }
+
     /**
      * Phase E (#202) — Role slugs for the currently authenticated user.
      * Used to scope item responsibility in shared-mode save/submit.
@@ -464,8 +496,7 @@ class EvaluationExecutionController extends Controller
                     ? (bool) $r->checklist_value
                     : ($r->level_id !== null ? (int) $r->level_id : null);
             } elseif ($r->item_id !== null) {
-                // Rubric stores the chosen level on the item row; percentage stores
-                // the evaluator's 0–100 value on `score` (level_id is null then).
+                // Legacy rubric uses an item-level choice. Percentage uses score.
                 $byItem[(int) $r->item_id] = $r->level_id !== null
                     ? (int) $r->level_id
                     : ($r->score !== null ? (float) $r->score : null);

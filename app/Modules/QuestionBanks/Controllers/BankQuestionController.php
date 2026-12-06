@@ -30,6 +30,7 @@ class BankQuestionController extends Controller
     public function index(Request $request, int $bankId): View
     {
         $bank = $this->resolveBank($bankId);
+        abort_unless((new AwwalPlusAccess)->canUseBank(auth()->user(), $bank, $this->activeSchoolId()), 403, __('question_banks.access_not_granted'));
 
         $query = $bank->questions()
             ->with(['week', 'skill', 'creator'])

@@ -163,8 +163,11 @@ class SubmitEvaluation
         $requireAllIndicators = (bool) $form->setting('require_all_indicators', false);
 
         foreach ($items as $itemId => $item) {
+            $rubricIndicators = $type === FormType::Rubric && $this->usesRubricIndicators($payload, $item);
             if ($type === FormType::Rubric) {
-                $answered = isset($byItem[$itemId]) && $byItem[$itemId]->level_id !== null;
+                $answered = $rubricIndicators
+                    ? collect(array_keys($item['indicators']))->contains(fn ($id) => isset($byInd[$id]->level_id))
+                    : isset($byItem[$itemId]->level_id);
                 if ($item['is_required'] && !$answered) {
                     $problems[] = __('evaluation.execute.gate.item_required', ['item' => $item['name'] ?? ('#'.$itemId)]);
                 }
@@ -172,7 +175,8 @@ class SubmitEvaluation
                 if ($item['evidence_required'] && empty($evItems[$itemId])) {
                     $problems[] = __('evaluation.execute.gate.item_evidence', ['item' => $item['name'] ?? ('#'.$itemId)]);
                 }
-            } else {
+            }
+            if ($type !== FormType::Rubric || $rubricIndicators) {
                 foreach ($item['indicators'] as $indicatorId => $indicator) {
                     $indRequired = (bool) ($indicator['is_required'] ?? false) || $requireAllIndicators;
                     $answered    = $type === FormType::Checklist
@@ -250,13 +254,6 @@ class SubmitEvaluation
                 ]);
             }
 
-            // Completeness + mandatory-evidence gate, scoped to THIS user's items
-            // (so a partial shared submit can't skip required answers/evidence).
-            $problems = $this->gateProblems($evaluation, $payload, $type, $form, $writableItemIds);
-            if ($problems !== []) {
-                throw ValidationException::withMessages(['submit' => $problems]);
-            }
-
             // Delete only the current user's OWN rows among writable items.
             $evaluation->responses()
                 ->where('filled_by', $userId)
@@ -276,7 +273,14 @@ class SubmitEvaluation
             // Reload ALL responses for scoring.
             $evaluation->load(['responses', 'evidences']);
 
-            // Score against full response set (unchanged scorer).
+            // Completeness + mandatory-evidence gate, scoped to THIS user's items
+            // (so a partial shared submit can't skip required answers/evidence).
+            $problems = $this->gateProblems($evaluation, $payload, $type, $form, $writableItemIds);
+            if ($problems !== []) {
+                throw ValidationException::withMessages(['submit' => $problems]);
+            }
+
+            // Score against the full response set.
             $result = (new ScoringStrategyFactory())->for($type)->score($evaluation, $payload);
             $result = EvidenceGate::apply($evaluation, $result);
 
@@ -331,7 +335,6 @@ class SubmitEvaluation
         $responsibleSet = array_flip($responsibleItemIds);
         $items          = $this->snapshotItems($payload);
         $levelIds       = $this->snapshotLevelIds($payload);
-        $itemNotes      = is_array($answers['item_notes'] ?? null) ? $answers['item_notes'] : [];
 
         $itemRoleMap = [];
         foreach (($payload['items'] ?? []) as $item) {
@@ -343,27 +346,16 @@ class SubmitEvaluation
         $rows = [];
 
         if ($type === FormType::Rubric) {
-            $chosen = is_array($answers['items'] ?? null) ? $answers['items'] : [];
-            foreach ($items as $itemId => $item) {
-                if (!isset($responsibleSet[$itemId])) {
-                    continue;
-                }
-                $levelId = isset($chosen[$itemId]) ? (int) $chosen[$itemId] : null;
-                $note    = $this->snapshotNoteFromAnswers($itemNotes, $itemId);
-                if ($levelId === null && $note === null) {
-                    continue;
-                }
-                $rows[] = [
-                    'item_id'          => $itemId,
-                    'indicator_id'     => null,
-                    'level_id'         => $levelId !== null && in_array($levelId, $levelIds, true) ? $levelId : null,
-                    'note'             => $note,
+            $rows = $this->rubricResponseRows($payload, array_intersect_key($items, $responsibleSet), $levelIds, $answers);
+            foreach ($rows as &$row) {
+                $row += [
                     'filled_by'        => $userId,
-                    'responsible_role' => $itemRoleMap[$itemId] ?? null,
+                    'responsible_role' => $itemRoleMap[$row['item_id']] ?? null,
                     'item_status'      => $itemStatus,
                     'submitted_at'     => now(),
                 ];
             }
+            unset($row);
         } else {
             $chosen = is_array($answers['indicators'] ?? null) ? $answers['indicators'] : [];
             foreach ($items as $itemId => $item) {
@@ -458,15 +450,6 @@ class SubmitEvaluation
         return $ids;
     }
 
-    /** @param array<int|string,mixed> $notes */
-    private function snapshotNoteFromAnswers(array $notes, int $itemId): ?string
-    {
-        $val = $notes[$itemId] ?? null;
-        $val = is_string($val) ? trim($val) : null;
-
-        return ($val === null || $val === '') ? null : $val;
-    }
-
     /** Approver candidates for the form's school (Phase 3 placeholder until Task 14). */
     private function approverIds($form): array
     {
@@ -479,13 +462,9 @@ class SubmitEvaluation
     /** Recompute progress counters (mirrors SaveEvaluationDraft). */
     private function refreshCounters(Evaluation $evaluation): void
     {
-        $itemIds      = $evaluation->responses->whereNull('indicator_id')->pluck('item_id')->filter()->unique();
         $indicatorIds = $evaluation->responses->whereNotNull('indicator_id')->pluck('indicator_id')->unique();
 
-        $itemsAnswered = $itemIds->count() ?: $evaluation->responses
-            ->whereNotNull('indicator_id')->pluck('item_id')->filter()->unique()->count();
-
-        $evaluation->items_completed      = $itemsAnswered;
+        $evaluation->items_completed      = $evaluation->responses->pluck('item_id')->filter()->unique()->count();
         $evaluation->indicators_completed = $indicatorIds->count();
         $evaluation->evidence_count       = $evaluation->evidences->count();
     }

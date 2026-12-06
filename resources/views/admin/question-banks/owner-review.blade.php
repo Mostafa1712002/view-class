@@ -63,6 +63,25 @@
         <div class="card-body">
             <form method="POST" action="{{ route('admin.question-banks.owner-review.copy') }}" id="review-copy-form">
                 @csrf
+                @if($destinations->isEmpty())
+                    <p class="text-muted mb-2">@lang('question_banks.awwal_plus_review.empty_destinations')</p>
+                @elseif($questions->count())
+                    <div class="d-flex align-items-end flex-wrap mb-3" style="gap:.5rem">
+                        <div>
+                            <label for="review-destination" class="form-label">@lang('question_banks.awwal_plus_review.destination')</label>
+                            <select id="review-destination" name="destination_bank_id" class="form-control" required>
+                                <option value="">@lang('question_banks.awwal_plus_review.pick_destination')</option>
+                                @foreach($destinations as $destination)
+                                    <option value="{{ $destination->id }}">{{ $destination->name_ar }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <button type="submit" id="review-copy" class="btn btn-primary" disabled>
+                            <x-svg-icon name="files" :size="16" /> @lang('question_banks.awwal_plus_review.copy')
+                        </button>
+                    </div>
+                @endif
+
                 <div class="table-responsive">
                     <table class="table table-hover">
                         <thead><tr>
@@ -121,24 +140,6 @@
                     </table>
                 </div>
 
-                @if($destinations->isEmpty())
-                    <p class="text-muted mt-2 mb-0">@lang('question_banks.awwal_plus_review.empty_destinations')</p>
-                @elseif($questions->count())
-                    <div class="d-flex align-items-end flex-wrap mt-2" style="gap:.5rem">
-                        <div>
-                            <label for="review-destination" class="form-label">@lang('question_banks.awwal_plus_review.destination')</label>
-                            <select id="review-destination" name="destination_bank_id" class="form-control" required>
-                                <option value="">@lang('question_banks.awwal_plus_review.pick_destination')</option>
-                                @foreach($destinations as $destination)
-                                    <option value="{{ $destination->id }}">{{ $destination->name_ar }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <button type="submit" id="review-copy" class="btn btn-primary" disabled>
-                            <x-svg-icon name="files" :size="16" /> @lang('question_banks.awwal_plus_review.copy')
-                        </button>
-                    </div>
-                @endif
             </form>
             @if($questions->hasPages())
                 <div class="mt-2">{{ $questions->links() }}</div>

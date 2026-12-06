@@ -2,7 +2,6 @@
 
 namespace App\Modules\Evaluation\Http\Requests;
 
-use App\Modules\Evaluation\Enums\FormStatus;
 use App\Modules\Evaluation\Enums\FormType;
 use App\Modules\Evaluation\Enums\UsageDomain;
 use Illuminate\Foundation\Http\FormRequest;
@@ -20,8 +19,11 @@ class EvaluationFormRequest extends FormRequest
     {
         $types   = array_keys(FormType::options());
         $domains = array_keys(UsageDomain::options());
+        $type = $this->input('type');
+        $usesLevels = is_string($type) && FormType::tryFrom($type)?->usesLevels();
+        $count = filter_var($this->input('levels_count'), FILTER_VALIDATE_INT);
 
-        return [
+        $rules = [
             'title'          => ['required', 'string', 'max:255'],
             'description'    => ['nullable', 'string'],
             'internal_notes' => ['nullable', 'string'],
@@ -29,31 +31,38 @@ class EvaluationFormRequest extends FormRequest
             'usage_domain'   => ['required', Rule::in($domains)],
             // Phase E (#202) — shared evaluation mode flag
             'shared_mode'    => ['nullable', 'boolean'],
-            'levels_count'   => ['nullable', 'integer', 'min:2', 'max:10'],
-            'level_labels'   => ['nullable', 'array'],
-            'level_labels.*' => ['nullable', 'string', 'max:100'],
+            'levels_count'   => [Rule::excludeIf(!$usesLevels), 'required', 'integer', 'min:2', 'max:10'],
             'start_date'     => ['nullable', 'date'],
             'close_date'     => ['nullable', 'date', 'after_or_equal:start_date'],
             'settings'       => ['nullable', 'array'],
+        ];
+
+        if ($usesLevels && $count >= 2 && $count <= 10) {
+            $rules['level_labels'] = ['required', 'array', 'list', 'size:'.$count];
+            $rules['level_percentages'] = ['required', 'array', 'list', 'size:'.$count];
+
+            for ($i = 0; $i < $count; $i++) {
+                $rules["level_labels.$i"] = ['required', 'string', 'max:100'];
+                $rules["level_percentages.$i"] = ['required', 'numeric', 'between:0,100'];
+            }
+        }
+
+        return $rules;
+    }
+
+    public function attributes(): array
+    {
+        return [
+            'level_labels' => __('evaluation.form.fields.level_names'),
+            'level_labels.*' => __('evaluation.form.fields.level_n', ['n' => ':position']),
+            'level_percentages' => __('evaluation.form.fields.level_percentage'),
+            'level_percentages.*' => __('evaluation.form.fields.level_percentage'),
         ];
     }
 
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $v) {
-            $type = $this->input('type');
-
-            // Rubric & Rating Scale need a valid levels configuration with non-empty labels.
-            if (in_array($type, [FormType::Rubric->value, FormType::RatingScale->value], true)) {
-                $count  = (int) $this->input('levels_count', 0);
-                $labels = array_filter((array) $this->input('level_labels', []), fn ($l) => trim((string) $l) !== '');
-                if ($count < 2) {
-                    $v->errors()->add('levels_count', __('evaluation.form.errors.levels_min'));
-                } elseif (count($labels) < $count) {
-                    $v->errors()->add('level_labels', __('evaluation.form.errors.levels_empty'));
-                }
-            }
-
             // Class-visit-only must align with the class_visit domain.
             if ($this->boolean('settings.class_visit_only')
                 && $this->input('usage_domain') !== UsageDomain::ClassVisit->value) {
