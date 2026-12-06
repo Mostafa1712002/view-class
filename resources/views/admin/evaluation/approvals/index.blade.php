@@ -162,7 +162,11 @@
                                 <td class="fw-bold">#{{ $ev->id }}</td>
                                 <td>{{ $ev->form?->title }}</td>
                                 <td>{{ $ev->subject?->name ?? '—' }}</td>
-                                <td>{{ $ev->evaluator?->name ?? '—' }}</td>
+                                <td>{{ $splitDetails[$ev->id]['names'] ?? $ev->evaluator?->name ?? '—' }}
+                                    @if ($splitDetails[$ev->id])
+                                        <div class="small text-muted">@lang('evaluation.split.progress', $splitDetails[$ev->id]['progress'])</div>
+                                    @endif
+                                </td>
                                 <td>{{ $ev->percentage !== null ? $ev->percentage.'%' : '—' }}</td>
                                 <td class="text-center">{{ $ev->answered_count }}</td>
                                 <td class="text-center">{{ $ev->evidence_count }}</td>

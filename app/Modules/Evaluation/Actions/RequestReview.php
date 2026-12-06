@@ -3,9 +3,11 @@
 namespace App\Modules\Evaluation\Actions;
 
 use App\Models\Evaluation;
+use App\Models\EvaluationForm;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
 use App\Modules\Evaluation\Services\AuditTrail;
 use App\Modules\Evaluation\Services\EvaluationNotifier;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,6 +27,7 @@ class RequestReview
     public function __construct(
         private readonly AuditTrail $audit,
         private readonly EvaluationNotifier $notifier,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -51,6 +54,16 @@ class RequestReview
         $itemIds = array_values(array_unique(array_map('intval', array_filter($itemIds))));
 
         return DB::transaction(function () use ($evaluation, $actorId, $notes, $itemIds) {
+            $evaluatorIds = [$evaluation->evaluator_id];
+            if (SplitAssignments::isSplitEvaluation($evaluation)) {
+                EvaluationForm::query()->lockForUpdate()->findOrFail($evaluation->form_id);
+                $evaluation->refresh();
+                if (!in_array($evaluation->status?->value, self::REVIEWABLE, true)) {
+                    throw ValidationException::withMessages(['approval' => __('eval_approval.errors.cannot_review')]);
+                }
+                $evaluatorIds = $this->split->resetParts($evaluation);
+            }
+
             $old = $evaluation->toArray();
 
             $evaluation->fill([
@@ -60,7 +73,7 @@ class RequestReview
             ])->save();
 
             $this->notifier->notify(
-                [$evaluation->evaluator_id],
+                $evaluatorIds,
                 'evaluation_review',
                 __('eval_approval.notify.review_title'),
                 __('eval_approval.notify.review_body'),

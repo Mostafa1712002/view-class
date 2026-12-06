@@ -7,7 +7,8 @@
     $items  = collect($payload['items'] ?? [])->filter(fn($i) => ($i['status'] ?? 'active') !== 'disabled')->sortBy('sort_order')->values();
     $levels = collect($payload['levels'] ?? [])->sortBy('sort_order')->values();
     $statusVal = $evaluation->status?->value;
-    $canApprove = in_array($statusVal, ['pending_approval','completed','needs_review'], true);
+    $canApprove = in_array($statusVal, ['pending_approval','completed','needs_review'], true)
+        && (!$splitDetail || $splitDetail['progress']['submitted'] === $splitDetail['progress']['total']);
     $canReject  = in_array($statusVal, ['pending_approval','completed','needs_review'], true);
     $canReview  = in_array($statusVal, ['pending_approval','completed','approved'], true);
     $canReopenStatus = in_array($statusVal, ['approved','rejected','needs_review','locked'], true);
@@ -47,7 +48,10 @@
     {{-- Info row --}}
     <div class="card mb-3"><div class="card-body row">
         <div class="col-md-3"><strong>@lang('eval_approval.columns.subject'):</strong> {{ $evaluation->subject?->name ?? '—' }}</div>
-        <div class="col-md-3"><strong>@lang('eval_approval.columns.evaluator'):</strong> {{ $evaluation->evaluator?->name ?? '—' }}</div>
+        <div class="col-md-3">
+            <strong>@lang('eval_approval.columns.evaluator'):</strong> {{ $splitDetail['names'] ?? $evaluation->evaluator?->name ?? '—' }}
+            @if ($splitDetail)<div class="small text-muted">@lang('evaluation.split.progress', $splitDetail['progress'])</div>@endif
+        </div>
         <div class="col-md-3"><strong>@lang('eval_approval.columns.status'):</strong> <span class="badge bg-info">{{ $evaluation->status?->label() }}</span></div>
         <div class="col-md-3"><strong>@lang('eval_approval.columns.submitted'):</strong> {{ optional($evaluation->submitted_at)->format('Y-m-d H:i') ?? '—' }}</div>
         @if ($evaluation->approver)

@@ -3,6 +3,7 @@
 namespace App\Modules\Evaluation\Actions;
 
 use App\Models\Evaluation;
+use App\Models\EvaluationForm;
 use App\Models\EvaluationResponse;
 use App\Modules\Evaluation\Actions\Concerns\WritesResponses;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
@@ -11,6 +12,7 @@ use App\Modules\Evaluation\Scoring\EvidenceGate;
 use App\Modules\Evaluation\Scoring\ScoringStrategyFactory;
 use App\Modules\Evaluation\Services\AuditTrail;
 use App\Modules\Evaluation\Services\EvaluationNotifier;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,6 +37,7 @@ class SubmitEvaluation
     public function __construct(
         private readonly AuditTrail $audit,
         private readonly EvaluationNotifier $notifier,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -56,7 +59,7 @@ class SubmitEvaluation
         $form = $evaluation->form;
 
         // --- Phase E (#202): Shared mode branch ---
-        if ($form && $form->shared_mode) {
+        if ($form && ($form->shared_mode || SplitAssignments::isSplitEvaluation($evaluation))) {
             return $this->submitShared($evaluation, $answers, $generalNotes, $userId, $userRoleSlugs, $form);
         }
 
@@ -105,14 +108,7 @@ class SubmitEvaluation
             app(\App\Modules\Gamification\Hooks\EvaluationPointHooks::class)->evaluationChanged($evaluation);
 
             // 6) Notify.
-            if ($status === EvaluationStatus::PendingApproval) {
-                if ($form->setting('notify_on_submit', false)) {
-                    $this->notifier->evaluationSubmitted($evaluation, $this->approverIds($form));
-                }
-            } elseif ($form->setting('allow_subject_view_results', false)
-                && $form->setting('notify_on_result_available', true)) {
-                $this->notifier->resultAvailable($evaluation);
-            }
+            $this->notifySubmitted($evaluation, $form, $status);
 
             $this->audit->record(
                 'submit',
@@ -131,7 +127,7 @@ class SubmitEvaluation
      *
      * @return string[]
      */
-    private function gateProblems(Evaluation $evaluation, array $payload, FormType $type, $form, ?array $onlyItemIds = null): array
+    private function gateProblems(Evaluation $evaluation, array $payload, FormType $type, $form, ?array $onlyItemIds = null, bool $isSplit = false): array
     {
         $problems  = [];
         $items     = $this->snapshotItems($payload);
@@ -163,6 +159,15 @@ class SubmitEvaluation
         $requireAllIndicators = (bool) $form->setting('require_all_indicators', false);
 
         foreach ($items as $itemId => $item) {
+            if ($isSplit && $type === FormType::Percentage) {
+                if ($item['is_required'] && !isset($byItem[$itemId]->score)) {
+                    $problems[] = __('evaluation.execute.gate.item_required', ['item' => $item['name'] ?? ('#'.$itemId)]);
+                }
+                if ($item['evidence_required'] && empty($evItems[$itemId])) {
+                    $problems[] = __('evaluation.execute.gate.item_evidence', ['item' => $item['name'] ?? ('#'.$itemId)]);
+                }
+                continue;
+            }
             $rubricIndicators = $type === FormType::Rubric && $this->usesRubricIndicators($payload, $item);
             if ($type === FormType::Rubric) {
                 $answered = $rubricIndicators
@@ -213,7 +218,7 @@ class SubmitEvaluation
         ?string $generalNotes,
         int $userId,
         array $userRoleSlugs,
-        \App\Models\EvaluationForm $form
+        EvaluationForm $form
     ): Evaluation {
         $evaluation->loadMissing('snapshot');
         $snapshot = $evaluation->snapshot;
@@ -221,8 +226,15 @@ class SubmitEvaluation
         $type     = $form->type ?? FormType::tryFrom((string) ($payload['form']['type'] ?? ''));
 
         return DB::transaction(function () use ($evaluation, $answers, $generalNotes, $userId, $userRoleSlugs, $form, $payload, $type) {
-            // Resolve item IDs this user is responsible for.
-            $responsibleItemIds = $this->responsibleItemIdsFromPayload($payload, $userRoleSlugs);
+            $isSplit = SplitAssignments::isSplitEvaluation($evaluation);
+            if ($isSplit) {
+                EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
+                $evaluation->refresh();
+            }
+
+            $responsibleItemIds = $isSplit
+                ? $this->split->writableItemIds($evaluation, $userId)
+                : $this->responsibleItemIdsFromPayload($payload, $userRoleSlugs);
 
             // Per-item lock check (#203): items already approved/pending_review are locked.
             $evaluation->loadMissing('responses');
@@ -246,7 +258,7 @@ class SubmitEvaluation
                 ->whereIn('item_id', $responsibleItemIds)
                 ->filter(fn ($r) => $r->filled_by !== null && (int) $r->filled_by !== (int) $userId)
                 ->pluck('item_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
-            $writableItemIds = array_values(array_diff($responsibleItemIds, $ownedByOthers));
+            $writableItemIds = $isSplit ? $responsibleItemIds : array_values(array_diff($responsibleItemIds, $ownedByOthers));
 
             if (empty($writableItemIds)) {
                 throw ValidationException::withMessages([
@@ -254,9 +266,9 @@ class SubmitEvaluation
                 ]);
             }
 
-            // Delete only the current user's OWN rows among writable items.
+            // Split items can carry a draft from a previous assignee.
             $evaluation->responses()
-                ->where('filled_by', $userId)
+                ->when(!$isSplit, fn ($query) => $query->where('filled_by', $userId))
                 ->whereIn('item_id', $writableItemIds)
                 ->delete();
 
@@ -275,7 +287,7 @@ class SubmitEvaluation
 
             // Completeness + mandatory-evidence gate, scoped to THIS user's items
             // (so a partial shared submit can't skip required answers/evidence).
-            $problems = $this->gateProblems($evaluation, $payload, $type, $form, $writableItemIds);
+            $problems = $this->gateProblems($evaluation, $payload, $type, $form, $writableItemIds, $isSplit);
             if ($problems !== []) {
                 throw ValidationException::withMessages(['submit' => $problems]);
             }
@@ -284,11 +296,22 @@ class SubmitEvaluation
             $result = (new ScoringStrategyFactory())->for($type)->score($evaluation, $payload);
             $result = EvidenceGate::apply($evaluation, $result);
 
-            // Derive aggregate evaluation status from item_status set.
-            $aggregateStatus = $this->deriveAggregateStatusFromSet(
-                $evaluation->responses->pluck('item_status')->unique()->values()->all(),
-                $requiresApproval
-            );
+            if ($isSplit) {
+                $this->split->forEvaluation($evaluation)
+                    ->where('evaluator_id', $userId)
+                    ->whereIn('item_id', $writableItemIds)
+                    ->update(['submitted_at' => now()]);
+                $allSubmitted = $this->split->allSubmitted($evaluation);
+                $aggregateStatus = $allSubmitted
+                    ? ($requiresApproval ? EvaluationStatus::PendingApproval : EvaluationStatus::Completed)
+                    : EvaluationStatus::Draft;
+                $evaluation->submitted_at = $allSubmitted ? now() : null;
+            } else {
+                $aggregateStatus = $this->deriveAggregateStatusFromSet(
+                    $evaluation->responses->pluck('item_status')->unique()->values()->all(),
+                    $requiresApproval
+                );
+            }
 
             $evaluation->fill([
                 'status'          => $aggregateStatus,
@@ -301,7 +324,12 @@ class SubmitEvaluation
             ]);
             $this->refreshCounters($evaluation);
             $evaluation->save();
-            app(\App\Modules\Gamification\Hooks\EvaluationPointHooks::class)->evaluationChanged($evaluation);
+            if (!$isSplit || $aggregateStatus !== EvaluationStatus::Draft) {
+                app(\App\Modules\Gamification\Hooks\EvaluationPointHooks::class)->evaluationChanged($evaluation);
+            }
+            if ($isSplit && $aggregateStatus !== EvaluationStatus::Draft) {
+                $this->notifySubmitted($evaluation, $form, $aggregateStatus);
+            }
 
             $this->audit->record(
                 'submit_shared',
@@ -345,8 +373,11 @@ class SubmitEvaluation
 
         $rows = [];
 
-        if ($type === FormType::Rubric) {
-            $rows = $this->rubricResponseRows($payload, array_intersect_key($items, $responsibleSet), $levelIds, $answers);
+        if ($type === FormType::Rubric || $type === FormType::Percentage) {
+            $writableItems = array_intersect_key($items, $responsibleSet);
+            $rows = $type === FormType::Rubric
+                ? $this->rubricResponseRows($payload, $writableItems, $levelIds, $answers)
+                : $this->percentageResponseRows($writableItems, $answers);
             foreach ($rows as &$row) {
                 $row += [
                     'filled_by'        => $userId,
@@ -448,6 +479,18 @@ class SubmitEvaluation
         }
 
         return $ids;
+    }
+
+    private function notifySubmitted(Evaluation $evaluation, EvaluationForm $form, EvaluationStatus $status): void
+    {
+        if ($status === EvaluationStatus::PendingApproval) {
+            if ($form->setting('notify_on_submit', false)) {
+                $this->notifier->evaluationSubmitted($evaluation, $this->approverIds($form));
+            }
+        } elseif ($form->setting('allow_subject_view_results', false)
+            && $form->setting('notify_on_result_available', true)) {
+            $this->notifier->resultAvailable($evaluation);
+        }
     }
 
     /** Approver candidates for the form's school (Phase 3 placeholder until Task 14). */

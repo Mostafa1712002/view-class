@@ -4,9 +4,12 @@ namespace App\Modules\Evaluation\Actions;
 
 use App\Models\Evaluation;
 use App\Models\EvaluationEvidence;
+use App\Models\EvaluationForm;
 use App\Models\File;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
+use App\Modules\Evaluation\Scoring\Concerns\ReadsSnapshot;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,8 +22,12 @@ use Illuminate\Validation\ValidationException;
  */
 class UploadEvidence
 {
-    public function __construct(private readonly AuditTrail $audit)
-    {
+    use ReadsSnapshot;
+
+    public function __construct(
+        private readonly AuditTrail $audit,
+        private readonly SplitAssignments $split,
+    ) {
     }
 
     /**
@@ -45,6 +52,12 @@ class UploadEvidence
         }
 
         return DB::transaction(function () use ($evaluation, $data, $file, $actorId, $type) {
+            if (SplitAssignments::isSplitEvaluation($evaluation)) {
+                $data['item_id'] = $this->splitItemForEvidence(
+                    $evaluation, (int) ($data['item_id'] ?? 0), (int) ($data['indicator_id'] ?? 0), $actorId
+                );
+            }
+
             $fileId       = null;
             $url          = null;
             $originalName = null;
@@ -111,6 +124,10 @@ class UploadEvidence
      */
     public function delete(Evaluation $evaluation, EvaluationEvidence $evidence, int $actorId, bool $canOverride): bool
     {
+        if ((int) $evidence->evaluation_id !== (int) $evaluation->id) {
+            throw ValidationException::withMessages(['evidence' => __('evaluation.evidence.errors.not_found')]);
+        }
+
         if ($evaluation->status?->value === 'approved' && !$canOverride) {
             throw ValidationException::withMessages([
                 'evidence' => __('evaluation.evidence.errors.delete_after_approval'),
@@ -122,7 +139,11 @@ class UploadEvidence
             ]);
         }
 
-        return (bool) DB::transaction(function () use ($evaluation, $evidence) {
+        return (bool) DB::transaction(function () use ($evaluation, $evidence, $actorId) {
+            if (SplitAssignments::isSplitEvaluation($evaluation)) {
+                $this->splitItemForEvidence($evaluation, (int) $evidence->item_id, (int) $evidence->indicator_id, $actorId);
+            }
+
             $this->audit->record(
                 'evidence.delete',
                 "حذف شاهد #{$evidence->id} من تقييم #{$evaluation->id}",
@@ -137,5 +158,30 @@ class UploadEvidence
 
             return $deleted;
         });
+    }
+
+    public static function isSplitAttachment(File $file): bool
+    {
+        return EvaluationEvidence::query()->where('file_id', $file->id)
+            ->whereHas('evaluation', SplitAssignments::onlySplit(...))->exists();
+    }
+
+    private function splitItemForEvidence(Evaluation $evaluation, int $itemId, int $indicatorId, int $actorId): int
+    {
+        EvaluationForm::query()->lockForUpdate()->findOrFail($evaluation->form_id);
+        $evaluation->refresh();
+        $writableIds = $this->split->writableItemIds($evaluation, $actorId);
+
+        foreach ($this->activeItems($evaluation->snapshot?->payload ?? []) as $item) {
+            $id = (int) $item['id'];
+            if (!in_array($id, $writableIds, true) || ($itemId && $itemId !== $id)) {
+                continue;
+            }
+            if ($indicatorId ? collect($this->activeIndicators($item))->contains('id', $indicatorId) : $itemId === $id) {
+                return $id;
+            }
+        }
+
+        throw ValidationException::withMessages(['evidence' => __('evaluation.execute.errors.not_yours')]);
     }
 }

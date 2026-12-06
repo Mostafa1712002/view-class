@@ -55,6 +55,10 @@
         <div class="col-md-4"><strong>@lang('evaluation.form.fields.status'):</strong> <span class="badge bg-info">{{ $evaluation->status?->label() }}</span></div>
     </div>
 
+    @isset($partProgress)
+        <p class="text-muted">@lang('evaluation.split.progress', $partProgress)</p>
+    @endisset
+
     {{-- #206 §4: Percentage summary panel --}}
     @isset($summary)
     <div class="card mb-3" style="border:1px solid #f0e6d2;border-radius:12px;background:#fffdf8;">
@@ -189,47 +193,17 @@
 
         {{-- Read-only answers summary --}}
         @foreach ($items as $item)
-            <div class="ex-item">
-                <div class="ex-item-head fw-bold">{{ $item['name'] }}
-                    @if ($type !== 'checklist')<span class="badge bg-secondary">{{ $item['weight'] }}%</span>@endif
-                </div>
-                <div class="ex-item-body">
-                    @if ($type === 'rubric' && !isset($indicatorWeights[$item['id']]))
-                        @php $chosen = $responses['items'][$item['id']] ?? null; @endphp
-                        @foreach ($levels as $lvl)
-                            <div>@if($chosen===$lvl['id'])<i class="la la-check-circle text-success"></i>@else<i class="la la-circle text-muted"></i>@endif {{ $lvl['label'] }}</div>
-                        @endforeach
-                    @elseif ($type === 'percentage')
-                        @php
-                            $entered = $responses['items'][$item['id']] ?? null;
-                            $calc    = $entered !== null ? round((float) $entered * (float) $item['weight'] / 100, 2) : 0;
-                        @endphp
-                        <div>
-                            @lang('evaluation.execute.fields.entered_percentage'):
-                            <strong>{{ $entered !== null ? rtrim(rtrim(number_format((float) $entered, 2), '0'), '.') . '%' : '—' }}</strong>
-                            <span class="text-muted small">(@lang('evaluation.execute.fields.weight'): {{ $item['weight'] }}% — @lang('evaluation.execute.fields.calculated'): {{ $calc }}%)</span>
-                        </div>
-                    @else
-                        @foreach (($item['indicators'] ?? []) as $ind)
-                            @if (($ind['status'] ?? 'active') === 'disabled') @continue @endif
-                            @php $ans = $responses['indicators'][$ind['id']] ?? null; @endphp
-                            <div class="mb-1">{{ $ind['text'] }} —
-                                @if ($type === 'checklist')
-                                    @if($ans===true)<span class="text-success">@lang('evaluation.execute.fields.met')</span>@elseif($ans===false)<span class="text-danger">@lang('evaluation.execute.fields.not_met')</span>@else<span class="text-muted">—</span>@endif
-                                @else
-                                    <strong>{{ $levels->firstWhere('id', $ans)['label'] ?? '—' }}</strong>
-                                @endif
-                            </div>
-                        @endforeach
-                    @endif
-                </div>
-            </div>
+            @include('admin.evaluation.execute._readonly_item')
         @endforeach
     @else
         {{-- EDITABLE execution form --}}
         <form method="POST" action="{{ route('admin.evaluations.execute.submit', $evaluation->id) }}" id="ex-form">
             @csrf
             @foreach ($items as $item)
+                @if (isset($partProgress) && (in_array($item['id'], $readOnlyItemIds) || in_array($item['id'], $lockedItemIds)))
+                    @include('admin.evaluation.execute._readonly_item')
+                    @continue
+                @endif
                 @php
                     $iid = $item['id']; $nodeKey = 'item:'.$iid;
                     $meta = ($itemMeta ?? [])[$iid] ?? ['status'=>null,'has_evidence'=>false,'evidence_pending'=>false];
@@ -350,7 +324,9 @@
 
             <div class="d-flex gap-2 mb-4">
                 <button type="submit" formaction="{{ route('admin.evaluations.execute.draft', $evaluation->id) }}" class="btn btn-outline-secondary"><i class="la la-save"></i> @lang('evaluation.execute.actions.save_draft')</button>
-                <button type="submit" class="btn btn-success" onclick="return confirm('@lang('evaluation.execute.submit_confirm')')"><i class="la la-paper-plane"></i> @lang('evaluation.execute.actions.submit')</button>
+                <button type="submit" class="btn btn-success" onclick="return confirm('@lang(isset($partProgress) ? 'evaluation.split.submit_confirm' : 'evaluation.execute.submit_confirm')')">
+                    <i class="la la-paper-plane"></i> @lang(isset($partProgress) ? 'evaluation.split.submit' : 'evaluation.execute.actions.submit')
+                </button>
             </div>
         </form>
     @endif

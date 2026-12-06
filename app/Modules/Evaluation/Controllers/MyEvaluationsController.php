@@ -3,7 +3,9 @@
 namespace App\Modules\Evaluation\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\Evaluation;
 use App\Models\EvaluationAssignment;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Evaluation\Repositories\Contracts\EvaluationRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\View\View;
@@ -17,8 +19,10 @@ class MyEvaluationsController extends Controller
 {
     use HasSchoolScope;
 
-    public function __construct(private readonly EvaluationRepository $evaluations)
-    {
+    public function __construct(
+        private readonly EvaluationRepository $evaluations,
+        private readonly SplitAssignments $split,
+    ) {
     }
 
     public function index(): View
@@ -42,7 +46,7 @@ class MyEvaluationsController extends Controller
     {
         $assignments = EvaluationAssignment::query()
             ->where('evaluator_id', $userId)
-            ->with(['form:id,title,type,status,school_id', 'targets:id,target_id'])
+            ->with(['form:id,title,type,status,school_id,shared_mode,settings', 'targets:id,target_id,target_type'])
             ->get()
             ->filter(fn ($a) => $a->form !== null);
 
@@ -52,15 +56,33 @@ class MyEvaluationsController extends Controller
             $targetCount = $a->targets->count();
             $subjectIds  = $a->targets->pluck('target_id')->map(fn ($id) => (int) $id)->all();
 
-            // Submitted = a non-draft evaluation by me for that subject on that form.
-            $done = $subjectIds === [] ? 0 : \App\Models\Evaluation::query()
-                ->where('form_id', $form->id)
-                ->where('evaluator_id', $userId)
-                ->whereIn('subject_id', $subjectIds)
-                ->where('subject_type', 'user')
-                ->where('status', '!=', 'draft')
-                ->distinct('subject_id')
-                ->count('subject_id');
+            if (SplitAssignments::isSplit($form)) {
+                $subjectIds = $a->targets->where('target_type', 'user')->pluck('target_id')->all();
+                $existing = $this->split->evaluationsForSubjects($form, $subjectIds)->get()->keyBy('subject_id');
+                $activeItemIds = $form->items()->where('status', 'active')->pluck('id')->all();
+                $targetCount = 0;
+                $done = 0;
+
+                foreach ($subjectIds as $subjectId) {
+                    $evaluation = $existing->get($subjectId);
+                    $parts = $evaluation
+                        ? collect($this->split->parts($this->split->forEvaluation($evaluation)))->keyBy('evaluator_id')
+                        : $this->split->previewParts($form, $subjectId, $activeItemIds);
+                    if ($part = $parts->get($userId)) {
+                        $targetCount++;
+                        $done += (int) $part['submitted'];
+                    }
+                }
+            } else {
+                $done = $subjectIds === [] ? 0 : Evaluation::query()
+                    ->where('form_id', $form->id)
+                    ->where('evaluator_id', $userId)
+                    ->whereIn('subject_id', $subjectIds)
+                    ->where('subject_type', 'user')
+                    ->where('status', '!=', 'draft')
+                    ->distinct('subject_id')
+                    ->count('subject_id');
+            }
 
             $remaining = max(0, $targetCount - $done);
             $percent   = $targetCount > 0 ? round($done / $targetCount * 100, 1) : 0.0;
@@ -98,7 +120,7 @@ class MyEvaluationsController extends Controller
                 return [
                     'id'         => $eval->id,
                     'form_title' => $eval->form?->title ?? '—',
-                    'evaluator'  => $eval->evaluator?->name ?? '—',
+                    'evaluator'  => $this->split->evaluatorName($eval) ?? '—',
                     'status'     => $eval->status,
                     'percentage' => $eval->percentage,
                     'grade'      => $eval->grade_label,

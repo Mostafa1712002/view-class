@@ -86,10 +86,7 @@ class GeneralManagerController extends Controller
                 ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
                 ->orderBy('name')->get(['id', 'name']),
             'teacherOptions'        => $teacherQuery(),
-            'evaluatorOptions'      => User::query()
-                ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
-                ->whereIn('id', fn ($q) => $q->select('evaluator_id')->from('evaluations'))
-                ->orderBy('name')->get(['id', 'name', 'name_ar']),
+            'evaluatorOptions' => $this->aggregator->evaluatorOptions($schoolId),
             'formOptions'           => EvaluationForm::query()
                 ->when($schoolId !== null, fn ($q) => $q->where(fn ($w) => $w->where('school_id', $schoolId)->orWhereNull('school_id')))
                 ->orderBy('title')->get(['id', 'title']),

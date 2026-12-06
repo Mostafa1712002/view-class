@@ -7,6 +7,7 @@ use App\Models\AcademicYear;
 use App\Models\ClassRoom;
 use App\Models\File;
 use App\Models\Subject;
+use App\Modules\Evaluation\Actions\UploadEvidence;
 use App\Support\ActiveSchool;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -156,6 +157,7 @@ class FileController extends Controller
     public function destroy(File $file): RedirectResponse
     {
         $this->authorize($file);
+        abort_if(UploadEvidence::isSplitAttachment($file), 403, __('evaluation.evidence.errors.delete_from_evaluation'));
 
         Storage::disk($file->disk)->delete($file->path);
         $file->delete();

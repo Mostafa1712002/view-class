@@ -13,6 +13,10 @@ use App\Models\Notification;
  */
 class EvaluationNotifier
 {
+    public function __construct(private readonly SplitAssignments $split)
+    {
+    }
+
     /** Low-level fan-out. $actionUrl makes the notification deep-link to the relevant page. */
     public function notify(array $userIds, string $type, string $title, string $body, array $data = [], string $color = 'info', string $icon = 'bi-clipboard-check', ?string $actionUrl = null, ?string $actionText = null): void
     {
@@ -67,6 +71,20 @@ class EvaluationNotifier
         );
     }
 
+    public function partAssigned(EvaluationForm $form, int $subjectId, array $evaluatorIds): void
+    {
+        $this->notify(
+            $evaluatorIds,
+            'evaluation_part_assigned',
+            __('evaluation.split.notify_title'),
+            __('evaluation.split.notify_body', ['form' => $form->title]),
+            ['form_id' => $form->id, 'subject_id' => $subjectId],
+            'info',
+            'bi-clipboard-check',
+            $this->url('admin.evaluations.subjects', $form->id)
+        );
+    }
+
     public function visitScheduled(ClassVisit $visit): void
     {
         // Only notify the teacher when the visit is not secret.
@@ -98,7 +116,7 @@ class EvaluationNotifier
     public function evaluationApproved(Evaluation $evaluation): void
     {
         $this->notify(
-            [$evaluation->evaluator_id],
+            $this->split->evaluatorIds($evaluation),
             'evaluation_approved',
             __('evaluation.notify.approved_title'),
             __('evaluation.notify.approved_body'),
@@ -112,7 +130,7 @@ class EvaluationNotifier
     public function evaluationRejected(Evaluation $evaluation): void
     {
         $this->notify(
-            [$evaluation->evaluator_id],
+            $this->split->evaluatorIds($evaluation),
             'evaluation_rejected',
             __('evaluation.notify.rejected_title'),
             __('evaluation.notify.rejected_body'),
@@ -185,13 +203,10 @@ class EvaluationNotifier
      */
     public function subjectCommented(Evaluation $evaluation): void
     {
-        $recipients = array_filter(array_unique([
-            (int) $evaluation->evaluator_id,
-            $evaluation->approved_by ? (int) $evaluation->approved_by : null,
-        ]));
+        $recipients = [...$this->split->evaluatorIds($evaluation), $evaluation->approved_by];
 
         $this->notify(
-            array_values($recipients),
+            $recipients,
             'evaluation_commented',
             __('evaluation.notify.commented_title'),
             __('evaluation.notify.commented_body'),

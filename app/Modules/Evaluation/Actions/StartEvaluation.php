@@ -5,8 +5,11 @@ namespace App\Modules\Evaluation\Actions;
 use App\Models\Evaluation;
 use App\Models\EvaluationForm;
 use App\Models\EvaluationFormSnapshot;
+use App\Models\User;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -18,8 +21,10 @@ use Illuminate\Validation\ValidationException;
  */
 class StartEvaluation
 {
-    public function __construct(private readonly AuditTrail $audit)
-    {
+    public function __construct(
+        private readonly AuditTrail $audit,
+        private readonly SplitAssignments $split,
+    ) {
     }
 
     /**
@@ -27,6 +32,20 @@ class StartEvaluation
      *                             or the subject is outside the evaluator's scope.
      */
     public function start(EvaluationForm $form, int $evaluatorId, int $subjectId): Evaluation
+    {
+        if ($form->shared_mode) {
+            return $this->startForForm($form, $evaluatorId, $subjectId);
+        }
+
+        // Serialize the first evaluation with changes to the form's split setting.
+        return DB::transaction(function () use ($form, $evaluatorId, $subjectId) {
+            $form = EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
+
+            return $this->startForForm($form, $evaluatorId, $subjectId);
+        });
+    }
+
+    private function startForForm(EvaluationForm $form, int $evaluatorId, int $subjectId): Evaluation
     {
         if ($form->status?->value !== 'published') {
             throw ValidationException::withMessages([
@@ -53,6 +72,19 @@ class StartEvaluation
         // evaluator is starting. All evaluators for this subject converge on the SAME row.
         if ($form->shared_mode) {
             return $this->startShared($form, $snapshot, $subjectId);
+        }
+
+        if (SplitAssignments::isSplit($form)) {
+            $schoolId = $form->school_id ?? User::query()->whereKey($subjectId)->value('school_id');
+            $evaluation = $this->startShared($form, $snapshot, $subjectId, $schoolId);
+
+            if (!$this->split->forEvaluation($evaluation)->where('evaluator_id', $evaluatorId)->exists()) {
+                throw ValidationException::withMessages([
+                    'subject' => __('evaluation.execute.errors.not_yours'),
+                ]);
+            }
+
+            return $evaluation;
         }
 
         // --- Legacy branch (shared_mode=0): ONE evaluation per (evaluator, subject) ---
@@ -97,7 +129,7 @@ class StartEvaluation
      * evaluator_id is left NULL on the shared row; individual contributions are tracked
      * through evaluation_responses.filled_by instead.
      */
-    private function startShared(EvaluationForm $form, \App\Models\EvaluationFormSnapshot $snapshot, int $subjectId): Evaluation
+    private function startShared(EvaluationForm $form, EvaluationFormSnapshot $snapshot, int $subjectId, ?int $schoolId = null): Evaluation
     {
         // The shared evaluation is keyed by (form_id, subject_id) with no evaluator constraint.
         $existing = Evaluation::query()
@@ -118,7 +150,7 @@ class StartEvaluation
             'evaluator_id' => null,   // shared: no single evaluator owns this row
             'subject_type' => 'user',
             'subject_id'   => $subjectId,
-            'school_id'    => $form->school_id,
+            'school_id'    => $schoolId ?? $form->school_id,
             'status'       => EvaluationStatus::Draft,
         ]);
 

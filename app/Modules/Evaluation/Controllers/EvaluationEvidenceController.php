@@ -7,6 +7,7 @@ use App\Models\Evaluation;
 use App\Models\EvaluationEvidence;
 use App\Modules\Evaluation\Actions\ReviewEvidence;
 use App\Modules\Evaluation\Actions\UploadEvidence;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ class EvaluationEvidenceController extends Controller
     public function __construct(
         private readonly UploadEvidence $evidence,
         private readonly ReviewEvidence $review,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -168,11 +170,18 @@ class EvaluationEvidenceController extends Controller
 
     private function resolveMine(int $id): Evaluation|RedirectResponse
     {
-        $eval = Evaluation::query()->whereKey($id)->first();
-        if (!$eval || (int) $eval->evaluator_id !== (int) auth()->id()) {
-            return redirect()->route('admin.my-evaluations.index')->with('error', __('evaluation.execute.errors.not_yours'));
+        $eval = Evaluation::query()->with('form')->find($id);
+        $userId = (int) auth()->id();
+        if ($eval && SplitAssignments::isSplitEvaluation($eval)) {
+            $scope = $this->scopedSchoolId();
+            abort_if($scope !== null && $scope !== (int) $eval->school_id, 403);
+            if ($this->split->forEvaluation($eval)->where('evaluator_id', $userId)->exists()) {
+                return $eval;
+            }
+        } elseif ($eval && (int) $eval->evaluator_id === $userId) {
+            return $eval;
         }
 
-        return $eval;
+        return redirect()->route('admin.my-evaluations.index')->with('error', __('evaluation.execute.errors.not_yours'));
     }
 }

@@ -3,9 +3,11 @@
 namespace App\Modules\Evaluation\Actions;
 
 use App\Models\Evaluation;
+use App\Models\EvaluationForm;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
 use App\Modules\Evaluation\Services\AuditTrail;
 use App\Modules\Evaluation\Services\EvaluationNotifier;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,6 +27,7 @@ class ReopenEvaluation
     public function __construct(
         private readonly AuditTrail $audit,
         private readonly EvaluationNotifier $notifier,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -38,6 +41,16 @@ class ReopenEvaluation
         }
 
         return DB::transaction(function () use ($evaluation, $actorId) {
+            $evaluatorIds = [$evaluation->evaluator_id];
+            if (SplitAssignments::isSplitEvaluation($evaluation)) {
+                EvaluationForm::query()->lockForUpdate()->findOrFail($evaluation->form_id);
+                $evaluation->refresh();
+                if (!in_array($evaluation->status?->value, self::REOPENABLE, true)) {
+                    throw ValidationException::withMessages(['approval' => __('eval_approval.errors.cannot_reopen')]);
+                }
+                $evaluatorIds = $this->split->resetParts($evaluation);
+            }
+
             $old = $evaluation->toArray();
 
             $evaluation->fill([
@@ -50,7 +63,7 @@ class ReopenEvaluation
             app(\App\Modules\Gamification\Hooks\EvaluationPointHooks::class)->evaluationChanged($evaluation);
 
             $this->notifier->notify(
-                [$evaluation->evaluator_id],
+                $evaluatorIds,
                 'evaluation_reopened',
                 __('eval_approval.notify.reopen_title'),
                 __('eval_approval.notify.reopen_body'),

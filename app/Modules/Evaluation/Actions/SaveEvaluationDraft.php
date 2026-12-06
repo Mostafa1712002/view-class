@@ -3,6 +3,7 @@
 namespace App\Modules\Evaluation\Actions;
 
 use App\Models\Evaluation;
+use App\Models\EvaluationForm;
 use App\Models\EvaluationResponse;
 use App\Modules\Evaluation\Actions\Concerns\WritesResponses;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
@@ -10,6 +11,7 @@ use App\Modules\Evaluation\Enums\FormType;
 use App\Modules\Evaluation\Scoring\EvidenceGate;
 use App\Modules\Evaluation\Scoring\ScoringStrategyFactory;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -26,8 +28,10 @@ class SaveEvaluationDraft
 {
     use WritesResponses;
 
-    public function __construct(private readonly AuditTrail $audit)
-    {
+    public function __construct(
+        private readonly AuditTrail $audit,
+        private readonly SplitAssignments $split,
+    ) {
     }
 
     /**
@@ -48,7 +52,7 @@ class SaveEvaluationDraft
         $form = $evaluation->form;
 
         // --- Phase E (#202): Shared mode branch ---
-        if ($form && $form->shared_mode) {
+        if ($form && ($form->shared_mode || SplitAssignments::isSplitEvaluation($evaluation))) {
             return $this->saveShared($evaluation, $answers, $generalNotes, $userId, $userRoleSlugs, $form);
         }
 
@@ -90,7 +94,7 @@ class SaveEvaluationDraft
         ?string $generalNotes,
         int $userId,
         array $userRoleSlugs,
-        \App\Models\EvaluationForm $form
+        EvaluationForm $form
     ): Evaluation {
         $evaluation->loadMissing('snapshot');
         $snapshot = $evaluation->snapshot;
@@ -98,8 +102,15 @@ class SaveEvaluationDraft
         $type     = $form->type ?? FormType::tryFrom((string) ($payload['form']['type'] ?? ''));
 
         return DB::transaction(function () use ($evaluation, $answers, $generalNotes, $userId, $userRoleSlugs, $form, $payload, $type) {
-            // Build a set of item_ids the current user is responsible for in this snapshot.
-            $responsibleItemIds = $this->responsibleItemIds($payload, $userRoleSlugs);
+            $isSplit = SplitAssignments::isSplitEvaluation($evaluation);
+            if ($isSplit) {
+                EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
+                $evaluation->refresh();
+            }
+
+            $responsibleItemIds = $isSplit
+                ? $this->split->writableItemIds($evaluation, $userId)
+                : $this->responsibleItemIds($payload, $userRoleSlugs);
 
             // Enforce per-item lock: if any of the user's responsible items are in a
             // locked item_status, refuse the draft save for those items. (#203)
@@ -124,12 +135,12 @@ class SaveEvaluationDraft
                 ->whereIn('item_id', $responsibleItemIds)
                 ->filter(fn ($r) => $r->filled_by !== null && (int) $r->filled_by !== (int) $userId)
                 ->pluck('item_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
-            $writableItemIds = array_values(array_diff($responsibleItemIds, $ownedByOthers));
+            $writableItemIds = $isSplit ? $responsibleItemIds : array_values(array_diff($responsibleItemIds, $ownedByOthers));
 
-            // Delete ONLY the current user's own rows among writable items.
+            // Split items can carry a draft from a previous assignee.
             if (!empty($writableItemIds)) {
                 $evaluation->responses()
-                    ->where('filled_by', $userId)
+                    ->when(!$isSplit, fn ($query) => $query->where('filled_by', $userId))
                     ->whereIn('item_id', $writableItemIds)
                     ->delete();
             }
@@ -145,7 +156,7 @@ class SaveEvaluationDraft
             $result = EvidenceGate::apply($evaluation, $result);
 
             // Derive aggregate status from item_status set.
-            $aggregateStatus = $this->deriveAggregateStatus($evaluation);
+            $aggregateStatus = $isSplit ? EvaluationStatus::Draft : $this->deriveAggregateStatus($evaluation);
 
             $evaluation->fill([
                 'status'          => $aggregateStatus,
@@ -189,7 +200,6 @@ class SaveEvaluationDraft
         $responsibleSet = array_flip($responsibleItemIds);
         $items          = $this->snapshotItems($payload);
         $levelIds       = $this->snapshotLevelIds($payload);
-        $itemNotes      = is_array($answers['item_notes'] ?? null) ? $answers['item_notes'] : [];
 
         // Resolve responsible_role per item from the snapshot.
         $itemRoleMap = [];
@@ -201,8 +211,11 @@ class SaveEvaluationDraft
 
         $rows = [];
 
-        if ($type === FormType::Rubric) {
-            $rows = $this->rubricResponseRows($payload, array_intersect_key($items, $responsibleSet), $levelIds, $answers);
+        if ($type === FormType::Rubric || $type === FormType::Percentage) {
+            $writableItems = array_intersect_key($items, $responsibleSet);
+            $rows = $type === FormType::Rubric
+                ? $this->rubricResponseRows($payload, $writableItems, $levelIds, $answers)
+                : $this->percentageResponseRows($writableItems, $answers);
             foreach ($rows as &$row) {
                 $row += [
                     'filled_by'        => $userId,
@@ -211,31 +224,6 @@ class SaveEvaluationDraft
                 ];
             }
             unset($row);
-        } elseif ($type === FormType::Percentage) {
-            // One row per item; the evaluator's 0–100 percentage is stored on `score`.
-            $chosen = is_array($answers['items'] ?? null) ? $answers['items'] : [];
-            foreach ($items as $itemId => $item) {
-                if (!isset($responsibleSet[$itemId])) {
-                    continue;
-                }
-                $hasVal = array_key_exists($itemId, $chosen) && $chosen[$itemId] !== '' && $chosen[$itemId] !== null;
-                $score  = $hasVal ? max(0.0, min(100.0, (float) $chosen[$itemId])) : null;
-                $note   = $this->snapshotNote($itemNotes, $itemId);
-                if ($score === null && $note === null) {
-                    continue;
-                }
-                $rows[] = [
-                    'item_id'          => $itemId,
-                    'indicator_id'     => null,
-                    'level_id'         => null,
-                    'score'            => $score,
-                    'note'             => $note,
-                    // Phase E metadata
-                    'filled_by'        => $userId,
-                    'responsible_role' => $itemRoleMap[$itemId] ?? null,
-                    'item_status'      => 'draft',
-                ];
-            }
         } else {
             // rating_scale + checklist: one row per indicator
             $chosen = is_array($answers['indicators'] ?? null) ? $answers['indicators'] : [];
@@ -342,15 +330,6 @@ class SaveEvaluationDraft
         }
 
         return $ids;
-    }
-
-    /** @param array<int|string,mixed> $notes */
-    private function snapshotNote(array $notes, int $itemId): ?string
-    {
-        $val = $notes[$itemId] ?? null;
-        $val = is_string($val) ? trim($val) : null;
-
-        return ($val === null || $val === '') ? null : $val;
     }
 
     /** Recompute progress counters from the persisted responses. */

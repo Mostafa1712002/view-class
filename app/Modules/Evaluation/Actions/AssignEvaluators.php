@@ -4,9 +4,11 @@ namespace App\Modules\Evaluation\Actions;
 
 use App\Models\EvaluationAssignment;
 use App\Models\EvaluationForm;
+use App\Models\EvaluationItemAssignment;
 use App\Models\User;
 use App\Modules\Evaluation\Services\AuditTrail;
 use App\Modules\Evaluation\Services\EvaluationNotifier;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,6 +27,7 @@ class AssignEvaluators
     public function __construct(
         private readonly AuditTrail $audit,
         private readonly EvaluationNotifier $notifier,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -60,6 +63,7 @@ class AssignEvaluators
         }
 
         return DB::transaction(function () use ($form, $evaluatorId, $evaluator, $validTargets, $actorId) {
+            $form = EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
             $assignment = $form->assignments()->firstOrNew(['evaluator_id' => $evaluatorId]);
             $isNew      = !$assignment->exists;
             $old        = $isNew ? null : $assignment->toArray();
@@ -70,7 +74,12 @@ class AssignEvaluators
             }
             $assignment->save();
 
-            $assignment->targets()->sync($validTargets->pluck('id')->all());
+            $removedSubjects = SplitAssignments::isSplit($form)
+                ? $assignment->targets()->where('target_type', 'user')
+                    ->whereNotIn('evaluation_targets.id', $validTargets->modelKeys())->pluck('evaluation_targets.target_id')->all()
+                : [];
+            $assignment->targets()->sync($validTargets->modelKeys());
+            $this->redistributeRemovedParts($form, $evaluatorId, $removedSubjects);
 
             if ($isNew) {
                 $this->audit->record(
@@ -101,12 +110,13 @@ class AssignEvaluators
     /** Remove an evaluator assignment and its target links. */
     public function remove(EvaluationForm $form, int $assignmentId, int $actorId): bool
     {
-        $assignment = $form->assignments()->whereKey($assignmentId)->with('evaluator:id,name')->first();
-        if (!$assignment) {
-            return false;
-        }
+        return DB::transaction(function () use ($form, $assignmentId) {
+            $form = EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
+            $assignment = $form->assignments()->whereKey($assignmentId)->with('evaluator:id,name')->first();
+            if (!$assignment) {
+                return false;
+            }
 
-        return (bool) DB::transaction(function () use ($form, $assignment) {
             $name = $assignment->evaluator?->name ?? ('#'.$assignment->evaluator_id);
             $this->audit->record(
                 'evaluator.remove',
@@ -115,9 +125,36 @@ class AssignEvaluators
                 $assignment->toArray(),
                 null
             );
+            $removedSubjects = SplitAssignments::isSplit($form)
+                ? $assignment->targets()->where('target_type', 'user')->pluck('evaluation_targets.target_id')->all()
+                : [];
             $assignment->targets()->detach();
+            $this->redistributeRemovedParts($form, $assignment->evaluator_id, $removedSubjects);
 
-            return $assignment->delete();
+            return (bool) $assignment->delete();
         });
+    }
+
+    private function redistributeRemovedParts(EvaluationForm $form, int $evaluatorId, array $subjectIds): void
+    {
+        if ($subjectIds === []) {
+            return;
+        }
+
+        $rows = EvaluationItemAssignment::query()->where('form_id', $form->id)
+            ->where('evaluator_id', $evaluatorId)->whereIn('subject_id', $subjectIds);
+        if ((clone $rows)->whereNotNull('submitted_at')->exists()) {
+            throw ValidationException::withMessages(['parts' => __('evaluation.split.remove_submitted')]);
+        }
+
+        foreach ((clone $rows)->distinct()->pluck('subject_id') as $subjectId) {
+            $replacement = $this->split->evaluatorsFor($form, $subjectId)->value('evaluator_id');
+            $subjectRows = (clone $rows)->where('subject_id', $subjectId);
+            if ($replacement === null) {
+                $subjectRows->delete();
+            } else {
+                $subjectRows->update(['evaluator_id' => $replacement]);
+            }
+        }
     }
 }

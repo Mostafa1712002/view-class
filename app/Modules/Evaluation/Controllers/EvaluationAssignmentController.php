@@ -4,12 +4,16 @@ namespace App\Modules\Evaluation\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\EvaluationForm;
+use App\Models\EvaluationItemAssignment;
 use App\Models\User;
 use App\Modules\Evaluation\Actions\AssignEvaluators;
 use App\Modules\Evaluation\Repositories\Contracts\EvaluationFormRepository;
+use App\Modules\Evaluation\Services\EvaluationNotifier;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -31,6 +35,8 @@ class EvaluationAssignmentController extends Controller
     public function __construct(
         private readonly EvaluationFormRepository $forms,
         private readonly AssignEvaluators $assign,
+        private readonly SplitAssignments $split,
+        private readonly EvaluationNotifier $notifier,
     ) {
     }
 
@@ -54,6 +60,7 @@ class EvaluationAssignmentController extends Controller
 
         $assignments = $evForm->assignments()
             ->with(['evaluator:id,name,username', 'targets:id,target_id'])
+            ->orderBy('id')
             ->get()
             ->map(fn ($a) => [
                 'id'           => $a->id,
@@ -65,6 +72,14 @@ class EvaluationAssignmentController extends Controller
             ]);
 
         $evaluators = $this->evaluatorCandidates($evForm);
+        $splitEnabled = SplitAssignments::isSplit($evForm);
+        if ($splitEnabled) {
+            $this->scopedSchoolId();
+        }
+        $splitItems = $splitEnabled ? $evForm->items()->where('status', 'active')->get(['id', 'name']) : collect();
+        $itemAssignments = $splitEnabled
+            ? EvaluationItemAssignment::query()->where('form_id', $evForm->id)->get()->groupBy('subject_id')
+            : collect();
 
         return view('admin.evaluation.evaluators.index', [
             'form'        => $evForm,
@@ -72,7 +87,94 @@ class EvaluationAssignmentController extends Controller
             'assignments' => $assignments,
             'evaluators'  => $evaluators,
             'allowSelf'   => (bool) $evForm->setting('allow_self_eval', false),
+            'splitEnabled' => $splitEnabled,
+            'splitItems' => $splitItems,
+            'itemAssignments' => $itemAssignments,
+            'splitLocked' => !$evForm->shared_mode && $evForm->evaluations()->withTrashed()->exists(),
         ]);
+    }
+
+    public function split(Request $request, int $form): RedirectResponse
+    {
+        $evForm = $this->resolveForm($form);
+        if (!$evForm instanceof EvaluationForm) {
+            return $evForm;
+        }
+        $this->scopedSchoolId();
+        $data = $request->validate(['split_evaluators' => ['required', 'boolean']]);
+
+        DB::transaction(function () use ($evForm, $data) {
+            $form = EvaluationForm::query()->lockForUpdate()->findOrFail($evForm->id);
+            if ($form->shared_mode) {
+                throw ValidationException::withMessages(['split_evaluators' => __('evaluation.split.unavailable')]);
+            }
+            if ($form->evaluations()->withTrashed()->exists()) {
+                throw ValidationException::withMessages(['split_evaluators' => __('evaluation.split.toggle_locked')]);
+            }
+
+            $settings = $form->settings ?? [];
+            $settings['split_evaluators'] = (bool) $data['split_evaluators'];
+            $form->update(['settings' => $settings]);
+        });
+
+        return redirect()->route('admin.evaluations.evaluators.index', $evForm->id)
+            ->with('status', __('evaluation.split.saved'));
+    }
+
+    public function parts(Request $request, int $form, int $subject): RedirectResponse
+    {
+        $evForm = $this->resolveForm($form);
+        if (!$evForm instanceof EvaluationForm) {
+            return $evForm;
+        }
+        $this->scopedSchoolId();
+
+        $data = $request->validate([
+            'parts' => ['required', 'array', 'list'],
+            'parts.*.item_id' => ['required', 'integer', 'distinct'],
+            'parts.*.evaluator_id' => ['required', 'integer'],
+        ]);
+
+        DB::transaction(function () use ($evForm, $subject, $data) {
+            $form = EvaluationForm::query()->lockForUpdate()->findOrFail($evForm->id);
+            abort_unless(SplitAssignments::isSplit($form), 422, __('evaluation.split.unavailable'));
+            abort_unless(User::query()->forActiveSchool()->whereKey($subject)->exists(), 404);
+
+            $itemIds = $form->items()->where('status', 'active')->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $parts = collect($data['parts']);
+            $postedIds = $parts->pluck('item_id')->map(fn ($id) => (int) $id)->all();
+            if (count($itemIds) !== count($postedIds) || array_diff($itemIds, $postedIds) !== []) {
+                throw ValidationException::withMessages(['parts' => __('evaluation.split.all_items_required')]);
+            }
+
+            $evaluatorIds = $parts->pluck('evaluator_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+            $allowed = $this->split->evaluatorsFor($form, $subject)->pluck('evaluator_id')->all();
+            if (array_diff($evaluatorIds, $allowed) !== []) {
+                throw ValidationException::withMessages(['parts' => __('evaluation.split.evaluator_out_of_scope')]);
+            }
+
+            $locked = $this->split->forSubject($form, $subject)->whereNotNull('submitted_at')->pluck('evaluator_id', 'item_id');
+            $rows = $parts->map(function ($part) use ($form, $subject, $locked) {
+                $itemId = (int) $part['item_id'];
+                $evaluatorId = (int) $part['evaluator_id'];
+                if ($locked->has($itemId) && (int) $locked[$itemId] !== $evaluatorId) {
+                    throw ValidationException::withMessages(['parts' => __('evaluation.split.assignment_locked')]);
+                }
+
+                return [
+                    'form_id' => $form->id,
+                    'subject_id' => $subject,
+                    'item_id' => $itemId,
+                    'evaluator_id' => $evaluatorId,
+                ];
+            });
+
+            EvaluationItemAssignment::query()->upsert($rows->all(), ['form_id', 'subject_id', 'item_id'], ['evaluator_id']);
+            $this->notifier->partAssigned($form, $subject, $evaluatorIds);
+        });
+
+        return redirect()->route('admin.evaluations.evaluators.index', $evForm->id)
+            ->with('status', __('evaluation.split.parts_saved'));
     }
 
     public function store(Request $request, int $form): RedirectResponse
@@ -167,7 +269,11 @@ class EvaluationAssignmentController extends Controller
             return $evForm;
         }
 
-        $this->assign->remove($evForm, $assignment, (int) auth()->id());
+        try {
+            $this->assign->remove($evForm, $assignment, (int) auth()->id());
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
 
         return back()->with('status', __('evaluation.evaluators.flash.removed'));
     }

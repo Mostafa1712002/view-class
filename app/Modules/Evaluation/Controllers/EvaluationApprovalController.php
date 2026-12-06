@@ -18,10 +18,12 @@ use App\Modules\Evaluation\Permissions\EvaluationPermissions;
 use App\Modules\Evaluation\Scoring\EvidenceGate;
 use App\Modules\Evaluation\Scoring\ScoringStrategyFactory;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -46,6 +48,7 @@ class EvaluationApprovalController extends Controller
         private readonly RequestReview $review,
         private readonly ReopenEvaluation $reopen,
         private readonly AuditTrail $audit,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -65,13 +68,16 @@ class EvaluationApprovalController extends Controller
         $hasUnapprovedEvidence = $request->boolean('has_unapproved_evidence');
 
         $evaluations = Evaluation::query()
-            ->with(['form:id,title', 'evaluator:id,name', 'subject:id,name'])
+            ->with(['form:id,title,shared_mode,settings', 'snapshot', 'evaluator:id,name', 'subject:id,name'])
             // Per-row analytical counts (#207): answered items, evidence, and the
             // items still awaiting review.
             ->withCount([
                 'responses as answered_count',
                 'evidences as evidence_count',
-                'responses as pending_review_count' => fn (Builder $q) => $q->where('item_status', 'pending_review'),
+                'responses as pending_review_count' => fn (Builder $q) => $q->where('item_status', 'pending_review')
+                    ->whereHas('evaluation', fn (Builder $e) => $e
+                        ->where('status', EvaluationStatus::PendingApproval->value)
+                        ->orWhereNot(SplitAssignments::onlySplit(...))),
             ])
             ->whereIn('status', self::QUEUE)
             ->when($schoolId !== null, fn (Builder $q) => $q->where('school_id', $schoolId))
@@ -86,7 +92,10 @@ class EvaluationApprovalController extends Controller
             ->when($dateFrom !== null, fn (Builder $w) => $w->whereDate('submitted_at', '>=', $dateFrom))
             ->when($dateTo !== null, fn (Builder $w) => $w->whereDate('submitted_at', '<=', $dateTo))
             // "Why incomplete" boolean filters (#207).
-            ->when($hasPendingReview, fn (Builder $w) => $w->whereHas('responses', fn (Builder $r) => $r->where('item_status', 'pending_review')))
+            ->when($hasPendingReview, fn (Builder $w) => $w
+                ->whereHas('responses', fn (Builder $r) => $r->where('item_status', 'pending_review'))
+                ->where(fn (Builder $q) => $q->where('status', EvaluationStatus::PendingApproval->value)
+                    ->orWhereNot(SplitAssignments::onlySplit(...))))
             ->when($hasUnapprovedEvidence, fn (Builder $w) => $w->whereHas('evidences', fn (Builder $e) => $e->where('status', '!=', 'approved')))
             ->orderByDesc('submitted_at')
             ->orderByDesc('id')
@@ -95,6 +104,9 @@ class EvaluationApprovalController extends Controller
 
         return view('admin.evaluation.approvals.index', [
             'evaluations' => $evaluations,
+            'splitDetails' => $evaluations->getCollection()->mapWithKeys(fn (Evaluation $eval) => [
+                $eval->id => $this->splitDetails($eval),
+            ]),
             'filters'     => [
                 'status' => $status, 'form' => $formId, 'q' => $q,
                 'pct_min' => $pctMin, 'pct_max' => $pctMax,
@@ -129,6 +141,7 @@ class EvaluationApprovalController extends Controller
             'evidences'   => $this->indexEvidences($evaluation),
             'reviewNotes' => $this->latestReviewNotes($evaluation),
             'canReopen'   => $this->canReopen(),
+            'splitDetail' => $this->splitDetails($evaluation),
         ]);
     }
 
@@ -183,6 +196,35 @@ class EvaluationApprovalController extends Controller
     public function cancelReview(Request $request, Evaluation $evaluation): RedirectResponse
     {
         $this->authorizeScope($evaluation);
+
+        if (SplitAssignments::isSplitEvaluation($evaluation)) {
+            $cancelled = DB::transaction(function () use ($evaluation) {
+                EvaluationForm::query()->lockForUpdate()->findOrFail($evaluation->form_id);
+                $evaluation->refresh();
+                if ($evaluation->status !== EvaluationStatus::NeedsReview) {
+                    return false;
+                }
+
+                $submittedAt = $evaluation->submitted_at ?? now();
+                $requiresApproval = (bool) $evaluation->form->setting('require_approval');
+                $this->split->forEvaluation($evaluation)
+                    ->update(['submitted_at' => $submittedAt]);
+                $evaluation->responses()->update([
+                    'item_status' => $requiresApproval ? 'pending_review' : 'completed',
+                    'submitted_at' => $submittedAt,
+                ]);
+                $evaluation->update([
+                    'status' => $requiresApproval ? EvaluationStatus::PendingApproval : EvaluationStatus::Completed,
+                    'submitted_at' => $submittedAt,
+                ]);
+
+                return true;
+            });
+
+            return $cancelled
+                ? redirect()->route('admin.evaluations.approvals.show', $evaluation->id)->with('status', __('eval_approval.flash.review_cancelled'))
+                : back()->withErrors(['approval' => __('eval_approval.errors.cannot_cancel_review')]);
+        }
 
         if ($evaluation->status?->value !== EvaluationStatus::NeedsReview->value) {
             return back()->withErrors(['approval' => __('eval_approval.errors.cannot_cancel_review')]);
@@ -452,11 +494,18 @@ class EvaluationApprovalController extends Controller
         ]);
 
         // Item/evidence backlog counts, joined through evaluations to honour scope.
-        $itemsPendingReview = \App\Models\EvaluationResponse::query()
+        $pendingResponses = EvaluationResponse::query()
             ->where('item_status', 'pending_review')
-            ->whereHas('evaluation', fn (Builder $q) => $q->when($schoolId !== null, fn ($w) => $w->where('school_id', $schoolId)))
-            ->distinct()
-            ->count('item_id');
+            ->whereHas('evaluation', fn (Builder $q) => $q->when($schoolId !== null, fn ($w) => $w->where('school_id', $schoolId)));
+
+        $itemsPendingReview = (clone $pendingResponses)
+            ->whereDoesntHave('evaluation', SplitAssignments::onlySplit(...))
+            ->distinct()->count('item_id');
+        $splitPending = $pendingResponses
+            ->whereHas('evaluation', fn (Builder $q) => SplitAssignments::onlySplit($q)
+                ->where('status', EvaluationStatus::PendingApproval->value))
+            ->select('evaluation_id', 'item_id')->whereNotNull('item_id')->distinct();
+        $itemsPendingReview += DB::query()->fromSub($splitPending, 'split_pending')->count();
 
         $evidencePending = \App\Models\EvaluationEvidence::query()
             ->where('status', '!=', 'approved')
@@ -505,7 +554,9 @@ class EvaluationApprovalController extends Controller
     {
         $n = Notification::query()
             ->where('type', 'evaluation_review')
-            ->where('user_id', $evaluation->evaluator_id)
+            ->when(SplitAssignments::isSplitEvaluation($evaluation),
+                fn ($q) => $q->where('data->evaluation_id', $evaluation->id)->orderByDesc('created_at'),
+                fn ($q) => $q->where('user_id', $evaluation->evaluator_id))
             ->orderByDesc('id')
             ->get()
             ->first(fn ($row) => (int) data_get($row->data, 'evaluation_id') === (int) $evaluation->id);
@@ -517,6 +568,20 @@ class EvaluationApprovalController extends Controller
         return [
             'notes' => (string) data_get($n->data, 'review_notes', ''),
             'items' => (array) data_get($n->data, 'review_items', []),
+        ];
+    }
+
+    private function splitDetails(Evaluation $evaluation): ?array
+    {
+        if (!SplitAssignments::isSplitEvaluation($evaluation)) {
+            return null;
+        }
+
+        $parts = collect($this->split->parts($this->split->forEvaluation($evaluation)));
+
+        return [
+            'names' => $parts->pluck('name')->implode('، '),
+            'progress' => ['submitted' => $parts->where('submitted', true)->count(), 'total' => $parts->count()],
         ];
     }
 

@@ -6,7 +6,9 @@ use App\Models\EvaluationForm;
 use App\Modules\Evaluation\Enums\FormStatus;
 use App\Modules\Evaluation\Enums\FormType;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Task 2 + Task 3 — create or update an evaluation form, syncing its performance
@@ -24,6 +26,18 @@ class SaveEvaluationForm
             $isNew    = $form === null;
             $settings = (array) ($data['settings'] ?? []);
             $type     = FormType::from($data['type']);
+            $sharedMode = (bool) ($data['shared_mode'] ?? false);
+
+            unset($settings['split_evaluators']);
+            if ($form) {
+                $form = EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
+                if (SplitAssignments::isSplit($form)) {
+                    if ($sharedMode && $form->evaluations()->withTrashed()->exists()) {
+                        throw ValidationException::withMessages(['shared_mode' => __('evaluation.split.toggle_locked')]);
+                    }
+                    $settings['split_evaluators'] = !$sharedMode;
+                }
+            }
 
             $payload = [
                 'title'                    => $data['title'],
@@ -32,7 +46,7 @@ class SaveEvaluationForm
                 'type'                     => $type->value,
                 'usage_domain'             => $data['usage_domain'],
                 // Phase E (#202): shared_mode — one evaluation per subject, items distributed by responsible_role
-                'shared_mode'              => (bool) ($data['shared_mode'] ?? false),
+                'shared_mode'              => $sharedMode,
                 'start_date'               => $data['start_date'] ?? null,
                 'close_date'               => $data['close_date'] ?? null,
                 'levels_count'             => $type->usesLevels() ? (int) $data['levels_count'] : 0,

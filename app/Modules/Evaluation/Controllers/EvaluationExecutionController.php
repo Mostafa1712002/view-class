@@ -19,6 +19,7 @@ use App\Modules\Evaluation\Repositories\Contracts\EvaluationRepository;
 use App\Modules\Evaluation\Scoring\Concerns\ReadsSnapshot;
 use App\Modules\Evaluation\Services\AuditTrail;
 use App\Modules\Evaluation\Services\EvaluationNotifier;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,7 @@ class EvaluationExecutionController extends Controller
         private readonly SubmitEvaluation $submitter,
         private readonly EvaluationNotifier $notifier,
         private readonly AuditTrail $audit,
+        private readonly SplitAssignments $split,
     ) {
     }
 
@@ -66,11 +68,20 @@ class EvaluationExecutionController extends Controller
                 ->with('error', __('evaluation.execute.errors.not_assigned'));
         }
 
-        // Existing evaluations by me for these subjects, keyed by subject id.
+        $isSplit = SplitAssignments::isSplit($evForm);
+        $activeItemIds = [];
+        if ($isSplit) {
+            $this->authorizeSplitSchool($evForm->school_id);
+            $activeItemIds = $evForm->items()->where('status', 'active')->pluck('id')->all();
+        }
+
+        // Existing evaluations for these subjects, keyed by subject id.
         $subjectIds = $assignment->targets->pluck('target_id')->map(fn ($id) => (int) $id)->all();
         $existing   = Evaluation::query()
             ->where('form_id', $evForm->id)
-            ->where('evaluator_id', $userId)
+            ->when($isSplit, fn ($q) => $q->whereNull('class_visit_id')->whereNull('evaluator_id')
+                    ->with(['snapshot', 'responses:id,evaluation_id,item_id']),
+                fn ($q) => $q->where('evaluator_id', $userId))
             ->where('subject_type', 'user')
             ->whereIn('subject_id', $subjectIds)
             ->get()
@@ -90,6 +101,7 @@ class EvaluationExecutionController extends Controller
             $metaSubject = (array) ($meta['subject'] ?? []);
             $eval        = $existing->get($subject->id);
             $status      = $eval?->status?->value ?? 'not_started';
+            $splitData   = [];
 
             if ($filterSchool && (int) ($subject->school_id) !== $filterSchool) {
                 continue;
@@ -101,6 +113,22 @@ class EvaluationExecutionController extends Controller
                 continue;
             }
 
+            if ($isSplit) {
+                $parts = $eval
+                    ? collect($this->split->parts($this->split->forEvaluation($eval)))->keyBy('evaluator_id')
+                    : $this->split->previewParts($evForm, $subject->id, $activeItemIds);
+                $mine = $parts->get($userId);
+                $splitData = [
+                    'part_progress' => ['submitted' => $parts->where('submitted', true)->count(), 'total' => $parts->count()],
+                    'my_part_status' => match (true) {
+                        $mine === null => 'unassigned',
+                        $mine['submitted'] => 'submitted',
+                        $eval?->responses->whereIn('item_id', $mine['item_ids'])->isNotEmpty() ?? false => 'draft',
+                        default => 'not_started',
+                    },
+                ];
+            }
+
             $rows[] = [
                 'subject_id'   => $subject->id,
                 'name'         => $subject->name,
@@ -109,6 +137,7 @@ class EvaluationExecutionController extends Controller
                 'status'       => $status,
                 'evaluation_id'=> $eval?->id,
                 'percentage'   => $eval?->percentage,
+                ...$splitData,
             ];
         }
 
@@ -130,6 +159,11 @@ class EvaluationExecutionController extends Controller
         $evForm = EvaluationForm::query()->whereKey($form)->first();
         if (!$evForm) {
             return redirect()->route('admin.my-evaluations.index')->with('error', __('evaluation.form.not_found'));
+        }
+
+        if (SplitAssignments::isSplit($evForm)) {
+            $this->authorizeSplitSchool($evForm->school_id);
+            abort_unless(User::query()->forActiveSchool()->whereKey($subject)->exists(), 404);
         }
 
         try {
@@ -159,8 +193,14 @@ class EvaluationExecutionController extends Controller
             return $this->showShared($eval, $userId, $form);
         }
 
-        // --- Legacy branch ---
-        $isEvaluator = (int) $eval->evaluator_id === $userId;
+        $isSplit = SplitAssignments::isSplitEvaluation($eval);
+        if ($isSplit) {
+            $this->authorizeSplitSchool($eval->school_id);
+        }
+        $splitRows = $isSplit ? $this->split->forEvaluation($eval)
+            ->with('evaluator:id,name')->get()->keyBy('item_id') : collect();
+        $mine = $splitRows->where('evaluator_id', $userId);
+        $isEvaluator = $isSplit ? $mine->isNotEmpty() : (int) $eval->evaluator_id === $userId;
         // The subject may view their OWN result read-only when the form allows it
         // and the evaluation has reached a viewable state.
         $isSubjectViewer = (int) $eval->subject_id === $userId
@@ -174,6 +214,24 @@ class EvaluationExecutionController extends Controller
 
         $eval->load(['responses', 'evidences', 'form', 'snapshot', 'subject:id,name', 'comments.user']);
         $payload = $eval->snapshot?->payload ?? [];
+        $splitData = [];
+        $hasEditableItems = true;
+        if ($isSplit) {
+            $locked = $eval->status?->isLocked() ?? false;
+            $editableIds = $locked ? [] : $mine->whereNull('submitted_at')->keys()->map(fn ($id) => (int) $id)->all();
+            $answeredIds = $eval->responses->pluck('item_id')->flip();
+            $splitData = [
+                'partProgress' => $this->split->progress($eval),
+                'editableItemIds' => $editableIds,
+                'readOnlyItemIds' => array_diff(array_column($this->activeItems($payload), 'id'), $editableIds),
+                'lockedItemIds' => $splitRows->whereNotNull('submitted_at')->keys()->map(fn ($id) => (int) $id)->all(),
+                'itemParts' => $splitRows->map(fn ($row) => [
+                    'name' => $row->evaluator?->name ?? ('#'.$row->evaluator_id),
+                    'status' => $row->submitted_at ? 'submitted' : ($answeredIds->has($row->item_id) ? 'draft' : 'not_started'),
+                ]),
+            ];
+            $hasEditableItems = $editableIds !== [];
+        }
 
         $canComment = $isSubjectViewer
             && (bool) ($form?->setting('allow_subject_comment', false))
@@ -190,12 +248,13 @@ class EvaluationExecutionController extends Controller
             'locked'          => ($eval->status?->isLocked() ?? false) || !$isEvaluator,
             // needs_review = the approver sent it back; the evaluator must be able to
             // re-open the fill form and resubmit (not just view it read-only).
-            'editable'        => $isEvaluator && in_array($eval->status?->value, ['draft', 'needs_review'], true),
+            'editable'        => $isEvaluator && $hasEditableItems && in_array($eval->status?->value, ['draft', 'needs_review'], true),
             'isSubjectViewer' => $isSubjectViewer,
             'canComment'      => $canComment,
             'reviewNotes'     => $this->latestReviewNotes($eval),
             'summary'         => $this->buildSummary($eval, $payload),
             'itemMeta'        => $this->buildItemMeta($eval),
+            ...$splitData,
         ]);
     }
 
@@ -618,6 +677,15 @@ class EvaluationExecutionController extends Controller
             return redirect()->route('admin.my-evaluations.index')->with('error', __('evaluation.execute.errors.not_yours'));
         }
 
+        if (SplitAssignments::isSplitEvaluation($eval)) {
+            $this->authorizeSplitSchool($eval->school_id);
+            if (!$this->split->forEvaluation($eval)->where('evaluator_id', auth()->id())->exists()) {
+                return redirect()->route('admin.my-evaluations.index')->with('error', __('evaluation.execute.errors.not_yours'));
+            }
+
+            return $eval;
+        }
+
         // Phase E: shared evaluations have no single evaluator, but the actor must
         // still belong to the evaluation's school (super-admin null scope = global).
         if ($eval->form && $eval->form->shared_mode) {
@@ -634,5 +702,11 @@ class EvaluationExecutionController extends Controller
         }
 
         return $eval;
+    }
+
+    private function authorizeSplitSchool(?int $schoolId): void
+    {
+        $scope = $this->scopedSchoolId();
+        abort_if($schoolId !== null && $scope !== null && $schoolId !== $scope, 403);
     }
 }

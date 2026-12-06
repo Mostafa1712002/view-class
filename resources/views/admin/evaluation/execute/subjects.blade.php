@@ -78,7 +78,10 @@
                                 @unless($row['active'])<span class="badge bg-warning text-dark">@lang('evaluation.execute.subjects.inactive')</span>@endunless
                             </td>
                             <td>
-                                @if ($row['status'] === 'not_started')
+                                @if (isset($row['part_progress']))
+                                    <span class="badge bg-info">@lang('evaluation.split.status.'.$row['my_part_status'])</span>
+                                    <div class="small text-muted">@lang('evaluation.split.progress', $row['part_progress'])</div>
+                                @elseif ($row['status'] === 'not_started')
                                     <span class="badge bg-light text-dark">@lang('evaluation.execute.subjects.status.not_started')</span>
                                 @else
                                     <span class="badge bg-info">@lang('evaluation.eval_status.'.$row['status'])</span>
@@ -86,9 +89,11 @@
                             </td>
                             <td class="text-center">{{ $row['percentage'] !== null ? $row['percentage'].'%' : '—' }}</td>
                             <td class="text-end">
-                                @if ($row['status'] === 'not_started')
+                                @if (($row['my_part_status'] ?? null) === 'unassigned')
+                                    —
+                                @elseif ($row['status'] === 'not_started')
                                     <a href="{{ route('admin.evaluations.execute.start', [$form->id, $row['subject_id']]) }}" class="btn btn-sm btn-primary"><i class="la la-play"></i> @lang('evaluation.execute.subjects.start')</a>
-                                @elseif (in_array($row['status'], ['completed','approved','locked','pending_approval'], true))
+                                @elseif (($row['my_part_status'] ?? null) === 'submitted' || in_array($row['status'], ['completed','approved','locked','pending_approval'], true))
                                     <a href="{{ route('admin.evaluations.execute.show', $row['evaluation_id']) }}" class="btn btn-sm btn-outline-primary"><i class="la la-eye"></i> @lang('evaluation.execute.subjects.view')</a>
                                 @else
                                     <a href="{{ route('admin.evaluations.execute.show', $row['evaluation_id']) }}" class="btn btn-sm btn-outline-secondary"><i class="la la-edit"></i> @lang('evaluation.execute.subjects.continue')</a>

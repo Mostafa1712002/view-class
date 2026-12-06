@@ -51,6 +51,26 @@
     @if ($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
     <p class="text-muted">@lang('evaluation.evaluators.subtitle')</p>
 
+    @unless ($form->shared_mode)
+        <div class="card mb-3">
+            <div class="card-body">
+                <form method="POST" action="{{ route('admin.evaluations.evaluators.split', $form->id) }}">
+                    @csrf
+                    <input type="hidden" name="split_evaluators" value="0">
+                    <div class="form-check form-switch d-inline-block me-2">
+                        <input type="checkbox" class="form-check-input" id="split-evaluators" name="split_evaluators" value="1" @checked($splitEnabled) @disabled($splitLocked)>
+                        <label class="form-check-label" for="split-evaluators">@lang('evaluation.split.toggle')</label>
+                    </div>
+                    @if ($splitLocked)
+                        <span class="text-muted small">@lang('evaluation.split.toggle_locked')</span>
+                    @else
+                        <button type="submit" class="btn btn-sm btn-outline-primary">@lang('evaluation.evaluators.actions.save')</button>
+                    @endif
+                </form>
+            </div>
+        </div>
+    @endunless
+
     @if ($targets->isEmpty())
         <div class="alert alert-warning"><i class="la la-exclamation-triangle"></i> @lang('evaluation.evaluators.no_targets_warning')</div>
     @endif
@@ -97,6 +117,61 @@
         @endif
     </div>
 </div>
+
+@if ($splitEnabled)
+    @foreach ($targets as $target)
+        @php
+            $options = $assignments->filter(fn ($assignment) => in_array($target['target_id'], $assignment['target_ids']));
+            $mapped = ($itemAssignments->get($target['user_id']) ?? collect())->keyBy('item_id');
+        @endphp
+        <div class="card mb-3">
+            <div class="card-header"><strong>{{ $target['name'] }}</strong></div>
+            @if ($options->isEmpty() || $splitItems->isEmpty())
+                <div class="card-body text-muted">@lang($options->isEmpty() ? 'evaluation.split.no_evaluators' : 'evaluation.split.no_items')</div>
+            @else
+                <form method="POST" action="{{ route('admin.evaluations.evaluators.parts', [$form->id, $target['user_id']]) }}">
+                    @csrf
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0">
+                            <thead><tr>
+                                <th scope="col">@lang('evaluation.split.criterion')</th>
+                                <th scope="col">@lang('evaluation.evaluators.fields.evaluator')</th>
+                            </tr></thead>
+                            <tbody>
+                            @foreach ($splitItems as $item)
+                                @php
+                                    $row = $mapped->get($item->id);
+                                    $selected = $row?->evaluator_id ?? $options->first()['evaluator_id'];
+                                    $locked = $row?->submitted_at !== null;
+                                    $selectId = 'split-'.$target['user_id'].'-'.$item->id;
+                                @endphp
+                                <tr>
+                                    <th scope="row"><label for="{{ $selectId }}">{{ $item->name }}</label></th>
+                                    <td>
+                                        <input type="hidden" name="parts[{{ $loop->index }}][item_id]" value="{{ $item->id }}">
+                                        @if ($locked)
+                                            <input type="hidden" name="parts[{{ $loop->index }}][evaluator_id]" value="{{ $selected }}">
+                                        @endif
+                                        <select id="{{ $selectId }}" class="form-control" name="parts[{{ $loop->index }}][evaluator_id]" @disabled($locked) required>
+                                            @foreach ($options as $option)
+                                                <option value="{{ $option['evaluator_id'] }}" @selected($selected == $option['evaluator_id'])>{{ $option['name'] }}</option>
+                                            @endforeach
+                                        </select>
+                                        @if ($locked)<span class="text-muted small">@lang('evaluation.split.status.submitted')</span>@endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="card-body">
+                        <button type="submit" class="btn btn-sm btn-outline-primary">@lang('evaluation.split.save_parts')</button>
+                    </div>
+                </form>
+            @endif
+        </div>
+    @endforeach
+@endif
 
 {{-- Add / Edit evaluator modal --}}
 <div class="modal fade" id="ev-evaluator-modal" tabindex="-1" role="dialog">

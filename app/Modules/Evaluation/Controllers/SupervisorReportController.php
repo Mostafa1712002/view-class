@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\EvaluationForm;
 use App\Models\School;
 use App\Models\Subject;
-use App\Models\User;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
 use App\Modules\Evaluation\Enums\VisitStatus;
 use App\Modules\Evaluation\Services\ReportAggregator;
@@ -100,13 +99,7 @@ class SupervisorReportController extends Controller
             'subjectOptions'    => Subject::query()
                 ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
                 ->orderBy('name')->get(['id', 'name']),
-            'supervisorOptions' => User::query()
-                ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
-                ->whereIn('id', function ($q) {
-                    $q->select('evaluator_id')->from('evaluations')
-                        ->union(\DB::table('class_visits')->select('supervisor_id'));
-                })
-                ->orderBy('name')->get(['id', 'name', 'name_ar']),
+            'supervisorOptions' => $this->aggregator->evaluatorOptions($schoolId, includeVisitSupervisors: true),
             'evalStatuses'      => EvaluationStatus::options(),
             'visitStatuses'     => VisitStatus::options(),
         ];

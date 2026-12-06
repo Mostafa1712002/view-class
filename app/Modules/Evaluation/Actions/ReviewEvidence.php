@@ -4,12 +4,14 @@ namespace App\Modules\Evaluation\Actions;
 
 use App\Models\Evaluation;
 use App\Models\EvaluationEvidence;
+use App\Models\EvaluationForm;
 use App\Models\User;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
 use App\Modules\Evaluation\Enums\EvidenceStatus;
 use App\Modules\Evaluation\Scoring\EvidenceGate;
 use App\Modules\Evaluation\Scoring\ScoringStrategyFactory;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -71,6 +73,11 @@ class ReviewEvidence
         }
 
         return DB::transaction(function () use ($evidence, $newStatus, $note, $actor) {
+            $evaluation = $evidence->evaluation;
+            if ($evaluation && SplitAssignments::isSplitEvaluation($evaluation)) {
+                EvaluationForm::query()->lockForUpdate()->findOrFail($evaluation->form_id);
+                $evidence->refresh();
+            }
             $old = $evidence->toArray();
 
             // Explicit assignment (NOT mass-assign): these are guarded workflow

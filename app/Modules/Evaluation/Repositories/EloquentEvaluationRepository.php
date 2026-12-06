@@ -3,6 +3,7 @@
 namespace App\Modules\Evaluation\Repositories;
 
 use App\Models\Evaluation;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Evaluation\Repositories\Contracts\EvaluationRepository;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -10,12 +11,16 @@ use Illuminate\Support\Collection;
 
 class EloquentEvaluationRepository implements EvaluationRepository
 {
+    public function __construct(private readonly SplitAssignments $split)
+    {
+    }
+
     public function forEvaluator(int $evaluatorId, ?int $schoolId, array $filters = [], int $perPage = 25): LengthAwarePaginator
     {
         return $this->scoped($schoolId)
-            ->where('evaluator_id', $evaluatorId)
             ->when(!empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
             ->when(!empty($filters['form_id']), fn (Builder $q) => $q->where('form_id', $filters['form_id']))
+            ->tap(fn (Builder $q) => $this->split->filterByEvaluator($q, $evaluatorId))
             ->with(['form:id,title,type', 'subject:id,name'])
             ->latest('id')
             ->paginate($perPage)

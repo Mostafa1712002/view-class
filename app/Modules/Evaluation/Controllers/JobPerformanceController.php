@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Evaluation;
 use App\Models\User;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -27,6 +28,10 @@ class JobPerformanceController extends Controller
 
     /** Statuses that count toward job performance (Completed + Approved). */
     private const COUNTED = ['completed', 'approved'];
+
+    public function __construct(private readonly SplitAssignments $split)
+    {
+    }
 
     /** Per-teacher linkage summary list. */
     public function index(): View
@@ -96,7 +101,7 @@ class JobPerformanceController extends Controller
 
         $evals = $this->linkedEvaluations($schoolId)
             ->where('subject_id', $teacherId)
-            ->with(['form:id,title,links_to_job_performance,job_perf_settings', 'evaluator:id,name', 'evidences:id,evaluation_id'])
+            ->with(['form:id,title,links_to_job_performance,job_perf_settings,settings,shared_mode', 'evaluator:id,name', 'evidences:id,evaluation_id'])
             ->get();
 
         $summary = $this->summarise($evals);
@@ -107,7 +112,7 @@ class JobPerformanceController extends Controller
             return [
                 'id'          => $e->id,
                 'form'        => $e->form?->title,
-                'evaluator'   => $e->evaluator?->name,
+                'evaluator'   => $this->split->evaluatorName($e),
                 'percentage'  => (float) $e->percentage,
                 'total'       => $e->total_score,
                 'max'         => $e->max_score,

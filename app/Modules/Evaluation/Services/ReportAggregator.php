@@ -4,6 +4,7 @@ namespace App\Modules\Evaluation\Services;
 
 use App\Models\ClassVisit;
 use App\Models\Evaluation;
+use App\Models\User;
 use App\Modules\Evaluation\Enums\EvaluationStatus;
 use App\Modules\Evaluation\Enums\VisitStatus;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,6 +41,10 @@ class ReportAggregator
         EvaluationStatus::Rejected->value,
     ];
 
+    public function __construct(private readonly SplitAssignments $split)
+    {
+    }
+
     // ---------------------------------------------------------------------
     // Task 19 — Supervisor summary
     // ---------------------------------------------------------------------
@@ -73,7 +78,7 @@ class ReportAggregator
             ->filter()
             ->values();
 
-        return $ids->map(function (int $id) use ($visits, $evaluations, $names): array {
+        $rows = $ids->map(function (int $id) use ($visits, $evaluations, $names): array {
             $v = $visits->get($id);
             $e = $evaluations->get($id);
 
@@ -91,6 +96,7 @@ class ReportAggregator
 
             return [
                 'supervisor_id'   => $id,
+                'supervisor_ids'  => [$id],
                 'supervisor_name' => $names[$id] ?? ('#'.$id),
                 'scheduled'       => $scheduled,
                 'executed'        => $executed,
@@ -102,9 +108,49 @@ class ReportAggregator
                 'completion_pct'  => $completion,
                 'last_visit'      => $lastVisit,
             ];
-        })
-        ->sortByDesc(fn (array $r) => $r['avg_pct'] ?? -1)
-        ->values();
+        });
+
+        return $rows->concat($this->splitSupervisorRows($schoolId, $filters))
+            ->sortByDesc(fn (array $r) => $r['avg_pct'] ?? -1)
+            ->values();
+    }
+
+    /** Count each combined evaluation under its group of part evaluators. */
+    private function splitSupervisorRows(?int $schoolId, array $filters): Collection
+    {
+        $evaluations = SplitAssignments::onlySplit(Evaluation::query())
+            ->with(['form:id,shared_mode,settings', 'snapshot'])
+            ->when($schoolId !== null, $this->schoolScope($schoolId))
+            ->tap(fn (Builder $q) => $this->applyEvaluationFilters($q, $filters))
+            ->get();
+
+        return $evaluations->groupBy(function (Evaluation $evaluation) {
+            $parts = $this->split->evaluatorIds($evaluation);
+            sort($parts);
+
+            return implode(',', $parts);
+        })->map(function (Collection $group, string $partIds): array {
+            $completed = $group->filter(fn (Evaluation $e) => in_array($e->status, [
+                EvaluationStatus::Completed, EvaluationStatus::Approved,
+            ], true))->count();
+            $avg = $group->reject(fn (Evaluation $e) => in_array($e->status?->value, self::EXCLUDED_FROM_AVG, true))
+                ->avg('percentage');
+
+            return [
+                'supervisor_id' => null,
+                'supervisor_ids' => $partIds === '' ? [] : array_map('intval', explode(',', $partIds)),
+                'supervisor_name' => $this->split->evaluatorName($group->first(), preferArabic: true),
+                'scheduled' => 0,
+                'executed' => 0,
+                'not_executed' => 0,
+                'evaluations' => $group->count(),
+                'completed' => $completed,
+                'incomplete' => $group->count() - $completed,
+                'avg_pct' => $avg === null ? null : round($avg, 2),
+                'completion_pct' => round($completed / $group->count() * 100, 1),
+                'last_visit' => null,
+            ];
+        })->values();
     }
 
     /**
@@ -126,7 +172,7 @@ class ReportAggregator
         $executedVisits  = (int) $visitStats['executed'];
 
         return [
-            'supervisors'      => $rows->count(),
+            'supervisors'      => $rows->pluck('supervisor_ids')->flatten()->unique()->count(),
             'total_visits'     => $totalVisits,
             'total_evals'      => (int) $evalStats['total'],
             'completed'        => (int) $evalStats['completed'],
@@ -153,7 +199,7 @@ class ReportAggregator
     {
         return Evaluation::query()
             ->with([
-                'form:id,title,type,is_class_visit_only',
+                'form:id,title,type,is_class_visit_only,shared_mode,settings',
                 'evaluator:id,name,name_ar',
                 'subject:id,name,name_ar,specialization,school_id',
                 'subject.school:id,name,name_ar',
@@ -182,7 +228,7 @@ class ReportAggregator
             return [
                 'id'                => $e->id,
                 'form'              => $e->form?->title,
-                'supervisor'        => $this->displayName($e->evaluator),
+                'supervisor'        => $this->split->evaluatorName($e, preferArabic: true),
                 'teacher'           => $this->displayName($e->subject),
                 'school'            => $this->displayName($e->subject?->school),
                 'specialization'    => $e->subject?->specialization,
@@ -223,7 +269,7 @@ class ReportAggregator
                 'subject:id,name,name_ar,specialization,school_id',
                 'subject.school:id,name,name_ar',
                 'evaluator:id,name,name_ar',
-                'form:id,title',
+                'form:id,title,shared_mode,settings',
             ])
             ->withCount(['evidences', 'comments'])
             ->when($schoolId !== null, $this->schoolScope($schoolId))
@@ -247,8 +293,13 @@ class ReportAggregator
                     ? round($scored->avg(fn (Evaluation $e) => (float) $e->percentage), 2)
                     : null;
 
-                // Multiple evaluators present for this teacher?
-                $evaluators = $group->pluck('evaluator_id')->unique()->filter()->values();
+                $hasSplit = $group->contains(fn (Evaluation $e) => SplitAssignments::isSplitEvaluation($e));
+                $evaluators = $hasSplit
+                    ? $group->flatMap(fn (Evaluation $e) => $this->evaluationEvaluators($e))->unique('id')
+                    : $group->pluck('evaluator_id')->unique()->filter()->values();
+                $evaluator = $hasSplit
+                    ? ($evaluators->pluck('name')->implode('، ') ?: null)
+                    : ($evaluators->count() > 1 ? null : $this->displayName($first->evaluator));
 
                 return [
                     'teacher_id'      => $first->subject_id,
@@ -257,9 +308,7 @@ class ReportAggregator
                     'specialization'  => $first->subject?->specialization,
                     'evaluations'     => $group->count(),
                     'scored'          => $scored->count(),
-                    'evaluator'       => $evaluators->count() > 1
-                        ? null // multiple — view will render a "multiple" badge
-                        : $this->displayName($first->evaluator),
+                    'evaluator'       => $evaluator,
                     'evaluator_count' => $evaluators->count(),
                     'final_score'     => $scored->count() > 0
                         ? round($scored->avg(fn (Evaluation $e) => (float) $e->total_score), 2)
@@ -273,6 +322,41 @@ class ReportAggregator
             })
             ->sortByDesc(fn (array $r) => $r['avg_pct'] ?? -1)
             ->values();
+    }
+
+    private function evaluationEvaluators(Evaluation $evaluation): array
+    {
+        if (SplitAssignments::isSplitEvaluation($evaluation)) {
+            return array_map(fn (array $part) => ['id' => $part['evaluator_id'], 'name' => $part['name']],
+                $this->split->parts($this->split->forEvaluation($evaluation), preferArabic: true));
+        }
+
+        return $evaluation->evaluator_id === null ? [] : [
+            ['id' => $evaluation->evaluator_id, 'name' => $this->displayName($evaluation->evaluator) ?? ('#'.$evaluation->evaluator_id)],
+        ];
+    }
+
+    public function evaluatorOptions(?int $schoolId, bool $includeVisitSupervisors = false): Collection
+    {
+        $evaluationUsers = \DB::table('evaluations')->select('evaluator_id')->whereNotNull('evaluator_id');
+        if ($includeVisitSupervisors) {
+            $evaluationUsers->union(\DB::table('class_visits')->select('supervisor_id'));
+        }
+
+        $splitIds = [];
+        $splitEvaluations = SplitAssignments::onlySplit(Evaluation::query())
+            ->when($schoolId !== null, $this->schoolScope($schoolId))
+            ->with(['form:id,shared_mode,settings', 'snapshot']);
+        foreach ($splitEvaluations->lazyById() as $evaluation) {
+            foreach ($this->split->evaluatorIds($evaluation) as $id) {
+                $splitIds[$id] = $id;
+            }
+        }
+
+        return User::query()
+            ->when($schoolId !== null, fn (Builder $q) => $q->where('school_id', $schoolId))
+            ->where(fn (Builder $q) => $q->whereIn('id', $evaluationUsers)->orWhereIntegerInRaw('id', array_values($splitIds)))
+            ->orderBy('name')->get(['id', 'name', 'name_ar']);
     }
 
     /**
@@ -327,6 +411,7 @@ class ReportAggregator
     {
         return Evaluation::query()
             ->when($schoolId !== null, $this->schoolScope($schoolId))
+            ->whereNotNull('evaluator_id')
             ->tap(fn (Builder $q) => $this->applyEvaluationFilters($q, $filters))
             ->selectRaw('evaluator_id')
             ->selectRaw('COUNT(*) as total')
@@ -421,8 +506,6 @@ class ReportAggregator
     {
         $q->when($f['form'] ?? null, fn (Builder $q, $v) => $q->where('form_id', $v))
             ->when($f['school'] ?? null, fn (Builder $q, $v) => $q->where('school_id', $v))
-            ->when($f['supervisor'] ?? null, fn (Builder $q, $v) => $q->where('evaluator_id', $v))
-            ->when($f['evaluator'] ?? null, fn (Builder $q, $v) => $q->where('evaluator_id', $v))
             ->when($f['teacher'] ?? null, fn (Builder $q, $v) => $q->where('subject_id', $v))
             ->when($f['eval_status'] ?? null, fn (Builder $q, $v) => $q->where('status', $v))
             ->when($f['date_from'] ?? null, fn (Builder $q, $v) => $q->whereDate('created_at', '>=', $v))
@@ -437,7 +520,9 @@ class ReportAggregator
             })
             ->when($f['specialization'] ?? null, function (Builder $q, $v) {
                 $q->whereHas('subject', fn (Builder $s) => $s->where('specialization', $v));
-            });
+            })
+            ->when($f['supervisor'] ?? null, fn (Builder $q, $v) => $this->split->filterByEvaluator($q, (int) $v))
+            ->when($f['evaluator'] ?? null, fn (Builder $q, $v) => $this->split->filterByEvaluator($q, (int) $v));
     }
 
     /** @param array<string,mixed> $f */

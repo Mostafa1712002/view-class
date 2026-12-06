@@ -3,10 +3,13 @@
 namespace App\Modules\Evaluation\Actions;
 
 use App\Models\EvaluationForm;
+use App\Models\EvaluationItemAssignment;
 use App\Models\EvaluationTarget;
 use App\Models\User;
 use App\Modules\Evaluation\Services\AuditTrail;
+use App\Modules\Evaluation\Services\SplitAssignments;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Task 6 — add/remove the users an evaluation form targets (who is evaluated).
@@ -95,12 +98,22 @@ class SetEvaluationTargets
     /** Remove a single target; cascades its assignment links. */
     public function remove(EvaluationForm $form, int $targetId, int $actorId): bool
     {
-        $target = $form->targets()->whereKey($targetId)->first();
-        if (!$target) {
-            return false;
-        }
+        return (bool) DB::transaction(function () use ($form, $targetId) {
+            $form = EvaluationForm::query()->lockForUpdate()->findOrFail($form->id);
+            $target = $form->targets()->whereKey($targetId)->first();
+            if (!$target) {
+                return false;
+            }
 
-        return (bool) DB::transaction(function () use ($form, $target) {
+            if (SplitAssignments::isSplit($form) && $target->target_type === 'user') {
+                $parts = EvaluationItemAssignment::query()->where('form_id', $form->id)
+                    ->where('subject_id', $target->target_id);
+                if ((clone $parts)->whereNotNull('submitted_at')->exists()) {
+                    throw ValidationException::withMessages(['target' => __('evaluation.split.remove_submitted_target')]);
+                }
+                $parts->delete();
+            }
+
             // Detach from any evaluator assignment scopes first.
             DB::table('evaluation_assignment_targets')->where('target_id', $target->id)->delete();
 

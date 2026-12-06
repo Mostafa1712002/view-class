@@ -6,6 +6,7 @@ use App\Models\AssignmentSubmission;
 use App\Models\File;
 use App\Models\InternalMail;
 use App\Models\User;
+use App\Modules\Evaluation\Actions\UploadEvidence;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -176,7 +177,7 @@ class StudentFileService
         }
 
         $file = File::where('id', $id)->where('uploaded_by', $student->id)->first();
-        if (! $file) {
+        if (! $file || UploadEvidence::isSplitAttachment($file)) {
             return false;
         }
 

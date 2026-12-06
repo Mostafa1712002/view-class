@@ -69,21 +69,21 @@
                 <div class="ev-review-actions mt-1 ps-2 d-flex gap-1 flex-wrap">
                     {{-- Approve (JS-built form; must not nest a <form> inside #ex-form) --}}
                     <button type="button" class="btn btn-xs btn-success ev-approve-btn"
-                            data-approve-url="{{ route('evidence.approve', $ev->id) }}"
+                            data-approve-url="{{ route('admin.evidence.approve', $ev->id) }}"
                             data-confirm="@lang('evaluation.evidence_approve')">
                         <i class="la la-check"></i> @lang('evaluation.evidence_approve')
                     </button>
 
                     {{-- Reject (uses SweetAlert input prompt for reason) --}}
                     <button type="button" class="btn btn-xs btn-danger ev-reject-btn"
-                            data-reject-url="{{ route('evidence.reject', $ev->id) }}"
+                            data-reject-url="{{ route('admin.evidence.reject', $ev->id) }}"
                             data-prompt-label="@lang('evaluation.evidence_reject_reason')">
                         <i class="la la-times-circle"></i> @lang('evaluation.evidence_reject')
                     </button>
 
                     {{-- Request edit --}}
                     <button type="button" class="btn btn-xs btn-info ev-request-edit-btn"
-                            data-url="{{ route('evidence.requestEdit', $ev->id) }}"
+                            data-url="{{ route('admin.evidence.requestEdit', $ev->id) }}"
                             data-prompt-label="@lang('evaluation.evidence_request_edit_note')">
                         <i class="la la-edit"></i> @lang('evaluation.evidence_request_edit')
                     </button>
