@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Modules\Localization\Controllers\LocaleController;
 use App\Modules\Profile\Controllers\ProfileWebController;
 use App\Modules\Scope\Controllers\ScopeController;
+use App\Modules\Subjects\Controllers\MasterSubjectController;
 use Illuminate\Support\Facades\Route;
 
 // Root: show login page directly (per Sprint 1 deliverable — /login and / both reach login)
@@ -71,6 +72,10 @@ Route::middleware('auth')->group(function () {
 
 // Admin Routes (Super Admin Only)
 Route::middleware(['auth', 'role:super-admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('master-subjects/mapping', [MasterSubjectController::class, 'mapping'])->name('master-subjects.mapping');
+    Route::put('master-subjects/mapping', [MasterSubjectController::class, 'saveMapping'])->name('master-subjects.save-mapping');
+    Route::resource('master-subjects', MasterSubjectController::class)->only(['index', 'store', 'update', 'destroy']);
+
     Route::get('promotion', [\App\Modules\Promotion\Controllers\AcademicLandingController::class, 'promotion'])->name('promotion.landing');
     Route::get('terms-weeks', [\App\Modules\Promotion\Controllers\AcademicLandingController::class, 'termsWeeks'])->name('terms-weeks.landing');
     // School Branches (Trello card 51) — global lookup, schools point at one branch.

@@ -3,6 +3,7 @@
 namespace App\Modules\Subjects\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\MasterSubject;
 use App\Models\Subject;
 use App\Models\SubjectLesson;
 use App\Models\SubjectUnit;
@@ -11,6 +12,8 @@ use App\Modules\Subjects\Repositories\Contracts\SubjectRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -47,7 +50,7 @@ class SubjectController extends Controller
     {
         $subject = new Subject;
 
-        return view('admin.subjects.create', compact('subject'));
+        return view('admin.subjects.create', ['subject' => $subject, 'masterSubjects' => $this->masterSubjects($subject)]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -69,7 +72,7 @@ class SubjectController extends Controller
         $subject = $this->subjects->findScoped($id, $schoolId);
         abort_if(! $subject, 404);
 
-        return view('admin.subjects.edit', compact('subject'));
+        return view('admin.subjects.edit', ['subject' => $subject, 'masterSubjects' => $this->masterSubjects($subject)]);
     }
 
     public function update(Request $request, int $id): RedirectResponse
@@ -436,6 +439,12 @@ class SubjectController extends Controller
         return \App\Modules\Promotion\Support\StandardGrades::options();
     }
 
+    private function masterSubjects(Subject $subject): Collection
+    {
+        return MasterSubject::where('is_active', true)
+            ->orWhere('id', $subject->master_subject_id)->orderBy('name_ar')->get();
+    }
+
     private function validateSubject(Request $request, ?Subject $subject = null): array
     {
         return $request->validate([
@@ -443,6 +452,9 @@ class SubjectController extends Controller
             'name_en' => ['nullable', 'string', 'max:255'],
             'short_name_ar' => ['nullable', 'string', 'max:120'],
             'short_name_en' => ['nullable', 'string', 'max:120'],
+            'master_subject_id' => ['nullable', 'integer', Rule::exists('master_subjects', 'id')
+                ->where(fn ($query) => $query->where(fn ($masters) => $masters
+                    ->where('is_active', true)->orWhere('id', $subject?->master_subject_id)))],
             'language' => ['nullable', 'string', 'in:ar,en'],
             'code' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string'],

@@ -2,39 +2,20 @@
 
 namespace Tests\Feature;
 
-use App\Models\BankQuestion;
 use App\Models\EducationalCompany;
 use App\Models\Permission;
-use App\Models\QuestionBank;
 use App\Models\QuestionImportBatch;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
 use App\Modules\QuestionBankCore\Models\Passage;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
+use Tests\Concerns\BuildsAwwalPlusFixtures;
 use Tests\TestCase;
 
 class AwwalPlusPermissionsTest extends TestCase
 {
-    public function refreshDatabase(): void
-    {
-        $this->assertSame('sqlite', config('database.default'));
-        $this->assertSame(':memory:', config('database.connections.sqlite.database'));
-        foreach (glob(database_path('migrations/*.php')) as $path) {
-            try {
-                (require $path)->up();
-            } catch (\Throwable $e) {
-                if (! str_contains($e->getMessage(), 'MODIFY')) {
-                    throw $e;
-                }
-            }
-        }
-
-        // Mirror the final status constraint from the MySQL-only widening migration.
-        Schema::table('bank_questions', fn (Blueprint $table) => $table
-            ->enum('status', BankQuestion::STATUSES)->default('approved')->change());
-    }
+    use BuildsAwwalPlusFixtures;
 
     public function test_school_without_permission_cannot_write_to_or_manage_owner_bank(): void
     {
@@ -48,6 +29,13 @@ class AwwalPlusPermissionsTest extends TestCase
         $questionRoutes = $bankRoutes.'questions.';
         $this->actingAs($admin);
 
+        $this->get(route($questionRoutes.'index', $bank))->assertForbidden();
+        DB::table('question_bank_access_requests')->insert([
+            'question_bank_id' => $bank->id,
+            'school_id' => $admin->school_id,
+            'requested_by' => $admin->id,
+            'status' => 'approved',
+        ]);
         $this->get(route($questionRoutes.'index', $bank))->assertOk()
             ->assertDontSee(route($questionRoutes.'create', $bank))
             ->assertDontSee(route($questionRoutes.'edit', [$bank, $question]));
@@ -250,15 +238,5 @@ class AwwalPlusPermissionsTest extends TestCase
             $permission = Permission::firstOrCreate(['slug' => $slug], ['name' => $slug, 'group' => 'question_banks']);
             $role->permissions()->syncWithoutDetaching([$permission->id]);
         }
-    }
-
-    private function bank(?School $school, array $attributes = []): QuestionBank
-    {
-        return QuestionBank::create($attributes + ['school_id' => $school?->id, 'name_ar' => 'Test bank', 'visibility' => 'private']);
-    }
-
-    private function question(QuestionBank $bank, User $creator, array $attributes = []): BankQuestion
-    {
-        return $bank->questions()->create($attributes + ['type' => 'essay', 'body_ar' => 'Question from another school', 'created_by' => $creator->id]);
     }
 }

@@ -49,6 +49,17 @@
                 <label class="form-label fw-semibold">@lang('sprint4.subjects.form.code')</label>
                 <input type="text" name="code" class="form-control" value="{{ old('code', $subject->code) }}" placeholder="MATH101">
             </div>
+            <div class="col-md-6 mb-3">
+                <label for="master_subject_id" class="form-label fw-semibold">@lang('master_subjects.subject')</label>
+                <select id="master_subject_id" name="master_subject_id" class="form-control">
+                    <option value="">@lang('master_subjects.unmapped')</option>
+                    @foreach($masterSubjects as $master)
+                        <option value="{{ $master->id }}" @selected(old('master_subject_id', $subject->master_subject_id) == $master->id)>
+                            {{ $master->name_ar }}@unless($master->is_active) (@lang('master_subjects.inactive'))@endunless
+                        </option>
+                    @endforeach
+                </select>
+            </div>
             <div class="col-12 mb-1">
                 <label class="form-label fw-semibold">@lang('sprint4.subjects.form.description')</label>
                 <textarea name="description" class="form-control" rows="2">{{ old('description', $subject->description) }}</textarea>
