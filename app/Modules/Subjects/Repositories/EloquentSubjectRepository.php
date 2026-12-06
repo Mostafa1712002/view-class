@@ -165,6 +165,6 @@ class EloquentSubjectRepository implements SubjectRepository
 
     private function withoutNulls(array $payload): array
     {
-        return array_filter($payload, static fn ($value, $key) => $value !== null || $key === 'master_subject_id', ARRAY_FILTER_USE_BOTH);
+        return array_filter($payload, static fn ($v) => $v !== null);
     }
 }

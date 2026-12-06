@@ -9,7 +9,6 @@ use App\Models\Subject;
 use App\Models\User;
 use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
-use App\Support\SubjectKey;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -322,14 +321,9 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
         if (! empty($filters['subject_id'])) {
             $subjectId = $filters['subject_id'];
-            if (str_starts_with($subjectId, 'm')) {
-                $subjectIds = Subject::where('master_subject_id', substr($subjectId, 1))->pluck('id')->all();
-            } else {
-                $name = Subject::whereKey($subjectId)->value('name');
-                $subjectIds = $name === null ? [$subjectId] : Subject::whereNull('master_subject_id')->pluck('name', 'id')
-                    ->filter(fn ($subjectName) => trim($subjectName) === trim($name))->keys()->push((int) $subjectId)->unique()->all();
-            }
-
+            $name = Subject::whereKey($subjectId)->value('name');
+            $subjectIds = $name === null ? [$subjectId] : Subject::pluck('name', 'id')
+                ->filter(fn ($subjectName) => trim($subjectName) === trim($name))->keys()->all();
             $query->where(fn (Builder $questions) => $questions->whereIn('subject_id', $subjectIds)
                 ->orWhereHas('bank.subjects', fn (Builder $subjects) => $subjects->whereKey($subjectIds)));
         }
@@ -409,7 +403,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     private function reviewDestinationQuery(): Builder
     {
-        return QuestionBank::with('subjects')->where('is_owner_bank', true)->where('is_library', false)
+        return QuestionBank::query()->where('is_owner_bank', true)->where('is_library', false)
             ->where(fn (Builder $bank) => $bank->whereNull('category_type')
                 ->orWhere('category_type', '!=', QuestionBank::CATEGORY_SPECIAL_PROGRAM));
     }
@@ -432,26 +426,21 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         $bankSubjects = DB::table('question_bank_subjects')->select('subject_id')
             ->whereIn('question_bank_id', $this->reviewableQuestions()->select('question_bank_id'));
 
-        $groupKey = fn (Subject $subject) => $subject->master_subject_id === null
-            ? 'name:'.trim($subject->name)
-            : SubjectKey::crossSchoolKey($subject);
-        $reviewGroups = Subject::where(fn (Builder $subjects) => $subjects
+        $reviewNames = Subject::where(fn (Builder $subjects) => $subjects
             ->whereIn('id', $this->reviewableQuestions()->select('subject_id'))
             ->orWhereIn('id', $bankSubjects))
-            ->get(['name', 'master_subject_id'])->map($groupKey)->flip();
+            ->pluck('name')->map(fn ($name) => trim($name))->flip();
 
-        return Subject::with('masterSubject:id,name_ar')->orderBy('id')->get(['id', 'name', 'school_id', 'master_subject_id'])
-            ->groupBy($groupKey)
-            ->intersectByKeys($reviewGroups)
+        return Subject::orderBy('id')->get(['id', 'name', 'school_id'])
+            ->groupBy(fn (Subject $subject) => trim($subject->name))
+            ->intersectByKeys($reviewNames)
             ->map(function (Collection $subjects) {
                 $schoolIds = $subjects->pluck('school_id');
                 $subject = $subjects->first();
+                $subject->name = trim($subject->name);
+                $subject->school_ids = $schoolIds->containsStrict(null) ? '' : $schoolIds->unique()->implode(',');
 
-                return [
-                    'id' => $subject->master_subject_id === null ? $subject->id : SubjectKey::crossSchoolKey($subject),
-                    'name' => $subject->masterSubject?->name_ar ?? trim($subject->name),
-                    'school_ids' => $schoolIds->containsStrict(null) ? '' : $schoolIds->unique()->implode(','),
-                ];
+                return $subject;
             })
             ->sortBy('name')->values();
     }
@@ -491,7 +480,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $destination = $destinations->whereKey($dest->id)->lockForUpdate()->first();
             abort_if(! $destination, 422, __('question_banks.awwal_plus_review.invalid_destination'));
             $query = $srcBankId === null
-                ? $this->reviewableQuestions()->with(['subject', 'bank.subjects'])
+                ? $this->reviewableQuestions()
                 : BankQuestion::where('question_bank_id', $srcBankId);
             $questions = $query->with('answers')->whereKey($questionIds)->get();
             $alreadyCopied = $destination->questions()
@@ -524,12 +513,6 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                     'status' => BankQuestion::STATUS_APPROVED,
                     'created_by' => $userId,
                 ]);
-                if ($srcBankId === null) {
-                    $sourceMasterId = ($question->subject ?? $question->bank?->subjects->first())?->master_subject_id;
-                    if ($sourceMasterId !== null) {
-                        $copy->subject_id = $destination->subjects->firstWhere('master_subject_id', $sourceMasterId)?->id;
-                    }
-                }
                 if ($copy->question_code !== null && $destination->questions()->where('question_code', $copy->question_code)->exists()) {
                     $copy->question_code = null;
                 }

@@ -4,11 +4,9 @@ namespace App\Modules\QuestionBanks\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\BankQuestion;
-use App\Models\MasterSubject;
 use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
-use App\Support\SubjectKey;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -24,7 +22,7 @@ final class AwwalPlusReviewController extends Controller
 
         $filters = $request->validate([
             'school_id' => ['nullable', 'integer'],
-            'subject_id' => ['nullable', 'string', 'regex:/\Am?[0-9]+\z/'],
+            'subject_id' => ['nullable', 'integer'],
             'grade' => ['nullable', 'integer', 'between:1,12'],
             'type' => ['nullable', Rule::in(BankQuestion::TYPES)],
             'visibility' => ['nullable', 'in:private,public'],
@@ -70,9 +68,9 @@ final class AwwalPlusReviewController extends Controller
             'question_ids.*' => ['required', 'integer', 'min:1'],
             'destination_bank_id' => ['required', 'integer'],
         ]);
-        $selectionGroups = BankQuestion::with(['subject', 'bank.subjects'])->whereKey($data['question_ids'])->get()
+        $selectionGroups = BankQuestion::with('bank.subjects')->whereKey($data['question_ids'])->get()
             ->map(fn (BankQuestion $question) => [
-                SubjectKey::crossSchoolKey($question->subject ?? $question->bank?->subjects->first()),
+                (string) ($question->subject_id ?: ($question->bank?->subjects->first()?->id ?? '')),
                 (string) ($question->grade_id ?? $question->bank?->grade_level ?? ''),
             ])->uniqueStrict();
 
@@ -82,15 +80,6 @@ final class AwwalPlusReviewController extends Controller
 
         $destination = $this->banks->findReviewDestination($data['destination_bank_id']);
         abort_if(! $destination, 422, __('question_banks.awwal_plus_review.invalid_destination'));
-
-        $subjectKey = $selectionGroups->first()[0] ?? '';
-        $destinationSubjects = $destination->subjects->whereNotNull('master_subject_id');
-        if (str_starts_with($subjectKey, 'm') && $destinationSubjects->isNotEmpty()
-            && ! $destinationSubjects->contains(fn ($subject) => SubjectKey::crossSchoolKey($subject) === $subjectKey)) {
-            return back()->withErrors(['question_ids' => __('master_subjects.destination_missing_subject', [
-                'subject' => MasterSubject::find(substr($subjectKey, 1))?->name_ar ?? $subjectKey,
-            ])]);
-        }
 
         $result = $this->banks->copyQuestions($data['question_ids'], $destination, $request->user()->id);
         $messages = [__('question_banks.awwal_plus_review.copied', ['copied' => $result['copied'], 'bank' => $destination->name_ar])];

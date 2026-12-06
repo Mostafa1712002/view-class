@@ -23,7 +23,6 @@ class Subject extends Model
         'language',
         'code',
         'school_id',
-        'master_subject_id',
         'description',
         'is_core',
         'grade_levels',
@@ -40,7 +39,6 @@ class Subject extends Model
     ];
 
     protected $casts = [
-        'master_subject_id' => 'integer',
         'is_core' => 'boolean',
         'is_active' => 'boolean',
         'credit_hours_active' => 'boolean',
@@ -54,16 +52,6 @@ class Subject extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
-    }
-
-    public function masterSubject(): BelongsTo
-    {
-        return $this->belongsTo(MasterSubject::class);
-    }
-
-    public function bankQuestions(): HasMany
-    {
-        return $this->hasMany(BankQuestion::class);
     }
 
     protected function teacherAssignmentIds(int $userId)

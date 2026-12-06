@@ -72,8 +72,7 @@
                             <select id="review-destination" name="destination_bank_id" class="form-control" required>
                                 <option value="">@lang('question_banks.awwal_plus_review.pick_destination')</option>
                                 @foreach($destinations as $destination)
-                                    <option value="{{ $destination->id }}"
-                                            data-subjects="{{ $destination->subjects->map(fn ($subject) => \App\Support\SubjectKey::crossSchoolKey($subject))->implode(',') }}">{{ $destination->name_ar }}</option>
+                                    <option value="{{ $destination->id }}">{{ $destination->name_ar }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -106,7 +105,7 @@
                             <tr>
                                 <td>
                                     <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
-                                           data-subject="{{ \App\Support\SubjectKey::crossSchoolKey($question->subject ?? $question->bank->subjects->first()) }}"
+                                           data-subject="{{ $question->subject_id ?: ($question->bank->subjects->first()?->id ?? '') }}"
                                            data-grade="{{ $question->grade_id ?? $question->bank->grade_level ?? '' }}"
                                            data-subject-name="{{ $question->subject?->name ?? $question->bank->subjects->pluck('name')->join('، ') }}"
                                            data-grade-name="{{ $grades[$question->grade_id ?? $question->bank->grade_level] ?? '—' }}"
