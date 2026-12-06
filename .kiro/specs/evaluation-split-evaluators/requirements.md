@@ -29,3 +29,10 @@ Source: Trello FGvJbv5T, Farouk 2026-12-06 12:13 — «عاوز خيار لإم�
 
 ## NFR
 - School scope enforced on every new endpoint; evaluator may only act on their own part.
+
+## Round 2 (Farouk 2026-12-06 13:32)
+
+- The add/edit evaluator assignment modal shows the split switch under the target picker on forms without role-based shared mode. The switch shows the saved value and is locked once any evaluation exists, including soft-deleted evaluations.
+- With split enabled, the modal shows one criteria picker per checked target and evaluator, including evaluators already assigned to the target. An empty selection assigns all active criteria to that evaluator.
+- The final selections across all evaluators for each target must form an exact partition of its active criteria. The save reports the criterion and target for overlaps or omissions, names the evaluators involved in overlaps, and preserves submitted criterion ownership.
+- The modal saves the setting, evaluator assignments, and criterion mappings together. The evaluators page no longer contains a standalone split card or per-target criterion tables.

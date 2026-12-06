@@ -20,6 +20,51 @@
     }
     #ev-evaluator-modal .select2-container--bootstrap4 .select2-selection--multiple .select2-selection__choice__remove:hover { opacity:1; color:#fff; }
     #ev-evaluator-modal .select2-container--bootstrap4.select2-container--disabled .select2-selection__choice__remove { display:none; }
+    #ev-evaluator-modal .ev-split-toggle {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        padding: 0;
+    }
+    #split-evaluators {
+        appearance: none;
+        position: relative;
+        flex: none;
+        width: 2.25rem;
+        height: 1.25rem;
+        margin: 0;
+        border: 1px solid #64748b;
+        border-radius: 1rem;
+        background: #e2e8f0;
+        cursor: pointer;
+    }
+    #split-evaluators::before {
+        content: '';
+        position: absolute;
+        inset-block-start: .125rem;
+        inset-inline-start: .125rem;
+        width: .875rem;
+        height: .875rem;
+        border-radius: 50%;
+        background: #475569;
+    }
+    #split-evaluators:checked {
+        background: var(--gold-500);
+    }
+    #split-evaluators:checked::before {
+        inset-inline-start: 1.125rem;
+        background: #fff;
+    }
+    #split-evaluators:focus-visible {
+        outline: 2px solid #334155;
+        outline-offset: 2px;
+    }
+    #split-evaluators:disabled {
+        opacity: .65;
+        cursor: default;
+    }
+    #ev-evaluator-modal .ev-split-criteria { min-width: 13rem; width: 55%; }
+    #ev-evaluator-modal .select2-selection__choice:has(.ev-locked-criterion) .select2-selection__choice__remove { display: none; }
 </style>
 @endpush
 
@@ -50,26 +95,6 @@
     @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
     @if ($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
     <p class="text-muted">@lang('evaluation.evaluators.subtitle')</p>
-
-    @unless ($form->shared_mode)
-        <div class="card mb-3">
-            <div class="card-body">
-                <form method="POST" action="{{ route('admin.evaluations.evaluators.split', $form->id) }}">
-                    @csrf
-                    <input type="hidden" name="split_evaluators" value="0">
-                    <div class="form-check form-switch d-inline-block me-2">
-                        <input type="checkbox" class="form-check-input" id="split-evaluators" name="split_evaluators" value="1" @checked($splitEnabled) @disabled($splitLocked)>
-                        <label class="form-check-label" for="split-evaluators">@lang('evaluation.split.toggle')</label>
-                    </div>
-                    @if ($splitLocked)
-                        <span class="text-muted small">@lang('evaluation.split.toggle_locked')</span>
-                    @else
-                        <button type="submit" class="btn btn-sm btn-outline-primary">@lang('evaluation.evaluators.actions.save')</button>
-                    @endif
-                </form>
-            </div>
-        </div>
-    @endunless
 
     @if ($targets->isEmpty())
         <div class="alert alert-warning"><i class="la la-exclamation-triangle"></i> @lang('evaluation.evaluators.no_targets_warning')</div>
@@ -118,61 +143,6 @@
     </div>
 </div>
 
-@if ($splitEnabled)
-    @foreach ($targets as $target)
-        @php
-            $options = $assignments->filter(fn ($assignment) => in_array($target['target_id'], $assignment['target_ids']));
-            $mapped = ($itemAssignments->get($target['user_id']) ?? collect())->keyBy('item_id');
-        @endphp
-        <div class="card mb-3">
-            <div class="card-header"><strong>{{ $target['name'] }}</strong></div>
-            @if ($options->isEmpty() || $splitItems->isEmpty())
-                <div class="card-body text-muted">@lang($options->isEmpty() ? 'evaluation.split.no_evaluators' : 'evaluation.split.no_items')</div>
-            @else
-                <form method="POST" action="{{ route('admin.evaluations.evaluators.parts', [$form->id, $target['user_id']]) }}">
-                    @csrf
-                    <div class="table-responsive">
-                        <table class="table align-middle mb-0">
-                            <thead><tr>
-                                <th scope="col">@lang('evaluation.split.criterion')</th>
-                                <th scope="col">@lang('evaluation.evaluators.fields.evaluator')</th>
-                            </tr></thead>
-                            <tbody>
-                            @foreach ($splitItems as $item)
-                                @php
-                                    $row = $mapped->get($item->id);
-                                    $selected = $row?->evaluator_id ?? $options->first()['evaluator_id'];
-                                    $locked = $row?->submitted_at !== null;
-                                    $selectId = 'split-'.$target['user_id'].'-'.$item->id;
-                                @endphp
-                                <tr>
-                                    <th scope="row"><label for="{{ $selectId }}">{{ $item->name }}</label></th>
-                                    <td>
-                                        <input type="hidden" name="parts[{{ $loop->index }}][item_id]" value="{{ $item->id }}">
-                                        @if ($locked)
-                                            <input type="hidden" name="parts[{{ $loop->index }}][evaluator_id]" value="{{ $selected }}">
-                                        @endif
-                                        <select id="{{ $selectId }}" class="form-control" name="parts[{{ $loop->index }}][evaluator_id]" @disabled($locked) required>
-                                            @foreach ($options as $option)
-                                                <option value="{{ $option['evaluator_id'] }}" @selected($selected == $option['evaluator_id'])>{{ $option['name'] }}</option>
-                                            @endforeach
-                                        </select>
-                                        @if ($locked)<span class="text-muted small">@lang('evaluation.split.status.submitted')</span>@endif
-                                    </td>
-                                </tr>
-                            @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="card-body">
-                        <button type="submit" class="btn btn-sm btn-outline-primary">@lang('evaluation.split.save_parts')</button>
-                    </div>
-                </form>
-            @endif
-        </div>
-    @endforeach
-@endif
-
 {{-- Add / Edit evaluator modal --}}
 <div class="modal fade" id="ev-evaluator-modal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-lg" role="document">
@@ -180,12 +150,22 @@
             <form method="POST" id="ev-evaluator-form" action="{{ route('admin.evaluations.evaluators.store', $form->id) }}">
                 @csrf
                 <input type="hidden" name="_method" value="POST" id="ev-eval-method">
+                <input type="hidden" name="_assignment" id="ev-eval-assignment">
                 <div class="modal-header">
                     <h5 class="modal-title" id="ev-eval-title">@lang('evaluation.evaluators.add_title')</h5>
                     <button type="button" class="close" data-dismiss="modal" data-bs-dismiss="modal"><span>&times;</span></button>
                 </div>
                 <div class="modal-body">
-                    <div class="mb-3" id="ev-evaluator-select-wrap">
+                    @if ($errors->any() && in_array(old('_method'), ['POST', 'PUT'], true))
+                        <div class="alert alert-danger" role="alert">
+                            <ul class="mb-0">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+                    <div class="mb-3">
                         <label class="form-label">@lang('evaluation.evaluators.fields.evaluator') <span class="text-danger">*</span></label>
                         <select name="evaluator_ids[]" id="f-evaluator" class="form-control ev-select2" multiple data-placeholder="@lang('evaluation.evaluators.fields.select_evaluator')">
                             @foreach ($evaluators as $e)<option value="{{ $e['id'] }}">{{ $e['label'] }}</option>@endforeach
@@ -203,6 +183,35 @@
                             @endforeach
                         </div>
                     </div>
+                    @unless ($form->shared_mode)
+                        <div class="mt-3">
+                            <input type="hidden" name="split_evaluators" value="{{ $splitLocked && $splitEnabled ? 1 : 0 }}">
+                            <div class="form-check ev-split-toggle">
+                                <input type="checkbox" role="switch" class="form-check-input" id="split-evaluators" name="split_evaluators" value="1"
+                                    @checked($splitEnabled) @disabled($splitLocked)
+                                    @if ($splitLocked) aria-describedby="ev-split-locked" @endif>
+                                <label class="form-check-label" for="split-evaluators">@lang('evaluation.split.toggle')</label>
+                            </div>
+                            @if ($splitLocked)
+                                <small class="form-text text-muted" id="ev-split-locked">@lang('evaluation.split.toggle_locked')</small>
+                            @endif
+                            <div id="ev-split-panel" class="mt-2" hidden>
+                                <p class="small text-muted mb-2" id="ev-split-hint">@lang('evaluation.split.criteria_hint')</p>
+                                <div class="table-responsive">
+                                    <table id="ev-split-table" class="table table-sm" aria-describedby="ev-split-hint">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">@lang('evaluation.split.evaluator_name')</th>
+                                                <th scope="col">@lang('evaluation.split.target_name')</th>
+                                                <th scope="col" class="ev-split-criteria">@lang('evaluation.split.criteria')</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    @endunless
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-dismiss="modal" data-bs-dismiss="modal">@lang('evaluation.evaluators.actions.cancel')</button>
@@ -224,59 +233,206 @@ jQuery(function ($) {
         if (window.bootstrap) { new bootstrap.Modal(document.getElementById('ev-evaluator-modal')).show(); }
         else { $('#ev-evaluator-modal').modal('show'); }
     }
-    // Init the evaluator picker once as a bootstrap4-themed multi-select so the
-    // selection renders as removable gold chips matching the admin theme.
+    var $modal = $('#ev-evaluator-modal');
+    var $evaluator = $('#f-evaluator');
+    var $split = $('#split-evaluators');
+    var $splitPanel = $('#ev-split-panel');
+    var $splitRows = $('#ev-split-table tbody');
+    var pickerOptions = {
+        dropdownParent: $modal,
+        theme: 'bootstrap4',
+        width: '100%',
+        dir: document.documentElement.getAttribute('dir') || 'rtl',
+        closeOnSelect: false
+    };
+    var activeItems = {{ Js::from($splitItems) }};
+    var storedParts = {{ Js::from($itemAssignments) }};
+    var targets = {{ Js::from($targets->keyBy('target_id')) }};
+    var evaluatorNames = {{ Js::from($evaluatorNames) }};
+    var assignedEvaluators = {{ Js::from($assignments->map(fn ($assignment) => Arr::only($assignment, ['evaluator_id', 'target_ids']))) }};
+    var criteriaLabel = @json(__('evaluation.split.criteria'));
+    var submittedLabel = @json(__('evaluation.split.status.submitted'));
+    var oldInput = {{ Js::from($errors->any() ? Arr::only(session()->getOldInput(), ['_method', '_assignment', 'evaluator_ids', 'target_ids', 'split_evaluators', 'split_rows', 'split_items']) : []) }};
+    var selections = new Map();
+
     if ($.fn.select2) {
-        $('#f-evaluator').select2({
-            dropdownParent: $('#ev-evaluator-modal'),
-            theme: 'bootstrap4',
-            width: '100%',
-            dir: (document.documentElement.getAttribute('dir') || 'rtl'),
-            placeholder: @json(__('evaluation.evaluators.fields.select_evaluator')),
-            closeOnSelect: false
+        $evaluator.select2($.extend({}, pickerOptions, {
+            placeholder: @json(__('evaluation.evaluators.fields.select_evaluator'))
+        }));
+    }
+
+    function selectedEvaluators() {
+        // Unlike jQuery's value for a disabled select, selectedOptions includes the fixed evaluator on edit.
+        return Array.from($evaluator[0].selectedOptions, function (option) { return option.value; });
+    }
+
+    function renderSplitRows() {
+        if (!$split.length) { return; }
+
+        if ($.fn.select2) {
+            $splitRows.find('.select2-hidden-accessible').select2('destroy');
+        }
+        $splitRows.empty();
+        $splitPanel.prop('hidden', !$split.prop('checked'));
+        if (!$split.prop('checked')) { return; }
+
+        $('.ev-tgt:checked').each(function () {
+            var targetId = this.value;
+            var target = targets[targetId];
+            var evaluatorIds = new Set(selectedEvaluators());
+            assignedEvaluators.forEach(function (assignment) {
+                if (assignment.target_ids.map(String).includes(targetId)) {
+                    evaluatorIds.add(String(assignment.evaluator_id));
+                }
+            });
+
+            evaluatorIds.forEach(function (evaluatorId) {
+                appendSplitRow(target, evaluatorId);
+            });
         });
     }
 
-    $('#ev-add-evaluator').on('click', function () {
-        $('#ev-eval-title').text(@json(__('evaluation.evaluators.add_title')));
-        $('#ev-evaluator-form')[0].reset();
-        $('#ev-evaluator-form').attr('action', storeUrl);
-        $('#ev-eval-method').val('POST');
-        $('#ev-evaluator-select-wrap').show();
-        $('.ev-tgt').prop('checked', false).prop('disabled', false);
-        // Fresh add: enabled, empty picker.
-        $('#f-evaluator').prop('disabled', false).val(null).trigger('change');
-        openModal();
-    });
+    function appendSplitRow(target, evaluatorId) {
+        var key = '[' + target.user_id + '][' + evaluatorId + ']';
+        var parts = storedParts[target.user_id] || {};
+        var mine = activeItems.filter(function (item) {
+            return parts[item.id] && String(parts[item.id].evaluator_id) === evaluatorId;
+        });
+        var lockedIds = mine.filter(function (item) {
+            return parts[item.id].submitted;
+        }).map(function (item) { return String(item.id); });
+        var all = mine.length === activeItems.length;
+        if (!selections.has(key)) {
+            selections.set(key, {
+                ids: all ? lockedIds.slice() : mine.map(function (item) { return String(item.id); }),
+                all: all
+            });
+        }
+        var selection = selections.get(key);
 
-    $('.ev-edit-evaluator').on('click', function () {
-        var d = $(this).data();
-        $('#ev-eval-title').text(@json(__('evaluation.evaluators.edit_title')) + ' — ' + d.name);
-        $('#ev-evaluator-form').attr('action', updateBase + '/' + d.id);
-        $('#ev-eval-method').val('PUT');
-        // On edit the evaluator is fixed (server reads it from the assignment):
-        // show it pre-selected as a locked chip for context, disabled so it can't change.
-        $('#ev-evaluator-select-wrap').show();
-        $('#f-evaluator').prop('disabled', false)
-            .val([String(d.evaluator)]).trigger('change')
-            .prop('disabled', true).trigger('change.select2');
-        var ids = String(d.targets || '').split(',').filter(Boolean);
-        $('.ev-tgt').prop('checked', false).prop('disabled', false);
-        ids.forEach(function (id) { $('#ftgt-' + id).prop('checked', true); });
-        openModal();
-    });
+        var name = evaluatorNames[evaluatorId];
+        var $row = $('<tr>').appendTo($splitRows);
+        $('<th>', { scope: 'row' }).text(name).appendTo($row);
+        $('<td>').text(target.name).appendTo($row);
+        var $cell = $('<td>', { class: 'ev-split-criteria' }).appendTo($row);
+        $('<input>', { type: 'hidden', name: 'split_rows' + key, value: '1' }).appendTo($cell);
+        var fieldName = 'split_items' + key + '[]';
+        var $picker = $('<select>', {
+            name: fieldName,
+            multiple: true,
+            class: 'form-control',
+            'aria-label': [criteriaLabel, name, target.name].join(' — ')
+        }).appendTo($cell);
+        var $implicitInputs = $('<div>', { hidden: true }).appendTo($cell);
 
-    // Self-eval client guard (server is authoritative): disable targets whose
-    // own user is among the selected evaluators.
-    $('#f-evaluator').on('change', function () {
-        if (allowSelf) { return; }
-        var uids = ($(this).val() || []).map(String);
+        activeItems.forEach(function (item) {
+            var id = String(item.id);
+            var locked = lockedIds.includes(id);
+            $('<option>', {
+                value: id,
+                text: locked ? item.name + ' (' + submittedLabel + ')' : item.name,
+                selected: locked || selection.ids.includes(id),
+                disabled: locked
+            }).appendTo($picker);
+            if (locked) {
+                $('<input>', { type: 'hidden', name: fieldName, value: id }).appendTo($cell);
+            } else if (selection.all && lockedIds.length) {
+                // Locked values are posted explicitly, so include the remaining criteria for an implicit all.
+                $('<input>', { type: 'hidden', name: fieldName, value: id }).appendTo($implicitInputs);
+            }
+        });
+
+        if ($.fn.select2) {
+            $picker.select2($.extend({}, pickerOptions, {
+                templateSelection: function (option) {
+                    return lockedIds.includes(option.id)
+                        ? $('<span>', { class: 'ev-locked-criterion', text: option.text })
+                        : option.text;
+                }
+            })).on('select2:unselecting', function (event) {
+                if (lockedIds.includes(event.params.args.data.id)) {
+                    event.preventDefault();
+                }
+            });
+        }
+        $picker.on('change', function () {
+            $implicitInputs.empty();
+            selections.set(key, { ids: $picker.val() || [], all: false });
+        });
+    }
+
+    function refreshTargets() {
+        var evaluatorIds = selectedEvaluators();
         $('.ev-tgt').each(function () {
-            var own = uids.indexOf(String($(this).data('user'))) !== -1;
+            var own = !allowSelf && evaluatorIds.includes(String($(this).data('user')));
             $(this).prop('disabled', own);
             if (own) { $(this).prop('checked', false); }
         });
-    });
+        renderSplitRows();
+    }
+
+    function showAssignment(assignment, input) {
+        var $form = $('#ev-evaluator-form');
+        $form[0].reset();
+        $evaluator.find('option[data-assigned-evaluator]').remove();
+        selections.clear();
+        if (input && Object.hasOwn(input, 'split_evaluators') && !$split.prop('disabled')) {
+            $split.prop('checked', String(input.split_evaluators) === '1');
+        }
+
+        var evaluatorIds = Array.isArray(input?.evaluator_ids) ? input.evaluator_ids : [];
+        if (assignment) {
+            var evaluatorId = String(assignment.evaluator);
+            if (!$evaluator.find('option[value="' + evaluatorId + '"]').length) {
+                $('<option>', {
+                    value: evaluatorId,
+                    text: assignment.name,
+                    'data-assigned-evaluator': 'true'
+                }).appendTo($evaluator);
+            }
+            evaluatorIds = [evaluatorId];
+        }
+        var targetIds = assignment ? String(assignment.targets || '').split(',') : [];
+        if (Array.isArray(input?.target_ids)) {
+            targetIds = input.target_ids;
+        }
+        var title = assignment
+            ? @json(__('evaluation.evaluators.edit_title')) + ' — ' + assignment.name
+            : @json(__('evaluation.evaluators.add_title'));
+        $('#ev-eval-title').text(title);
+        $form.attr('action', assignment ? updateBase + '/' + assignment.id : storeUrl);
+        $('#ev-eval-method').val(assignment ? 'PUT' : 'POST');
+        $('#ev-eval-assignment').val(assignment ? assignment.id : '');
+        $evaluator.prop('disabled', Boolean(assignment)).val(evaluatorIds).trigger('change.select2');
+        $('.ev-tgt').val(targetIds.map(String));
+
+        if (input && input.split_rows) {
+            Object.entries(input.split_rows).forEach(function ([subjectId, rows]) {
+                Object.keys(rows).forEach(function (evaluatorId) {
+                    var subjectItems = (input.split_items || {})[subjectId] || {};
+                    var selected = subjectItems[evaluatorId];
+                    var ids = Array.isArray(selected) ? selected.map(String) : [];
+                    selections.set('[' + subjectId + '][' + evaluatorId + ']', { ids: ids, all: ids.length === 0 });
+                });
+            });
+        }
+        refreshTargets();
+        openModal();
+    }
+
+    $('#ev-add-evaluator').on('click', function () { showAssignment(null); });
+    $('.ev-edit-evaluator').on('click', function () { showAssignment($(this).data()); });
+    $evaluator.on('change', refreshTargets);
+    $('.ev-tgt, #split-evaluators').on('change', renderSplitRows);
+
+    if (oldInput._method === 'PUT') {
+        var $edit = $('.ev-edit-evaluator').filter(function () {
+            return String($(this).data('id')) === String(oldInput._assignment);
+        });
+        if ($edit.length) { showAssignment($edit.data(), oldInput); }
+    } else if (oldInput._method === 'POST' && $('#ev-add-evaluator').is(':enabled')) {
+        showAssignment(null, oldInput);
+    }
 });
 </script>
 @endpush

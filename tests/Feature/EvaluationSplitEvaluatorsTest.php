@@ -106,22 +106,42 @@ class EvaluationSplitEvaluatorsTest extends TestCase
         app(PublishEvaluationForm::class)->publish($this->form, $this->first->id);
     }
 
-    private function partsUrl(): string
+    private function storeUrl(): string
     {
-        return route('admin.evaluations.evaluators.parts', [$this->form->id, $this->subject->id]);
+        return route('admin.evaluations.evaluators.store', $this->form->id);
+    }
+
+    private function updateUrl(): string
+    {
+        $assignment = $this->form->assignments()->where('evaluator_id', $this->first->id)->sole();
+
+        return route('admin.evaluations.evaluators.update', [$this->form->id, $assignment->id]);
+    }
+
+    private function targetIds(): array
+    {
+        return $this->form->targets()->pluck('id')->all();
+    }
+
+    private function splitInput(array $selections): array
+    {
+        return [
+            'split_rows' => [$this->subject->id => array_fill_keys(array_keys($selections), 1)],
+            'split_items' => [$this->subject->id => array_filter($selections)],
+        ];
     }
 
     private function parts(): array
     {
-        return [
-            ['item_id' => $this->itemIds[0], 'evaluator_id' => $this->first->id],
-            ['item_id' => $this->itemIds[1], 'evaluator_id' => $this->second->id],
-        ];
+        return $this->splitInput([
+            $this->first->id => [$this->itemIds[0]],
+            $this->second->id => [$this->itemIds[1]],
+        ]);
     }
 
     private function assignParts(): void
     {
-        $this->actingAs($this->first)->post($this->partsUrl(), ['parts' => $this->parts()])
+        $this->actingAs($this->first)->put($this->updateUrl(), ['target_ids' => $this->targetIds()] + $this->parts())
             ->assertRedirect(route('admin.evaluations.evaluators.index', $this->form->id))
             ->assertSessionHasNoErrors();
     }
@@ -152,23 +172,32 @@ class EvaluationSplitEvaluatorsTest extends TestCase
     {
         $this->buildForm();
         $this->actingAs($this->first);
-        [$first, $second] = $this->parts();
-        $this->post($this->partsUrl(), ['parts' => [$first]])->assertSessionHasErrors('parts');
-        $this->post($this->partsUrl(), ['parts' => [$first, $first]])->assertSessionHasErrors('parts.1.item_id');
+        $input = ['target_ids' => $this->targetIds()];
+        $this->put($this->updateUrl(), $input + $this->splitInput([$this->first->id => [$this->itemIds[0]]]))
+            ->assertSessionHasErrors('split_items');
+        $this->put($this->updateUrl(), $input + $this->splitInput([
+            $this->first->id => [$this->itemIds[0]],
+            $this->second->id => [$this->itemIds[0]],
+        ]))->assertSessionHasErrors('split_items');
 
         $outsider = User::factory()->create(['school_id' => $this->form->school_id]);
         $this->form->assignments()->create(['evaluator_id' => $outsider->id]);
-        $this->post($this->partsUrl(), ['parts' => [$first, ['evaluator_id' => $outsider->id] + $second]])
-            ->assertSessionHasErrors('parts');
+        $this->put($this->updateUrl(), $input + $this->splitInput([
+            $this->first->id => [$this->itemIds[0]],
+            $outsider->id => [$this->itemIds[1]],
+        ]))->assertSessionHasErrors(['split_rows' => __('evaluation.split.evaluator_out_of_scope')]);
         $this->assertDatabaseCount('evaluation_item_assignments', 0);
 
-        $this->get(route('admin.evaluations.evaluators.index', $this->form->id))
-            ->assertOk()->assertSee(__('evaluation.split.toggle'))->assertSee('Criterion 2');
         $this->assignParts();
         $this->assertProgress(0, 2);
         $notifications = Notification::where('type', 'evaluation_part_assigned')->get();
         $this->assertEqualsCanonicalizing([$this->first->id, $this->second->id], $notifications->pluck('user_id')->all());
         $this->assertSame(route('admin.evaluations.subjects', $this->form->id), $notifications->first()->action_url);
+
+        $this->put($this->updateUrl(), $input + $this->splitInput([$this->first->id => [$this->itemIds[0]]]))
+            ->assertSessionHasNoErrors();
+        $this->assertProgress(0, 2);
+        $this->assertSame(2, Notification::where('type', 'evaluation_part_assigned')->count());
 
         $assignment = $this->form->assignments()->where('evaluator_id', $this->second->id)->firstOrFail();
         $this->delete(route('admin.evaluations.evaluators.destroy', [$this->form->id, $assignment->id]))
@@ -178,6 +207,113 @@ class EvaluationSplitEvaluatorsTest extends TestCase
         $this->delete(route('admin.evaluations.evaluators.destroy', [$this->form->id, $lastAssignment->id]))
             ->assertSessionHasNoErrors();
         $this->assertDatabaseCount('evaluation_item_assignments', 0);
+    }
+
+    public function test_store_enables_split_and_assigns_two_evaluators_in_one_save(): void
+    {
+        $this->buildForm(split: false);
+        $this->form->assignments()->each(fn ($assignment) => $assignment->delete());
+
+        $this->actingAs($this->first)->post($this->storeUrl(), [
+            'evaluator_ids' => [$this->first->id, $this->second->id],
+            'target_ids' => $this->targetIds(),
+            'split_evaluators' => 1,
+        ] + $this->parts())->assertRedirect(route('admin.evaluations.evaluators.index', $this->form->id))
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue(SplitAssignments::isSplit($this->form->refresh()));
+        $this->assertSame(2, $this->form->assignments()->count());
+        $this->assertSame([
+            $this->itemIds[0] => $this->first->id,
+            $this->itemIds[1] => $this->second->id,
+        ], EvaluationItemAssignment::query()->orderBy('item_id')->pluck('evaluator_id', 'item_id')->all());
+    }
+
+    public function test_empty_criteria_assign_all_active_items(): void
+    {
+        $this->buildForm(split: false);
+        $this->form->assignments()->where('evaluator_id', $this->second->id)->delete();
+        $this->form->items()->create(['name' => 'Disabled criterion', 'weight' => 10, 'status' => 'disabled']);
+
+        $this->actingAs($this->first)->put($this->updateUrl(), [
+            'target_ids' => $this->targetIds(),
+            'split_evaluators' => 1,
+            'split_rows' => [$this->subject->id => [$this->first->id => 1]],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(
+            array_fill_keys($this->itemIds, $this->first->id),
+            EvaluationItemAssignment::query()->orderBy('item_id')->pluck('evaluator_id', 'item_id')->all()
+        );
+    }
+
+    public function test_overlap_rolls_back_the_setting_assignments_and_notifications(): void
+    {
+        $this->buildForm(split: false);
+        $this->form->assignments()->each(fn ($assignment) => $assignment->delete());
+
+        $this->actingAs($this->first)->post($this->storeUrl(), [
+            'evaluator_ids' => [$this->first->id, $this->second->id],
+            'target_ids' => $this->targetIds(),
+            'split_evaluators' => 1,
+        ] + $this->splitInput([
+            $this->first->id => [],
+            $this->second->id => [$this->itemIds[0]],
+        ]))->assertSessionHasErrors(['split_items' => __('evaluation.split.overlap', [
+            'item' => 'Criterion 1', 'target' => $this->subject->name,
+            'evaluators' => $this->first->name.', '.$this->second->name,
+        ])])->assertSessionHasInput('split_evaluators', 1);
+
+        $this->assertFalse(SplitAssignments::isSplit($this->form->refresh()));
+        $this->assertDatabaseCount('evaluation_assignments', 0);
+        $this->assertDatabaseCount('evaluation_item_assignments', 0);
+        $this->assertDatabaseMissing('notifications', ['type' => 'evaluation_assigned']);
+        $this->assertDatabaseMissing('notifications', ['type' => 'evaluation_part_assigned']);
+    }
+
+    public function test_uncovered_criterion_rolls_back_an_update(): void
+    {
+        $this->buildForm(split: false);
+        $assignment = $this->form->assignments()->where('evaluator_id', $this->first->id)->sole();
+        $originalTargetIds = $this->targetIds();
+        $otherSubject = User::factory()->create(['school_id' => $this->form->school_id]);
+        $otherTarget = $this->form->targets()->create(['target_type' => 'user', 'target_id' => $otherSubject->id]);
+
+        $this->actingAs($this->first)->put($this->updateUrl(), [
+            'target_ids' => [$otherTarget->id],
+            'split_evaluators' => 1,
+            'split_rows' => [$otherSubject->id => [$this->first->id => 1]],
+            'split_items' => [$otherSubject->id => [$this->first->id => [$this->itemIds[0]]]],
+        ])->assertSessionHasErrors(['split_items' => __('evaluation.split.uncovered', [
+            'item' => 'Criterion 2', 'target' => $otherSubject->name,
+        ])]);
+
+        $this->assertFalse(SplitAssignments::isSplit($this->form->refresh()));
+        $this->assertSame($originalTargetIds, $assignment->targets()->pluck('evaluation_targets.id')->all());
+        $this->assertDatabaseCount('evaluation_item_assignments', 0);
+    }
+
+    public function test_evaluators_page_only_shows_split_controls_inside_the_assignment_modal(): void
+    {
+        $this->buildForm();
+        $response = $this->actingAs($this->first)->get(route('admin.evaluations.evaluators.index', $this->form->id))
+            ->assertOk()->assertSee(__('evaluation.split.toggle'))->assertSee('Criterion 2')
+            ->assertDontSee('/evaluators/split', false)->assertDontSee('/evaluators/parts/', false);
+
+        $page = new \DOMDocument();
+        @$page->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($page);
+        $this->assertSame(1, $xpath->query('//*[@id="ev-evaluator-modal"]//input[@type="checkbox" and @name="split_evaluators"]')->length);
+        $this->assertSame(1, $xpath->query('//input[@type="checkbox" and @name="split_evaluators"]')->length);
+        $this->assertSame(1, $xpath->query('//*[@id="ev-evaluator-modal"]//table[@id="ev-split-table"]')->length);
+
+        $this->start($this->first)->delete();
+        $response = $this->get(route('admin.evaluations.evaluators.index', $this->form->id))
+            ->assertOk()->assertSee(__('evaluation.split.toggle_locked'));
+        $lockedPage = new \DOMDocument();
+        @$lockedPage->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($lockedPage);
+        $this->assertSame(1, $xpath->query('//*[@id="split-evaluators"][@checked and @disabled]')->length);
+        $this->assertSame(1, $xpath->query('//*[@id="ev-evaluator-modal"]//input[@type="hidden" and @name="split_evaluators" and @value="1"]')->length);
     }
 
     public function test_split_parts_share_an_evaluation_and_combine_scores_when_all_are_submitted(): void
@@ -216,10 +352,10 @@ class EvaluationSplitEvaluatorsTest extends TestCase
 
         $this->post($draft, ['indicators' => [$indicatorA => $high, $indicatorB => $high]])->assertSessionHasErrors('items');
         $this->post($submit, ['indicators' => [$indicatorA => $high]])->assertSessionHasErrors('items');
-        $this->post($this->partsUrl(), ['parts' => [
-            ['evaluator_id' => $this->second->id] + $this->parts()[0],
-            $this->parts()[1],
-        ]])->assertSessionHasErrors('parts');
+        $this->put($this->updateUrl(), ['target_ids' => $this->targetIds()] + $this->splitInput([
+            $this->first->id => [$this->itemIds[1]],
+            $this->second->id => [$this->itemIds[0]],
+        ]))->assertSessionHasErrors(['split_items' => __('evaluation.split.assignment_locked')]);
         $assignment = $this->form->assignments()->where('evaluator_id', $this->first->id)->firstOrFail();
         $this->delete(route('admin.evaluations.evaluators.destroy', [$this->form->id, $assignment->id]))
             ->assertSessionHasErrors('parts');
@@ -309,10 +445,11 @@ class EvaluationSplitEvaluatorsTest extends TestCase
     public function test_unsplit_evaluators_get_independent_evaluations_and_toggle_is_refused_after_start(): void
     {
         $this->buildForm(split: false);
-        $toggle = route('admin.evaluations.evaluators.split', $this->form->id);
-        $this->actingAs($this->first)->post($toggle, ['split_evaluators' => 1])->assertSessionHasNoErrors();
+        $toggle = $this->updateUrl();
+        $input = ['target_ids' => $this->targetIds()];
+        $this->actingAs($this->first)->put($toggle, $input + ['split_evaluators' => 1])->assertSessionHasNoErrors();
         $this->assertTrue(SplitAssignments::isSplit($this->form->refresh()));
-        $this->post($toggle, ['split_evaluators' => 0])->assertSessionHasNoErrors();
+        $this->put($toggle, $input + ['split_evaluators' => 0])->assertSessionHasNoErrors();
 
         $firstEval = $this->start($this->first);
         $secondEval = $this->start($this->second);
@@ -321,7 +458,7 @@ class EvaluationSplitEvaluatorsTest extends TestCase
         $this->assertSame($this->second->id, $secondEval->evaluator_id);
         $this->assertDatabaseCount('evaluations', 2);
 
-        $this->post($toggle, ['split_evaluators' => 1])->assertSessionHasErrors('split_evaluators');
+        $this->put($toggle, $input + ['split_evaluators' => 1])->assertSessionHasErrors('split_evaluators');
         $this->assertFalse(SplitAssignments::isSplit($this->form->refresh()));
         $this->actingAs($this->first)->post(route('admin.evaluations.execute.submit', $firstEval->id), [
             'indicators' => array_fill_keys($this->indicatorIds, $this->levelIds[1]),
@@ -542,10 +679,13 @@ class EvaluationSplitEvaluatorsTest extends TestCase
         $otherAdmin = User::factory()->create(['school_id' => $otherSchool->id]);
         $otherAdmin->roles()->attach(Role::where('slug', 'school-admin')->firstOrFail());
 
-        $this->actingAs($otherAdmin)->post($this->partsUrl(), ['parts' => $this->parts()])
+        $this->actingAs($otherAdmin)->put($this->updateUrl(), ['target_ids' => $this->targetIds()] + $this->parts())
             ->assertRedirect(route('admin.evaluations.index'));
-        $this->post(route('admin.evaluations.evaluators.split', $this->form->id), ['split_evaluators' => 0])
-            ->assertRedirect(route('admin.evaluations.index'));
+        $this->post($this->storeUrl(), [
+            'evaluator_ids' => [$this->first->id],
+            'target_ids' => $this->targetIds(),
+            'split_evaluators' => 0,
+        ])->assertRedirect(route('admin.evaluations.index'));
         $this->get(route('admin.evaluations.execute.show', $evaluation->id))->assertForbidden();
         $this->post(route('admin.evaluations.execute.draft', $evaluation->id))->assertForbidden();
     }
@@ -556,8 +696,8 @@ class EvaluationSplitEvaluatorsTest extends TestCase
         $this->form->update(['shared_mode' => true]);
         $this->actingAs($this->first)->get(route('admin.evaluations.evaluators.index', $this->form->id))
             ->assertOk()->assertDontSee(__('evaluation.split.toggle'));
-        $this->post(route('admin.evaluations.evaluators.split', $this->form->id), ['split_evaluators' => 1])
-            ->assertSessionHasErrors('split_evaluators');
+        $this->put($this->updateUrl(), ['target_ids' => $this->targetIds(), 'split_evaluators' => 0])
+            ->assertSessionHasErrors(['split_evaluators' => __('evaluation.split.unavailable')]);
         $evaluation = $this->start($this->first);
         $this->assertSame($evaluation->id, $this->start($this->second)->id);
         $this->post(route('admin.evaluations.execute.draft', $evaluation->id), [

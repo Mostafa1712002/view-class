@@ -690,8 +690,6 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     // Evaluation Evaluators (Sprint 8 Task 7 — تحديد المقيّمين)
     Route::get('evaluations/{form}/evaluators', [\App\Modules\Evaluation\Controllers\EvaluationAssignmentController::class, 'index'])->name('evaluations.evaluators.index');
     Route::post('evaluations/{form}/evaluators', [\App\Modules\Evaluation\Controllers\EvaluationAssignmentController::class, 'store'])->name('evaluations.evaluators.store');
-    Route::post('evaluations/{form}/evaluators/split', [\App\Modules\Evaluation\Controllers\EvaluationAssignmentController::class, 'split'])->name('evaluations.evaluators.split');
-    Route::post('evaluations/{form}/evaluators/parts/{subject}', [\App\Modules\Evaluation\Controllers\EvaluationAssignmentController::class, 'parts'])->name('evaluations.evaluators.parts');
     Route::put('evaluations/{form}/evaluators/{assignment}', [\App\Modules\Evaluation\Controllers\EvaluationAssignmentController::class, 'update'])->name('evaluations.evaluators.update');
     Route::delete('evaluations/{form}/evaluators/{assignment}', [\App\Modules\Evaluation\Controllers\EvaluationAssignmentController::class, 'destroy'])->name('evaluations.evaluators.destroy');
 
