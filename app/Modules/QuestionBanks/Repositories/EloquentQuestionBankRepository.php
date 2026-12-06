@@ -447,7 +447,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     public function reviewerCandidates(): Collection
     {
-        return User::with(['school', 'jobTitle'])->whereHas('roles', fn (Builder $roles) => $roles
+        return User::with(['school', 'jobTitle', 'roles'])->whereHas('roles', fn (Builder $roles) => $roles
             ->whereIn('slug', ['super-admin', 'school-admin', 'teacher']))->orderBy('name')->get();
     }
 

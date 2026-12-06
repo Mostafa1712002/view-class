@@ -263,17 +263,6 @@
         }
         #shell-scope-mobile select option { color: #333; background: #fff; }
 
-        /* LA 1.3 chevron is now handled inside sidebar.blade.php directly.
-           Keep a fallback so old-style li.has-sub (if any) still work. */
-        .main-menu .navigation li.has-sub > a:not([data-label]):not(.mm-next)::after {
-            font-family: 'Line Awesome Free' !important;
-            font-weight: 900 !important;
-            content: "{{ $isRtl ? '\f104' : '\f105' }}" !important;
-            font-size: .85rem; opacity: .45;
-            position: absolute; top: 50%; transform: translateY(-50%);
-            {{ $isRtl ? 'left' : 'right' }}: 14px; transition: transform .2s;
-        }
-
         /* ============ Light theme — opt-in via body.theme-light (Slice 1 reworked) ============
            Clean white background, soft hairline cards, gold used only as accent.
            No backdrop-filter, no heavy gradients — keeps mobile FCP snappy. */

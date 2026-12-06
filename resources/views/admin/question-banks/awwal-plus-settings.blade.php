@@ -64,16 +64,19 @@
                 <label for="awwal-job-title-filter" class="form-label">@lang('question_banks.awwal_plus_settings.job_title')</label>
                 <select class="form-control mb-2" id="awwal-job-title-filter">
                     <option value="">@lang('question_banks.awwal_plus_settings.all_job_titles')</option>
+                    <option value="teacher">@lang('question_banks.awwal_plus_settings.teacher')</option>
                     @foreach($jobTitles as $jobTitle)
                         <option value="{{ $jobTitle->id }}">{{ $jobTitle->name_ar }}</option>
                     @endforeach
                 </select>
                 <select class="form-control select2" id="awwal-reviewers" name="reviewer_ids[]" aria-describedby="awwal-reviewers-hint" multiple>
                     @foreach($staff as $member)
-                        <option value="{{ $member->id }}" data-job-title="{{ $member->job_title_id }}" @selected($member->is_awwal_plus_reviewer)>
+                        <option value="{{ $member->id }}" data-job-title="{{ $member->job_title_id }}" data-teacher="{{ $member->isTeacher() ? 1 : 0 }}" @selected($member->is_awwal_plus_reviewer)>
                             {{ $member->name ?: $member->username }} — {{ $member->school?->name_ar ?: ($member->school?->name ?? '—') }}
                             @if($member->jobTitle?->name_ar)
                                 — {{ $member->jobTitle->name_ar }}
+                            @elseif($member->isTeacher())
+                                — @lang('question_banks.awwal_plus_settings.teacher')
                             @endif
                         </option>
                     @endforeach
@@ -102,7 +105,8 @@ jQuery(function ($) {
         const jobTitle = this.value;
         const selected = new Set(reviewers.val());
         const options = allOptions.filter(function () {
-            return !jobTitle || this.dataset.jobTitle === jobTitle || selected.has(this.value);
+            const match = jobTitle === 'teacher' ? this.dataset.teacher === '1' : this.dataset.jobTitle === jobTitle;
+            return !jobTitle || match || selected.has(this.value);
         }).clone().each(function () {
             this.selected = selected.has(this.value);
         });

@@ -175,6 +175,7 @@ return [
         'reviewers_hint' => 'System administrators can always review questions. You can grant review access to other staff here.',
         'job_title' => 'Job title',
         'all_job_titles' => 'All job titles',
+        'teacher' => 'Teacher',
         'save' => 'Save',
         'schools_saved' => 'School permissions saved.',
         'reviewers_saved' => 'Permissions to copy to Al-Awwal Plus saved.',

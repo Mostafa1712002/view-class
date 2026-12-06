@@ -100,7 +100,7 @@
     .btn-ghost {
         background: #fff; border: 1px solid #e2e8f0; color: #334155;
         font-weight: 600; padding: .55rem 1rem; border-radius: 10px;
-        display: inline-flex; align-items: center; gap: .35rem; transition: all .15s ease;
+        display: inline-flex; align-items: center; gap: .35rem; transition: all .15s ease; white-space: nowrap;
     }
     .btn-ghost:hover { background: #f8fafc; color: #0f172a; border-color: #cbd5e1; }
     .btn-ghost i { color: var(--gold-400); }
@@ -266,7 +266,7 @@
 
 @section('content')
 <div class="content-header row qb-header">
-    <div class="content-header-left col-md-9 col-12 mb-2">
+    <div class="content-header-left col-lg col-12 mb-2">
         <h2 class="content-header-title mb-0">@lang('question_banks.page_title')</h2>
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('question_banks.breadcrumb_home')</a></li>
@@ -274,7 +274,7 @@
             <li class="breadcrumb-item active">@lang('question_banks.page_title')</li>
         </ol>
     </div>
-    <div class="content-header-right col-md-4 col-12 text-md-right d-flex align-items-start justify-content-md-end pt-1" style="gap:.4rem;flex-wrap:wrap;">
+    <div class="content-header-right col-lg-auto col-12 d-flex align-items-start justify-content-lg-end pt-1" style="gap:.4rem;flex-wrap:wrap;">
         @if((new \App\Modules\QuestionBanks\Support\AwwalPlusAccess)->isReviewer(auth()->user()))
         <a class="btn-ghost" href="{{ route('admin.question-banks.owner-review') }}">
             <x-svg-icon name="collection" :size="16" /> @lang('question_banks.owner_review_title')
