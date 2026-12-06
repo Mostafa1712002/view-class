@@ -21,7 +21,7 @@ class ClassCapacityExceeded extends Notification
 
     public function via($notifiable): array
     {
-        return ['database'];
+        return [\App\Notifications\Channels\AppNotificationChannel::class];
     }
 
     public function toArray($notifiable): array

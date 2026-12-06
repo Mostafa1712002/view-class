@@ -18,7 +18,7 @@ class BankAccessDecided extends Notification
 
     public function via($notifiable): array
     {
-        return ['database'];
+        return [\App\Notifications\Channels\AppNotificationChannel::class];
     }
 
     public function toArray($notifiable): array
@@ -27,6 +27,7 @@ class BankAccessDecided extends Notification
             'type' => 'qb_access_decided',
             'title' => __('question_banks.notify_decided_title'),
             'message' => __($this->approved ? 'question_banks.notify_approved_body' : 'question_banks.notify_rejected_body', ['bank' => $this->bankName]),
+            'url' => route('admin.question-banks.index', ['tab' => 'owner']),
             'bank_id' => $this->bankId,
             'approved' => $this->approved,
         ];

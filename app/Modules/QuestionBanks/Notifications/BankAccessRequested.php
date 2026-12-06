@@ -18,7 +18,7 @@ class BankAccessRequested extends Notification
 
     public function via($notifiable): array
     {
-        return ['database'];
+        return [\App\Notifications\Channels\AppNotificationChannel::class];
     }
 
     public function toArray($notifiable): array
@@ -27,6 +27,7 @@ class BankAccessRequested extends Notification
             'type' => 'qb_access_requested',
             'title' => __('question_banks.notify_request_title'),
             'message' => __('question_banks.notify_request_body', ['school' => $this->schoolName, 'bank' => $this->bankName]),
+            'url' => route('admin.question-banks.access-requests'),
             'bank_id' => $this->bankId,
         ];
     }

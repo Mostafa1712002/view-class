@@ -455,7 +455,7 @@ class QuestionBankController extends Controller
 
         $schoolName = School::whereKey($schoolId)->value('name') ?? '';
         foreach ($this->superAdmins() as $admin) {
-            $this->pushNotice($admin, new BankAccessRequested($bank->id, $bank->name_ar ?? '', $schoolName), route('admin.question-banks.access-requests'));
+            $admin->notify(new BankAccessRequested($bank->id, $bank->name_ar ?? '', $schoolName));
         }
 
         return redirect()->back()->with('success', __('question_banks.flash_access_requested'));
@@ -473,20 +473,6 @@ class QuestionBankController extends Controller
         return view('admin.question-banks.access-requests', compact('requests'));
     }
 
-    /** The notifications table is the app's own (user_id/title/body), not Laravel's database channel. */
-    private function pushNotice(User $user, \Illuminate\Notifications\Notification $notice, string $url): void
-    {
-        $data = $notice->toArray($user);
-        \App\Models\Notification::create([
-            'user_id' => $user->id,
-            'type' => $data['type'],
-            'title' => $data['title'],
-            'body' => $data['message'],
-            'color' => 'info',
-            'action_url' => $url,
-        ]);
-    }
-
     public function decideAccessRequest(Request $request, int $requestId): RedirectResponse
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
@@ -500,7 +486,7 @@ class QuestionBankController extends Controller
             ->whereHas('roles', fn ($r) => $r->where('slug', 'school-admin'))
             ->get();
         foreach ($admins as $admin) {
-            $this->pushNotice($admin, new BankAccessDecided($req->question_bank_id, $req->bank->name_ar ?? '', $decision === 'approved'), route('admin.question-banks.index', ['tab' => 'owner']));
+            $admin->notify(new BankAccessDecided($req->question_bank_id, $req->bank->name_ar ?? '', $decision === 'approved'));
         }
 
         return redirect()->back()->with('success', __('question_banks.flash_access_decided'));
