@@ -10,7 +10,7 @@ return [
     'guard_approved_edit_blocked' =>
         'You do not have permission to edit an approved question.',
 
-    'picker_title'       => 'Add questions from question bank',
+    'picker_title'       => 'Add questions from question banks',
     'picker_bank_label'  => 'Bank',
     'picker_type_label'  => 'Type',
     'picker_search_ph'   => 'Search question text',

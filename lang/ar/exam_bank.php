@@ -14,7 +14,7 @@ return [
         'لا يستطيع المستخدم تعديل سؤال معتمد إلا بصلاحية خاصة.',
 
     // Bank picker page
-    'picker_title'       => 'إضافة أسئلة من بنك الأسئلة',
+    'picker_title'       => 'إضافة أسئلة من بنوك الأسئلة',
     'picker_bank_label'  => 'البنك',
     'picker_type_label'  => 'النوع',
     'picker_search_ph'   => 'ابحث في نص السؤال',

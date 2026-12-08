@@ -419,7 +419,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     public function settingsSchools(): Collection
     {
-        return School::with('educationalCompany')->orderBy('name')->get();
+        return School::with(['educationalCompany', 'compounds'])->orderBy('name')->get();
     }
 
     public function reviewSchools(): Collection

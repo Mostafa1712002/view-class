@@ -3,6 +3,8 @@
 namespace App\Modules\QuestionBanks\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\EducationalCompany;
+use App\Modules\QuestionBankCore\Models\Compound;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +23,8 @@ final class AwwalPlusSettingsController extends Controller
 
         return view('admin.question-banks.awwal-plus-settings', [
             'schools' => $this->banks->settingsSchools(),
+            'companies' => EducationalCompany::orderBy('name_ar')->get(['id', 'name_ar', 'name_en']),
+            'complexes' => Compound::orderBy('name_ar')->get(['id', 'name_ar', 'name_en']),
             'staff' => $staff,
             'jobTitles' => $staff->pluck('jobTitle')->filter()->unique('id')->sortBy('name_ar'),
         ]);

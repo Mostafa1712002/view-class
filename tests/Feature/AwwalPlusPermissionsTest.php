@@ -14,6 +14,7 @@ use App\Models\School;
 use App\Models\Section;
 use App\Models\Subject;
 use App\Models\User;
+use App\Modules\QuestionBankCore\Models\Compound;
 use App\Modules\QuestionBankCore\Models\Passage;
 use Illuminate\Support\Facades\Notification;
 use Tests\Concerns\BuildsAwwalPlusFixtures;
@@ -249,6 +250,8 @@ class AwwalPlusPermissionsTest extends TestCase
     public function test_only_super_admin_can_save_permissions_and_unselected_flags_are_cleared(): void
     {
         $school = School::factory()->create();
+        $compound = Compound::create(['name_ar' => 'مجمع الاختبار']);
+        $school->compounds()->attach($compound);
         $previous = School::factory()->create(['can_add_awwal_plus' => true]);
         $admin = $this->createSchoolAdmin($previous);
         $admin->update(['is_awwal_plus_reviewer' => true]);
@@ -260,7 +263,9 @@ class AwwalPlusPermissionsTest extends TestCase
         $this->put(route($routes.'.schools'), ['school_ids' => [$school->id]])->assertForbidden();
         $this->put(route($routes.'.reviewers'), ['reviewer_ids' => [$teacher->id]])->assertForbidden();
 
-        $this->actingAs($super)->get(route($routes))->assertOk()->assertSee($school->name)->assertSee($teacher->name);
+        $this->actingAs($super)->withSession(['locale' => 'ar'])->get(route($routes))
+            ->assertOk()->assertSee($school->name)->assertSee($teacher->name)
+            ->assertSeeInOrder(['<th>المجمع التعليمي</th>', '<td>مجمع الاختبار</td>'], false);
         $this->put(route($routes.'.schools'), ['school_ids' => [$school->id]])->assertRedirect(route($routes));
         $this->put(route($routes.'.reviewers'), ['reviewer_ids' => [$teacher->id]])->assertRedirect(route($routes));
 

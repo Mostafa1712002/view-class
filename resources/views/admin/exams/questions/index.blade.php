@@ -22,7 +22,7 @@
             </a>
             <a href="{{ route($routePrefix . '.questions.bank-picker', $exam) }}" class="btn btn-outline-primary">
                 <i class="bi bi-bank me-1"></i>
-                إضافة من بنك الأسئلة
+                إضافة من بنوك الأسئلة
             </a>
             <a href="{{ route($routePrefix . '.show', $exam) }}" class="btn btn-outline-secondary">
                 <i class="bi bi-arrow-right me-1"></i>
