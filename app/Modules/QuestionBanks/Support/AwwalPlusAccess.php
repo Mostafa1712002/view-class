@@ -75,6 +75,21 @@ final class AwwalPlusAccess
         return $this->memberAllowsWrite($user, $bank) && (! $bank->is_owner_bank || $user?->isSuperAdmin());
     }
 
+    public function canDeleteBank(?User $user, QuestionBank $bank): bool
+    {
+        if (! $this->canManageBank($user, $bank)) {
+            return false;
+        }
+
+        if ($user?->isSuperAdmin() || $bank->is_owner_bank || $bank->visibility !== QuestionBank::VISIBILITY_PUBLIC) {
+            return true;
+        }
+
+        return $user?->isSchoolAdmin()
+            && $bank->school_id !== null
+            && in_array((int) $bank->school_id, $user->managedSchoolIds(), true);
+    }
+
     private function canModifyContent(?User $user, BankQuestion|Passage $content, QuestionBank $bank, ?int $activeSchoolId): bool
     {
         return $this->memberAllowsWrite($user, $bank) && (! $bank->is_owner_bank

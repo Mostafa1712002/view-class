@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopedToSchool;
+use App\Modules\QuestionBankCore\Models\Compound;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -85,6 +86,13 @@ class User extends Authenticatable
 
     public function getRoleNameAttribute(): string
     {
+        if ($this->isCompanyManager()) {
+            return __('users.company_manager');
+        }
+        if ($this->isComplexManager()) {
+            return __('users.complex_manager');
+        }
+
         $role = $this->roles->first();
         return match ($role?->slug) {
             'super-admin' => 'مدير النظام',
@@ -112,6 +120,16 @@ class User extends Authenticatable
         return $this->belongsToMany(School::class, 'admin_school', 'admin_id', 'school_id')->withTimestamps();
     }
 
+    public function educationalCompany(): BelongsTo
+    {
+        return $this->belongsTo(EducationalCompany::class);
+    }
+
+    public function compound(): BelongsTo
+    {
+        return $this->belongsTo(Compound::class);
+    }
+
     /**
      * School ids the admin may operate within: its primary school plus any
      * explicitly linked schools. Falls back to just the primary school when no
@@ -120,9 +138,15 @@ class User extends Authenticatable
     public function managedSchoolIds(): array
     {
         if (! isset($this->managedSchoolIdsCache)) {
-            $ids = $this->managedSchools()->pluck('schools.id')->all();
-            if ($this->school_id) {
-                $ids[] = (int) $this->school_id;
+            if ($this->isComplexManager()) {
+                $ids = $this->compound?->schools()->pluck('schools.id')->all() ?? [];
+            } elseif ($this->isCompanyManager()) {
+                $ids = School::where('educational_company_id', $this->educational_company_id)->pluck('id')->all();
+            } else {
+                $ids = $this->managedSchools()->pluck('schools.id')->all();
+                if ($this->school_id) {
+                    $ids[] = (int) $this->school_id;
+                }
             }
             $this->managedSchoolIdsCache = array_values(array_unique(array_map('intval', $ids)));
         }
@@ -364,6 +388,16 @@ class User extends Authenticatable
     public function isSchoolAdmin(): bool
     {
         return $this->hasRole('school-admin');
+    }
+
+    public function isCompanyManager(): bool
+    {
+        return $this->educational_company_id !== null && $this->roles->contains('slug', 'company-manager');
+    }
+
+    public function isComplexManager(): bool
+    {
+        return $this->compound_id !== null && $this->roles->contains('slug', 'complex-manager');
     }
 
     public function isTeacher(): bool

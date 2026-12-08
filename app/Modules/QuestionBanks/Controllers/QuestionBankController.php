@@ -505,10 +505,13 @@ class QuestionBankController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $bank = $this->banks->findScoped($id, $schoolId);
-        abort_if(! $bank, 404);
-        abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
+        $user = auth()->user();
+        $schoolId = $user?->isSuperAdmin() ? null : $this->scopedSchoolId();
+        // A general bank's delete permission follows its owning school, even outside its sharing scope.
+        $bank = $this->banks->findScoped($id, $schoolId)
+            ?? QuestionBank::where('visibility', QuestionBank::VISIBILITY_PUBLIC)
+                ->where('is_owner_bank', false)->findOrFail($id);
+        abort_unless((new AwwalPlusAccess)->canDeleteBank($user, $bank), 403, __('common.unauthorized'));
 
         $this->banks->delete($bank);
 

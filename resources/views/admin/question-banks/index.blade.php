@@ -15,6 +15,7 @@
 
     $canManageGeneral = auth()->user()?->isSuperAdmin() || auth()->user()?->isSchoolAdmin();
     $isSuperAdmin = auth()->user()?->isSuperAdmin();
+    $bankAccess = new \App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 
     // Active tab
     $activeTab = request('tab', 'all');
@@ -167,8 +168,6 @@
     .qb-action-btn.edit:hover { background: #fffbeb; border-color: #fde68a; color: #92400e; }
     .qb-action-btn.del { background: #fff5f5; border-color: #fecaca; color: #b91c1c; }
     .qb-action-btn.del:hover { background: #fee2e2; border-color: #fca5a5; }
-    .qb-action-btn.more { background: #fff; border-color: #e2e8f0; color: #64748b; }
-    .qb-action-btn.more:hover { background: #f8fafc; color: #0f172a; }
     .qb-actions form { display: inline; margin: 0; }
 
     .qb-empty { padding: 2.75rem 1rem; text-align: center; color: #94a3b8; }
@@ -199,29 +198,6 @@
     .qb-scope-general { display:inline-flex;align-items:center;gap:.3rem;padding:.2rem .55rem;border-radius:999px;font-size:.72rem;font-weight:600;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe; }
     .qb-scope-private  { display:inline-flex;align-items:center;gap:.3rem;padding:.2rem .55rem;border-radius:999px;font-size:.72rem;font-weight:600;background:#fffbeb;color:#92400e;border:1px solid #fde68a; }
     .qb-scope-general i, .qb-scope-private i { font-size: .75rem; }
-
-    /* Dropdown menu */
-    .qb-dropdown { position: relative; display: inline-block; }
-    .qb-dropdown-menu {
-        position: absolute; top: 100%; z-index: 1000; min-width: 180px;
-        background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
-        box-shadow: 0 8px 24px rgba(15,23,42,.1); padding: .35rem 0;
-        display: none;
-    }
-    .qb-dropdown-menu.show { display: block; }
-    .qb-dropdown-menu-end { inset-inline-end: 0; inset-inline-start: auto; }
-    .qb-dropdown-item {
-        display: flex; align-items: center; gap: .55rem; padding: .5rem .85rem;
-        font-size: .84rem; color: #334155; text-decoration: none; cursor: pointer;
-        border: none; background: none; width: 100%; text-align: start;
-        transition: background .12s ease;
-    }
-    .qb-dropdown-item:hover { background: #f8fafc; color: #0f172a; text-decoration: none; }
-    .qb-dropdown-item i { width: 16px; text-align: center; color: var(--gold-400); }
-    .qb-dropdown-item.danger { color: #b91c1c; }
-    .qb-dropdown-item.danger i { color: #ef4444; }
-    .qb-dropdown-item.danger:hover { background: #fee2e2; }
-    .qb-dropdown-divider { height: 1px; background: #f1f5f9; margin: .25rem 0; }
 
     .qb-footer { padding: .85rem 1rem; background: #fff; border-top: 1px solid #f1f5f9;
         display: flex; justify-content: space-between; align-items: center; }
@@ -461,6 +437,7 @@
                         $visibility = $bank->visibility ?? 'private';
                         $status = $bank->status ?? 'active';
                         $isGeneral = $visibility === 'public';
+                        $canDelete = $bankAccess->canDeleteBank(auth()->user(), $bank);
                         $canEdit = $bank->is_owner_bank ? $isSuperAdmin : (! $isGeneral || $canManageGeneral);
                     @endphp
                     <tr>
@@ -542,68 +519,14 @@
                                     <x-svg-icon name="pencil-square" :size="16" class="ic-gold" />
                                 </a>
                                 @endif
-                                @if($bank->is_owner_bank)
-                                    {{-- Owner banks: access requests are inline above, so no extra-actions menu --}}
-                                    @if($canEdit)
-                                        <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
-                                              onsubmit="return confirm('@lang('question_banks.confirm_delete')');">
-                                            @csrf @method('DELETE')
-                                            <button class="qb-action-btn" type="submit" title="@lang('question_banks.action_delete')">
-                                                <x-svg-icon name="trash3-fill" :size="16" class="ic-danger" />
-                                            </button>
-                                        </form>
-                                    @endif
-                                @else
-                                {{-- Dropdown for extra actions --}}
-                                <div class="qb-dropdown">
-                                    <button class="qb-action-btn more" type="button"
-                                            onclick="toggleQbDropdown(this)"
-                                            title="@lang('question_banks.action_more')">
-                                        <x-svg-icon name="three-dots-vertical" :size="16" class="ic-muted" />
-                                    </button>
-                                    <div class="qb-dropdown-menu qb-dropdown-menu-end">
-                                        {{-- Approve: show when under_review and user can manage general --}}
-                                        @if($status === 'under_review' && $canManageGeneral && $canEdit)
-                                            <form action="{{ route('admin.question-banks.approve', $bank->id) }}" method="POST"
-                                                  onsubmit="return confirm('@lang('question_banks.confirm_approve')')">
-                                                @csrf
-                                                <button type="submit" class="qb-dropdown-item">
-                                                    <x-svg-icon name="check-circle-fill" :size="16" class="ic-success" /> @lang('question_banks.action_approve')
-                                                </button>
-                                            </form>
-                                        @endif
-                                        {{-- Promote: private → general, super-admin only --}}
-                                        @if(! $isGeneral && $isSuperAdmin)
-                                            <form action="{{ route('admin.question-banks.promote', $bank->id) }}" method="POST"
-                                                  onsubmit="return confirm('@lang('question_banks.confirm_promote')')">
-                                                @csrf
-                                                <button type="submit" class="qb-dropdown-item">
-                                                    <x-svg-icon name="arrow-up" :size="16" class="ic-gold" /> @lang('question_banks.action_promote')
-                                                </button>
-                                            </form>
-                                        @endif
-                                        {{-- Copy to my school: general bank, school users --}}
-                                        @if($isGeneral && ! $bank->is_owner_bank && $status === 'active')
-                                            <form action="{{ route('admin.question-banks.copy-to-my-school', $bank->id) }}" method="POST"
-                                                  onsubmit="return confirm('@lang('question_banks.confirm_copy_to_school')')">
-                                                @csrf
-                                                <button type="submit" class="qb-dropdown-item">
-                                                    <x-svg-icon name="files" :size="16" class="ic-info" /> @lang('question_banks.action_copy_to_school')
-                                                </button>
-                                            </form>
-                                        @endif
-                                        @if($canEdit)
-                                            <div class="qb-dropdown-divider"></div>
-                                            <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
-                                                  onsubmit="return confirm('@lang('question_banks.confirm_delete')');">
-                                                @csrf @method('DELETE')
-                                                <button class="qb-dropdown-item danger" type="submit">
-                                                    <x-svg-icon name="trash3-fill" :size="16" class="ic-danger" /> @lang('question_banks.action_delete')
-                                                </button>
-                                            </form>
-                                        @endif
-                                    </div>
-                                </div>
+                                @if($canDelete)
+                                    <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
+                                          onsubmit="return confirm('@lang('question_banks.confirm_delete')');">
+                                        @csrf @method('DELETE')
+                                        <button class="qb-action-btn" type="submit" title="@lang('question_banks.action_delete')">
+                                            <x-svg-icon name="trash3-fill" :size="16" class="ic-danger" />
+                                        </button>
+                                    </form>
                                 @endif
                             </div>
                         </td>
@@ -644,20 +567,4 @@
         @endif
     </div>
 </div>
-@push('scripts')
-<script>
-function toggleQbDropdown(btn) {
-    var menu = btn.nextElementSibling;
-    var isOpen = menu.classList.contains('show');
-    // Close all open dropdowns first
-    document.querySelectorAll('.qb-dropdown-menu.show').forEach(function(m) { m.classList.remove('show'); });
-    if (!isOpen) menu.classList.add('show');
-}
-document.addEventListener('click', function(e) {
-    if (!e.target.closest('.qb-dropdown')) {
-        document.querySelectorAll('.qb-dropdown-menu.show').forEach(function(m) { m.classList.remove('show'); });
-    }
-});
-</script>
-@endpush
 @endsection

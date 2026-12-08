@@ -27,6 +27,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                 'subjects:id,name,name_en',
                 'school:id,name,name_en',
                 'creator:id,name,username',
+                'members:id',
                 'term:id,name,academic_year_id',
                 'term.academicYear:id,name',
             ])

@@ -28,6 +28,8 @@ class ImpersonateController extends Controller
         abort_if(
             $target->isSuperAdmin()
                 || $target->isSchoolAdmin()
+                || $me->school_id === null
+                || $target->school_id === null
                 || (int) $target->school_id !== (int) $me->school_id,
             403,
             'لا يمكنك الدخول للإطلاع على هذا الحساب.'

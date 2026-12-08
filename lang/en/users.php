@@ -40,6 +40,8 @@ return [
     'add_parent' => 'Add parent',
     'add_teacher' => 'Add teacher',
     'add_admin' => 'Add admin',
+    'company_manager' => 'Company manager',
+    'complex_manager' => 'Complex manager',
     'edit' => 'Edit',
     'delete' => 'Delete',
     'view' => 'View',

@@ -60,10 +60,18 @@ class EloquentAdminListRepository extends BaseUserListRepository implements Admi
             ->whereHas('roles', fn ($r) => $r->whereNotIn('slug', $endUserRoles))
             ->whereDoesntHave('roles', fn ($r) => $r->whereIn('slug', $endUserRoles))
             ->where('users.id', $id);
+        $isSuperAdmin = auth()->user()?->isSuperAdmin();
+        $managerRoles = ['company-manager', 'complex-manager'];
+        if (! $isSuperAdmin) {
+            $q->whereDoesntHave('roles', fn ($r) => $r->whereIn('slug', $managerRoles));
+        }
         if ($schoolId !== null) {
-            $q->where(function ($w) use ($schoolId) {
+            $q->where(function ($w) use ($schoolId, $isSuperAdmin, $managerRoles) {
                 $w->where('users.school_id', $schoolId)
                   ->orWhereHas('roles', fn ($r) => $r->where('slug', 'super-admin'));
+                if ($isSuperAdmin) {
+                    $w->orWhereHas('roles', fn ($r) => $r->whereIn('slug', $managerRoles));
+                }
             });
         }
         return $q->first();

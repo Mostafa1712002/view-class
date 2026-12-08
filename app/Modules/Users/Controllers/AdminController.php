@@ -4,10 +4,12 @@ namespace App\Modules\Users\Controllers;
 
 use App\Modules\Users\Support\StaffAccess;
 use App\Http\Controllers\Controller;
+use App\Models\EducationalCompany;
 use App\Models\JobTitle;
 use App\Models\Role;
 use App\Models\School;
 use App\Models\User;
+use App\Modules\QuestionBankCore\Models\Compound;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Modules\Users\Repositories\Contracts\AdminRepository;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +21,8 @@ use Illuminate\View\View;
 class AdminController extends Controller
 {
     use HasSchoolScope;
+
+    private const MANAGER_LINKS = ['company' => 'educational_company_id', 'complex' => 'compound_id'];
 
     public function __construct(private readonly AdminRepository $admins)
     {
@@ -34,12 +38,12 @@ class AdminController extends Controller
 
     public function listData(Request $request): array
     {
-        $schoolId = $this->activeSchoolId();
+        $schoolId = $this->listSchoolId();
         $q = $request->string('q')->toString();
         $jobTitleId = (int) $request->input('job_title_id') ?: null;
 
-        $admins = $this->buildAdminListQuery($this->listSchoolId(), $q ?: null, $jobTitleId)
-            ->with(['jobTitle', 'roles', 'school'])
+        $admins = $this->buildAdminListQuery($schoolId, $q ?: null, $jobTitleId)
+            ->with(['jobTitle', 'roles', 'school', 'educationalCompany', 'compound'])
             ->orderBy('users.name')
             ->paginate(25)
             ->withQueryString();
@@ -69,10 +73,18 @@ class AdminController extends Controller
             ->whereHas('roles', fn ($r) => $r->whereNotIn('slug', $endUserRoles))
             ->whereDoesntHave('roles', fn ($r) => $r->whereIn('slug', $endUserRoles));
 
+        $isSuperAdmin = auth()->user()?->isSuperAdmin();
+        $managerRoles = ['company-manager', 'complex-manager'];
+        if (! $isSuperAdmin) {
+            $q->whereDoesntHave('roles', fn ($r) => $r->whereIn('slug', $managerRoles));
+        }
         if ($schoolId !== null) {
-            $q->where(function ($w) use ($schoolId) {
+            $q->where(function ($w) use ($schoolId, $isSuperAdmin, $managerRoles) {
                 $w->where('users.school_id', $schoolId)
                   ->orWhereHas('roles', fn ($r) => $r->where('slug', 'super-admin'));
+                if ($isSuperAdmin) {
+                    $w->orWhereHas('roles', fn ($r) => $r->whereIn('slug', $managerRoles));
+                }
             });
         }
 
@@ -99,18 +111,7 @@ class AdminController extends Controller
      */
     private function computeAdminStats(?int $schoolId): array
     {
-        $endUserRoles = ['student', 'parent', 'teacher'];
-
-        $base = User::query()
-            ->whereHas('roles', fn ($r) => $r->whereNotIn('slug', $endUserRoles))
-            ->whereDoesntHave('roles', fn ($r) => $r->whereIn('slug', $endUserRoles));
-
-        if ($schoolId !== null) {
-            $base->where(function ($w) use ($schoolId) {
-                $w->where('users.school_id', $schoolId)
-                  ->orWhereHas('roles', fn ($r) => $r->where('slug', 'super-admin'));
-            });
-        }
+        $base = $this->buildAdminListQuery($schoolId, null, null);
 
         $total = (clone $base)->count();
         $active = (clone $base)->where('users.is_active', true)->count();
@@ -122,16 +123,21 @@ class AdminController extends Controller
 
     public function create(Request $request): View
     {
+        $this->authorizeManagerFields($request);
+        $managerType = $request->validate(['manager_type' => 'nullable|in:company,complex'])['manager_type'] ?? null;
         $jobTitles = JobTitle::query()->forSchool($this->activeSchoolId())->active()->orderBy('sort_order')->get();
         $selectedJobTitleId = (int) $request->query('job_title_id') ?: null;
         $schools = $this->assignableSchools();
         $selectedSchoolIds = [];
-        return view('admin.users.admins.create', compact('jobTitles', 'selectedJobTitleId', 'schools', 'selectedSchoolIds'));
+        return view('admin.users.admins.create', compact('jobTitles', 'selectedJobTitleId', 'schools', 'selectedSchoolIds')
+            + $this->managerFormData($managerType));
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $this->validateAdmin($request);
+        $this->authorizeManagerFields($request);
+        $managerType = $request->validate(['manager_type' => 'nullable|in:company,complex'])['manager_type'] ?? null;
+        $data = $this->validateAdmin($request, managerType: $managerType);
         // Primary school = first linked school a super-admin picked; a school
         // admin is forced to their own scope. (assignableSchools/writeSchoolId
         // live in HasSchoolScope, shared with the student/teacher/parent forms.)
@@ -142,9 +148,9 @@ class AdminController extends Controller
             ? $request->file('profile_picture')->store('admins', 'public')
             : null;
         $name = $this->composeName($data);
-        DB::transaction(function () use ($data, $schoolId, $photoPath, $name) {
+        DB::transaction(function () use ($data, $schoolId, $photoPath, $name, $managerType) {
             $plain = ($data['password'] ?? null) ?: ($data['national_id'] ?? str()->random(8));
-            $user = User::create($this->withoutNulls(array_merge([
+            $user = new User($this->withoutNulls(array_merge([
                 'school_id' => $schoolId,
                 'name' => $name,
                 'name_ar' => $name,
@@ -160,6 +166,19 @@ class AdminController extends Controller
                 'is_active' => true,
                 'status' => 'active',
             ], $this->profileAttributes($data))));
+            if ($managerType !== null) {
+                $user->forceFill([
+                    'school_id' => null,
+                    self::MANAGER_LINKS[$managerType] => $data[self::MANAGER_LINKS[$managerType]],
+                ])->save();
+                $user->roles()->sync([
+                    Role::where('slug', 'school-admin')->sole()->id,
+                    Role::where('slug', $managerType.'-manager')->sole()->id,
+                ]);
+
+                return;
+            }
+            $user->save();
             // Non-admin titles (counselor, supervisor, canteen…) become «موظف»:
             // access from the job title only. Manager/vice/custom titles stay school-admin.
             $isStaff = in_array($user->jobTitle?->slug, StaffAccess::STAFF_TITLE_SLUGS, true);
@@ -186,7 +205,8 @@ class AdminController extends Controller
         $selectedJobTitleId = $admin->job_title_id;
         $schools = $this->assignableSchools();
         $selectedSchoolIds = $admin->managedSchools()->pluck('schools.id')->all();
-        return view('admin.users.admins.edit', compact('admin', 'jobTitles', 'selectedJobTitleId', 'schools', 'selectedSchoolIds'));
+        return view('admin.users.admins.edit', compact('admin', 'jobTitles', 'selectedJobTitleId', 'schools', 'selectedSchoolIds')
+            + $this->managerFormData($this->managerType($admin)));
     }
 
     public function show(int $id): View|RedirectResponse
@@ -205,7 +225,9 @@ class AdminController extends Controller
         if (!$admin) {
             return redirect()->route('admin.users.admins.index')->with('error', __('users.not_found'));
         }
-        $data = $this->validateAdmin($request, $id);
+        $this->authorizeManagerFields($request);
+        $managerType = $this->managerType($admin);
+        $data = $this->validateAdmin($request, $id, $managerType);
         $name = $this->composeName($data);
         $admin->fill(array_merge([
             'name' => $name,
@@ -214,7 +236,7 @@ class AdminController extends Controller
             'email' => ($data['email'] ?? null) ?: ($data['username'].'@viewclass.local'),
             'national_id' => $data['national_id'] ?? null,
             'job_title_id' => $data['job_title_id'] ?? null,
-            'gender' => $data['gender'] ?? null,
+            'gender' => $data['gender'] ?? ($managerType !== null ? $admin->gender : null),
             'phone' => $data['phone'] ?? null,
         ], $this->profileAttributes($data)));
         if ($request->hasFile('profile_picture')) {
@@ -224,9 +246,13 @@ class AdminController extends Controller
             $admin->password = Hash::make($data['password']);
             $admin->plain_password_for_card = encrypt($data['password']);
         }
+        if ($managerType !== null) {
+            $managerLink = self::MANAGER_LINKS[$managerType];
+            $admin->forceFill([$managerLink => $data[$managerLink]]);
+        }
         $admin->save();
         // Sync managed schools (super-admin only, card #307).
-        if (auth()->user()?->isSuperAdmin()) {
+        if ($managerType === null && auth()->user()?->isSuperAdmin()) {
             $admin->managedSchools()->sync($data['school_ids'] ?? []);
         }
         return redirect()->route('admin.users.admins.index')
@@ -235,6 +261,11 @@ class AdminController extends Controller
 
     public function destroy(Request $request, int $id): RedirectResponse
     {
+        $admin = $this->admins->findScoped($id, $this->activeSchoolId());
+        if (! $admin) {
+            return redirect()->back()->with('error', __('users.not_found'));
+        }
+
         // Guard against accidental deletion: the acting admin must re-enter their
         // own password to confirm (see the delete modal in admins/index).
         if (! Hash::check((string) $request->input('confirm_password'), (string) auth()->user()->password)) {
@@ -242,10 +273,7 @@ class AdminController extends Controller
                 ->with('error', __('users.delete_password_wrong'));
         }
 
-        $admin = $this->admins->findScoped($id, $this->activeSchoolId());
-        if ($admin) {
-            $admin->delete();
-        }
+        $admin->delete();
         return redirect()->back()
             ->with('status', __('users.admin_deleted'));
     }
@@ -303,7 +331,35 @@ class AdminController extends Controller
             ->with('status', __('users.supervisees_synced'));
     }
 
-    private function validateAdmin(Request $request, ?int $id = null): array
+    private function authorizeManagerFields(Request $request): void
+    {
+        abort_if($request->hasAny(['manager_type', ...array_values(self::MANAGER_LINKS)])
+            && ! $request->user()->isSuperAdmin(), 403);
+    }
+
+    private function managerType(User $admin): ?string
+    {
+        return match (true) {
+            $admin->isCompanyManager() => 'company',
+            $admin->isComplexManager() => 'complex',
+            default => null,
+        };
+    }
+
+    private function managerFormData(?string $managerType): array
+    {
+        return [
+            'managerType' => $managerType,
+            'managerLink' => self::MANAGER_LINKS[$managerType] ?? null,
+            'managerOptions' => match ($managerType) {
+                'company' => EducationalCompany::orderBy('name_ar')->get(),
+                'complex' => Compound::orderBy('name_ar')->get(),
+                default => collect(),
+            },
+        ];
+    }
+
+    private function validateAdmin(Request $request, ?int $id = null, ?string $managerType = null): array
     {
         return $request->validate([
             'name' => 'nullable|string|max:255',
@@ -319,15 +375,17 @@ class AdminController extends Controller
             'birth_place' => 'nullable|string|max:128',
             'nationality' => 'nullable|string|max:64',
             'address' => 'nullable|string|max:500',
-            'job_title_id' => 'nullable|integer|exists:job_titles,id',
+            'job_title_id' => $managerType === null ? 'nullable|integer|exists:job_titles,id' : 'exclude',
             'gender' => 'nullable|in:male,female',
             'phone' => 'nullable|string|max:32',
             'phone_secondary' => 'nullable|string|max:32',
             'whatsapp' => 'nullable|string|max:32',
             'password' => 'nullable|string|min:6|max:64',
             'profile_picture' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
-            'school_ids' => 'nullable|array',
+            'school_ids' => $managerType === null ? 'nullable|array' : 'exclude',
             'school_ids.*' => 'integer|exists:schools,id',
+            'educational_company_id' => $managerType === 'company' ? 'required|integer|exists:educational_companies,id' : 'exclude',
+            'compound_id' => $managerType === 'complex' ? 'required|integer|exists:compounds,id,deleted_at,NULL' : 'exclude',
         ]);
     }
 

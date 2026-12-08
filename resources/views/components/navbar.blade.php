@@ -220,6 +220,19 @@
         'academic_year_id' => $shellCurrentYear?->id,
         'academic_term_id' => null,
     ], (array) session('scope', []));
+    $shellIsCompanyManager = $shellUser?->isCompanyManager();
+    $shellIsComplexManager = $shellUser?->isComplexManager();
+    $shellFixedCompany = $shellIsCompanyManager || $shellIsComplexManager;
+    $shellManagerCompound = $shellIsComplexManager ? $shellUser->compound : null;
+    $shellManagerCompany = $shellIsComplexManager ? $shellManagerCompound?->company
+        : ($shellIsCompanyManager ? $shellUser->educationalCompany : null);
+    if ($shellFixedCompany) {
+        $shellScopeSession['company_id'] = $shellIsComplexManager ? $shellManagerCompound?->educational_company_id
+            : (int) $shellUser->educational_company_id;
+    }
+    if ($shellIsComplexManager) {
+        $shellScopeSession['compound_id'] = (int) $shellUser->compound_id;
+    }
     $shellScopeCompanies = [];
     $shellScopeComplexes = [];
     $shellScopeSchools = [];
@@ -227,6 +240,13 @@
     $shellScopeTerms = [];
     $shellLockedSchool = null;
     $shellLockName = fn ($m) => $shellLocale === 'en' ? ($m->name_en ?: $m->name_ar) : ($m->name_ar ?: $m->name_en);
+    $shellManagerChips = [];
+    if ($shellFixedCompany) {
+        $shellManagerChips[] = [$shellManagerCompany ? $shellLockName($shellManagerCompany) : __('shell.scope_no_company'), __('shell.scope_company')];
+    }
+    if ($shellIsComplexManager) {
+        $shellManagerChips[] = [$shellManagerCompound ? $shellLockName($shellManagerCompound) : __('shell.scope_no_complexes'), __('shell.scope_complex')];
+    }
     $shellHasCompanyless = true;
 
     // ── Student shell context (Card #170) ────────────────────────────────────
@@ -240,6 +260,8 @@
     if ($shellUser) {
         $shellAccountType = match (true) {
             $shellUser->isSuperAdmin()  => __('shell.role_super_admin'),
+            $shellIsCompanyManager     => __('users.company_manager'),
+            $shellIsComplexManager     => __('users.complex_manager'),
             $shellUser->isSchoolAdmin() => __('shell.role_school_admin'),
             $shellUser->isTeacher()     => __('shell.role_teacher'),
             $shellUser->isStudent()     => __('shell.role_student'),
@@ -258,6 +280,9 @@
             $scopeRepo = app(\App\Modules\Scope\Repositories\Contracts\ScopeRepository::class);
             $shellScopeCompanies = $scopeRepo->companiesFor($shellUser);
             $shellScopeComplexes = $scopeRepo->complexesFor($shellScopeSession['company_id'] ?? null, $shellUser);
+            if ($shellIsCompanyManager && ! in_array($shellScopeSession['compound_id'], array_column($shellScopeComplexes, 'id'), true)) {
+                $shellScopeSession['compound_id'] = null;
+            }
             $shellLockedSchool = $scopeRepo->lockedSchoolFor($shellUser);
             $shellHasCompanyless = $shellUser->isSuperAdmin() || \App\Models\School::whereIn('id', $shellUser->managedSchoolIds())->whereNull('educational_company_id')->exists();
             $shellScopeSchools = $scopeRepo->schoolsFor($shellUser, $shellScopeSession['company_id'] ?? null, $shellScopeSession['compound_id'] ?? null);
@@ -370,6 +395,10 @@
                         <input type="hidden" name="school_id" value="{{ $shellLockedSchool->id }}">
                         <input type="hidden" name="company_id" value="{{ $shellLockedSchool->educational_company_id }}">
                     @else
+                    @foreach($shellManagerChips as [$lockText, $lockLabel])
+                        <span class="d-inline-flex align-items-center text-white mx-1 px-2 py-1" style="background:rgba(255,255,255,.12); border-radius:7px; font-size:.8rem; max-width:180px;" title="{{ $lockLabel }}: {{ $lockText }}" aria-label="{{ $lockLabel }}: {{ $lockText }}"><span class="text-truncate">{{ $lockText }}</span></span>
+                    @endforeach
+                    @unless($shellFixedCompany)
                     <select name="company_id" class="form-control form-control-sm mx-1" style="min-width:140px; max-width:180px" onchange="this.form.submit()" aria-label="@lang('shell.scope_company')">
                         <option value="" @selected(($shellScopeSession['company_id'] ?? null) === null)>@lang('shell.scope_all_companies')</option>
                         @foreach($shellScopeCompanies as $c)
@@ -379,6 +408,8 @@
                         @endforeach
                         @if($shellHasCompanyless)<option value="none" @selected(($shellScopeSession['company_id'] ?? null) === 'none')>@lang('shell.scope_no_company')</option>@endif
                     </select>
+                    @endunless
+                    @unless($shellIsComplexManager)
                     <select name="compound_id" class="form-control form-control-sm mx-1" style="min-width:140px; max-width:180px" onchange="this.form.submit()" aria-label="@lang('shell.scope_complex')" @disabled(empty($shellScopeComplexes))>
                         @if(empty($shellScopeComplexes))
                             <option value="">@lang('shell.scope_no_complexes')</option>
@@ -391,6 +422,7 @@
                             @endforeach
                         @endif
                     </select>
+                    @endunless
                     <select name="school_id" class="form-control form-control-sm mx-1" style="min-width:140px; max-width:180px" onchange="this.form.submit()" aria-label="@lang('shell.scope_school')">
                         @foreach($shellScopeSchools as $s)
                             <option value="{{ $s['id'] }}" @selected($shellScopeSchoolId == $s['id'])>
@@ -599,6 +631,10 @@
                     <input type="hidden" name="school_id" value="{{ $shellLockedSchool->id }}">
                     <input type="hidden" name="company_id" value="{{ $shellLockedSchool->educational_company_id }}">
                 @else
+                @foreach($shellManagerChips as [$lockText, $lockLabel])
+                    <span class="text-white px-2 py-1 text-truncate" style="background:rgba(255,255,255,.12); border-radius:6px; font-size:.8rem; max-width:200px;" title="{{ $lockLabel }}: {{ $lockText }}" aria-label="{{ $lockLabel }}: {{ $lockText }}">{{ $lockText }}</span>
+                @endforeach
+                @unless($shellFixedCompany)
                 <select name="company_id" class="form-control form-control-sm" style="flex:1 1 130px; max-width:200px; height:30px; font-size:.82rem; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.18); color:#fff; border-radius:6px;" onchange="this.form.submit()" aria-label="@lang('shell.scope_company')">
                     <option value="" style="color:#333;" @selected(($shellScopeSession['company_id'] ?? null) === null)>@lang('shell.scope_all_companies')</option>
                     @foreach($shellScopeCompanies as $c)
@@ -608,10 +644,15 @@
                     @endforeach
                     @if($shellHasCompanyless)<option value="none" style="color:#333;" @selected(($shellScopeSession['company_id'] ?? null) === 'none')>@lang('shell.scope_no_company')</option>@endif
                 </select>
+                @endunless
+                @unless($shellIsComplexManager)
                 <select name="compound_id" class="form-control form-control-sm" style="flex:1 1 130px; max-width:200px; height:30px; font-size:.82rem; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.18); color:#fff; border-radius:6px;" onchange="this.form.submit()" aria-label="@lang('shell.scope_complex')" @disabled(empty($shellScopeComplexes))>
                     @if(empty($shellScopeComplexes))
                         <option value="" style="color:#333;">—</option>
                     @else
+                        @if($shellIsCompanyManager)
+                            <option value="" style="color:#333;" @selected($shellScopeSession['compound_id'] === null)>@lang('shell.scope_all_complexes')</option>
+                        @endif
                         @foreach($shellScopeComplexes as $cx)
                             <option value="{{ $cx['id'] }}" style="color:#333;" @selected(($shellScopeSession['compound_id'] ?? null) == $cx['id'])>
                                 {{ $shellLocale === 'en' ? ($cx['name_en'] ?: $cx['name_ar']) : ($cx['name_ar'] ?: $cx['name_en']) }}
@@ -619,6 +660,7 @@
                         @endforeach
                     @endif
                 </select>
+                @endunless
                 <select name="school_id" class="form-control form-control-sm" style="flex:1 1 130px; max-width:200px; height:30px; font-size:.82rem; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.18); color:#fff; border-radius:6px;" onchange="this.form.submit()" aria-label="@lang('shell.scope_school')">
                     @foreach($shellScopeSchools as $s)
                         <option value="{{ $s['id'] }}" style="color:#333;" @selected($shellScopeSchoolId == $s['id'])>

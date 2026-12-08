@@ -127,7 +127,7 @@ class ActiveSchoolScopeTest extends TestCase
         $admin = $this->createSchoolAdminWithoutPrimarySchool();
         $admin->managedSchools()->attach($schoolA);
         $this->actingAs($admin)->withSession(['scope.school_id' => null]);
-        $this->assertNull(ActiveSchool::id());
+        $this->assertSame($schoolA->id, ActiveSchool::id());
         $this->assertSame([$classA->id], ClassRoom::forActiveSchool()->pluck('id')->all());
     }
 

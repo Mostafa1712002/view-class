@@ -47,7 +47,7 @@ final class EloquentScopeRepository implements ScopeRepository
 
         if ($companyId === 'none') {
             $query->whereNull('educational_company_id');
-        } elseif ($companyId) {
+        } elseif ($companyId && ! ($user->isComplexManager() && $compoundId === (int) $user->compound_id)) {
             $query->where('educational_company_id', $companyId);
         }
 

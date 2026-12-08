@@ -156,7 +156,8 @@ class UserCardController extends Controller
         $user = User::query()->findOrFail($id);
 
         // Multi-tenant guard — non-super-admin cannot touch users outside their school
-        if ($auth && !$auth->isSuperAdmin() && (int) $user->school_id !== (int) $auth->school_id) {
+        if ($auth && !$auth->isSuperAdmin()
+            && ($auth->school_id === null || $user->school_id === null || (int) $user->school_id !== (int) $auth->school_id)) {
             abort(403);
         }
         // Never reset own password from this page

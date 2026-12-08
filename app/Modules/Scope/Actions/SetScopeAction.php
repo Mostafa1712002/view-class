@@ -18,9 +18,15 @@ final class SetScopeAction
      */
     public function execute(User $user, array $input): array
     {
+        $isCompanyManager = $user->isCompanyManager();
+        $isComplexManager = $user->isComplexManager();
         // 'none' filters to companyless schools. Null leaves the company unfiltered.
         $companyRaw = $input['company_id'] ?? null;
-        if ($companyRaw === 'none') {
+        if ($isComplexManager) {
+            $companyId = $user->compound?->educational_company_id;
+        } elseif ($isCompanyManager) {
+            $companyId = (int) $user->educational_company_id;
+        } elseif ($companyRaw === 'none') {
             $companyId = 'none';
         } else {
             $companyId = $this->nullableInt($companyRaw);
@@ -30,11 +36,9 @@ final class SetScopeAction
         }
 
         $compoundId = $this->nullableInt($input['compound_id'] ?? null);
-        if ($compoundId !== null && ! $this->repo->complexExistsFor($user, $compoundId)) {
-            $compoundId = null;
-        }
-        // Complex cascades from company: no real company selected → no complex.
-        if (! is_int($companyId)) {
+        if ($isComplexManager) {
+            $compoundId = (int) $user->compound_id;
+        } elseif (! is_int($companyId) || ($compoundId !== null && ! $this->repo->complexExistsFor($user, $compoundId))) {
             $compoundId = null;
         }
 
@@ -73,12 +77,14 @@ final class SetScopeAction
         // so a hand-crafted POST can't either): they always sit on their own school.
         if ($locked = $this->repo->lockedSchoolFor($user)) {
             $schoolId = $locked->id;
-            $companyId = $locked->educational_company_id ?: null;
-            if (! $locked->compounds->contains('id', $compoundId)) {
+            if (! $isCompanyManager && ! $isComplexManager) {
+                $companyId = $locked->educational_company_id ?: null;
+            }
+            if (! $isComplexManager && ! $locked->compounds->contains('id', $compoundId)) {
                 $compoundId = null;
             }
         } else {
-            if ($compoundId !== null && ! in_array($compoundId, array_column($this->repo->complexesFor($companyId, $user), 'id'), true)) {
+            if (! $isComplexManager && $compoundId !== null && ! in_array($compoundId, array_column($this->repo->complexesFor($companyId, $user), 'id'), true)) {
                 $compoundId = null;
             }
             $schoolIds = array_column($this->repo->schoolsFor($user, $companyId, $compoundId), 'id');

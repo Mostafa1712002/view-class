@@ -99,6 +99,13 @@
                 </a>
             </div>
         </div>
+        @if(auth()->user()->isSuperAdmin())
+            @foreach(['company', 'complex'] as $managerType)
+                <a class="btn-ghost" href="{{ route('admin.users.admins.create', ['manager_type' => $managerType]) }}">
+                    {{ __('users.'.$managerType.'_manager') }}
+                </a>
+            @endforeach
+        @endif
         <a class="btn-ghost" href="{{ route('admin.users.job-titles.index') }}">
             <x-svg-icon name="gear-fill" :size="16" class="ic-gold" /> @lang('users.admin_manage_job_titles')
         </a>
@@ -130,6 +137,7 @@
                         ->map(fn($p) => mb_substr($p, 0, 1))
                         ->implode('');
                     $isSuper = $u->roles->contains(fn($r) => $r->slug === 'super-admin');
+                    $managerLink = $u->isCompanyManager() ? $u->educationalCompany : $u->compound;
                     $isCurrentlyActive = ($u->is_active ?? true) && ($u->status ?? 'active') !== 'inactive';
                 @endphp
                 <tr>
@@ -149,7 +157,9 @@
                         <span class="ad-secondary">{{ $u->username ?? '—' }}</span>
                     </td>
                     <td data-label="@lang('users.job_title')">
-                        @if($u->jobTitle)
+                        @if($u->isCompanyManager() || $u->isComplexManager())
+                            <span class="ad-pill role">{{ $u->role_name }} — {{ ($isRtl ? ($managerLink?->name_ar ?: $managerLink?->name_en) : ($managerLink?->name_en ?: $managerLink?->name_ar)) ?: '—' }}</span>
+                        @elseif($u->jobTitle)
                             <span class="ad-pill role">{{ $u->jobTitle->localized_name }}</span>
                         @else
                             <span class="ad-pill role-muted">—</span>

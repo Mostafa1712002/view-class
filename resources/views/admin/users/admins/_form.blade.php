@@ -18,7 +18,7 @@
 @endif
 
 {{-- Section: Job Title preview --}}
-@if($currentJob)
+@if(!$managerType && $currentJob)
 <div class="ad-job-banner mb-3">
     <div class="jb-ico"><i class="la la-id-badge"></i></div>
     <div class="jb-body">
@@ -140,7 +140,7 @@
 </div>
 
 {{-- Section: Linked schools (super-admin only, card #307) --}}
-@if(auth()->user()?->isSuperAdmin() && ($schools ?? collect())->isNotEmpty())
+@if(!$managerType && auth()->user()?->isSuperAdmin() && ($schools ?? collect())->isNotEmpty())
     @php $selSchools = array_map('intval', old('school_ids', $selectedSchoolIds ?? [])); @endphp
     <div class="ad-form-section">
         <div class="ad-section-title">
@@ -190,6 +190,22 @@
     </div>
     <div class="row">
         <div class="form-group col-md-12 mb-3">
+            @if($managerType)
+                @unless(isset($admin))
+                    <input type="hidden" name="manager_type" value="{{ $managerType }}">
+                @endunless
+                <label class="ad-form-label" for="{{ $managerLink }}">
+                    {{ __('shell.scope_'.$managerType) }} <span class="req">*</span>
+                </label>
+                <select id="{{ $managerLink }}" name="{{ $managerLink }}" class="form-control" required>
+                    <option value="">—</option>
+                    @foreach($managerOptions as $option)
+                        <option value="{{ $option->id }}" @selected(old($managerLink, $admin?->{$managerLink} ?? null) == $option->id)>
+                            {{ $isRtl ? ($option->name_ar ?: $option->name_en) : ($option->name_en ?: $option->name_ar) }}
+                        </option>
+                    @endforeach
+                </select>
+            @else
             <label class="ad-form-label">
                 @lang('users.job_title')
                 <a href="{{ route('admin.users.job-titles.index') }}" class="ad-form-link" target="_blank">
@@ -202,6 +218,7 @@
                     <option value="{{ $jt->id }}" @selected($currentJobId == $jt->id)>{{ $jt->localized_name }}</option>
                 @endforeach
             </select>
+            @endif
         </div>
     </div>
 </div>

@@ -41,7 +41,11 @@ final class ActiveSchool
             return (int) $selected;
         }
 
-        return $user->school_id;
+        if ($user->isCompanyManager() || $user->isComplexManager()) {
+            return $user->managedSchoolIds()[0] ?? null;
+        }
+
+        return $user->school_id ?? ($user->managedSchoolIds()[0] ?? null);
     }
 
     public static function seesAllSchools(): bool

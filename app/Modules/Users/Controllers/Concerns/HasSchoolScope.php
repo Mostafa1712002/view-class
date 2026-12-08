@@ -43,7 +43,11 @@ trait HasSchoolScope
      */
     protected function activeSchoolId(): ?int
     {
-        return ActiveSchool::id();
+        $id = ActiveSchool::id();
+        $user = auth()->user();
+        abort_if($id === null && ($user?->isCompanyManager() || $user?->isComplexManager()), 403);
+
+        return $id;
     }
 
     /**

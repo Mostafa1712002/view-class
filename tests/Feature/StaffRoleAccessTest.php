@@ -7,11 +7,29 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\BuildsAwwalPlusFixtures;
 use Tests\TestCase;
 
 /** «موظف» staff role: school-admin pages only where the job title grants the permission. */
 class StaffRoleAccessTest extends TestCase
 {
+    use BuildsAwwalPlusFixtures {
+        refreshDatabase as private refreshSqliteDatabase;
+    }
+
+    public function refreshDatabase(): void
+    {
+        $this->refreshSqliteDatabase();
+
+        // Mirror the sender schema from the MySQL-only workflow migration.
+        Schema::table('sms_senders', function (Blueprint $table) {
+            $table->string('status', 20)->default('draft')->change();
+            $table->string('kind', 20)->default('alerts');
+        });
+    }
+
     private function staff(array $permissions, ?int $schoolId = null): User
     {
         $title = JobTitle::forceCreate(['name_ar' => 'مرشد', 'name_en' => 'c', 'slug' => 'counselor_'.uniqid()]);

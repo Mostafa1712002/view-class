@@ -1,15 +1,15 @@
 @extends('layouts.app')
 
-@section('title', __('users.add_admin'))
+@section('title', __($managerType ? "users.{$managerType}_manager" : 'users.add_admin'))
 @section('body_class', 'theme-light')
 
 @section('content')
 <div class="content-header ad-header">
-    <h2>@lang('users.add_admin')</h2>
+    <h2>{{ __($managerType ? "users.{$managerType}_manager" : 'users.add_admin') }}</h2>
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
         <li class="breadcrumb-item"><a href="{{ route('admin.users.team.index', ['tab' => 'admins']) }}">@lang('users.admins')</a></li>
-        <li class="breadcrumb-item active">@lang('users.add_admin')</li>
+        <li class="breadcrumb-item active">{{ __($managerType ? "users.{$managerType}_manager" : 'users.add_admin') }}</li>
     </ol>
 </div>
 

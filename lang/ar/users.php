@@ -43,6 +43,8 @@ return [
     'add_parent' => 'إضافة ولي أمر',
     'add_teacher' => 'إضافة معلم',
     'add_admin' => 'إضافة إداري',
+    'company_manager' => 'مدير شركة',
+    'complex_manager' => 'مدير مجمع',
     'edit' => 'تعديل',
     'delete' => 'حذف',
     'view' => 'عرض',
