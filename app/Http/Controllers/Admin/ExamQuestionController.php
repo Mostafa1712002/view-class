@@ -433,7 +433,7 @@ class ExamQuestionController extends Controller
     /**
      * Resolve the school to scope bank questions by, enforcing tenant access.
      *
-     * - Super-admin (no single active school) operates on the exam's own school.
+     * - Super-admin operates on the exam's own school regardless of the active school.
      * - A scoped admin/teacher must have an active school that matches the exam's.
      * Returns the effective school id, or aborts 403 on a cross-tenant attempt.
      */
@@ -445,16 +445,12 @@ class ExamQuestionController extends Controller
             abort(403, 'لا يمكن تحديد مدرسة هذا الاختبار.');
         }
 
-        $schoolId = $this->activeSchoolId();
-
-        // Super-admin: no single active school → act within the exam's school.
-        if ($schoolId === null) {
-            abort_if(! auth()->user()->isSuperAdmin(), 403, 'لم يتم تحديد المدرسة.');
-
+        if (auth()->user()->isSuperAdmin()) {
             return (int) $examSchoolId;
         }
 
-        // Scoped actor: their active school must own the exam.
+        $schoolId = $this->activeSchoolId();
+        abort_if($schoolId === null, 403, 'لم يتم تحديد المدرسة.');
         abort_if((int) $examSchoolId !== (int) $schoolId, 403, 'لا يمكن الوصول إلى هذا الاختبار.');
 
         return (int) $schoolId;

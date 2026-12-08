@@ -92,6 +92,37 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
         $this->get($url.'?q=الخاص')->assertSee('بنكي الخاص')->assertDontSee('بنك عام لمدرسة أخرى');
     }
 
+    public function test_super_admin_can_list_matching_banks_with_another_school_selected(): void
+    {
+        [$school, $subject, $term, $class] = $this->setupSchool();
+        $other = School::factory()->create();
+        $exam = Exam::factory()->create(['subject_id' => $subject->id, 'class_id' => $class->id, 'grade_level' => 3,
+            'semester_id' => $term->id, 'academic_year_id' => $term->academic_year_id]);
+        $bank = $this->makeBank($school, $subject, $term, 'بنك مدرسة الاختبار');
+
+        $this->actingAs($this->createSuperAdmin())
+            ->withSession(['scope.school_id' => $other->id])
+            ->get(route('admin.exams.questions.bank-picker', $exam))
+            ->assertOk()
+            ->assertSee($bank->name_ar);
+    }
+
+    public function test_school_admin_cannot_access_another_schools_exam_bank_picker_or_add_questions(): void
+    {
+        [$school, $subject, $term, $class] = $this->setupSchool();
+        $other = School::factory()->create();
+        $exam = Exam::factory()->create(['subject_id' => $subject->id, 'class_id' => $class->id, 'grade_level' => 3,
+            'semester_id' => $term->id, 'academic_year_id' => $term->academic_year_id]);
+        $bank = $this->makeBank($school, $subject, $term, 'بنك مدرسة الاختبار');
+        $this->questions($bank, 1, 1);
+        $this->actingAs($this->createSchoolAdmin($other));
+
+        $this->get(route('admin.exams.questions.bank-picker', $exam))->assertForbidden();
+        $this->post(route('admin.exams.questions.add-from-bank', $exam), [
+            'bank_ids' => [$bank->id], 'count' => 1, 'easy' => 100, 'medium' => 0, 'hard' => 0,
+        ])->assertForbidden();
+    }
+
     public function test_random_pick_respects_weeks_levels_and_skips_existing(): void
     {
         [$school, $subject, $term, $class] = $this->setupSchool();
