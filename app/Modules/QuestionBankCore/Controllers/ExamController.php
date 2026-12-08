@@ -3,6 +3,7 @@
 namespace App\Modules\QuestionBankCore\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicYear;
 use App\Models\ActivityLog;
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
@@ -14,7 +15,6 @@ use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -125,7 +125,7 @@ class ExamController extends Controller
             )],
             'semester_id' => ['nullable', 'integer', Rule::exists('academic_terms', 'id')->where(
                 fn ($q) => $schoolId
-                    ? $q->whereIn('academic_year_id', DB::table('academic_years')->where('school_id', $schoolId)->select('id'))
+                    ? $q->whereIn('academic_year_id', AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id'))
                     : $q
             )],
             'starts_at' => ['nullable', 'date'],

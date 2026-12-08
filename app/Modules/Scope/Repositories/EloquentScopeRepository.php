@@ -97,7 +97,7 @@ final class EloquentScopeRepository implements ScopeRepository
         }
 
         return AcademicYear::query()
-            ->where('school_id', $schoolId)
+            ->ownedBySchoolOrPlatform($schoolId)
             ->orderByDesc('is_current')
             ->orderByDesc('start_date')
             ->get(['id', 'name', 'is_current'])
@@ -115,7 +115,7 @@ final class EloquentScopeRepository implements ScopeRepository
         // not just the primary one — a multi-school admin switches schools).
         $yearQuery = AcademicYear::whereKey($yearId);
         if (! $user->isSuperAdmin()) {
-            $yearQuery->whereIn('school_id', $user->managedSchoolIds());
+            $yearQuery->ownedBySchoolOrPlatform($user->managedSchoolIds());
         }
         if (! $yearQuery->exists()) {
             return [];
@@ -165,7 +165,7 @@ final class EloquentScopeRepository implements ScopeRepository
     {
         $query = AcademicYear::whereKey($yearId);
         if (! $user->isSuperAdmin()) {
-            $query->whereIn('school_id', $user->managedSchoolIds());
+            $query->ownedBySchoolOrPlatform($user->managedSchoolIds());
         }
 
         return $query->exists();
@@ -175,7 +175,7 @@ final class EloquentScopeRepository implements ScopeRepository
     {
         $query = AcademicTerm::whereKey($termId);
         if (! $user->isSuperAdmin()) {
-            $query->whereHas('academicYear', fn ($q) => $q->whereIn('school_id', $user->managedSchoolIds()));
+            $query->whereHas('academicYear', fn ($q) => $q->ownedBySchoolOrPlatform($user->managedSchoolIds()));
         }
 
         return $query->exists();

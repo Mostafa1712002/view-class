@@ -9,6 +9,7 @@ use App\Models\QuestionBank;
 use App\Models\StudyWeek;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Models\Skill;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -66,6 +67,8 @@ final class ParseQuestionsExcel
     private array $semesters = [];
 
     private array $weeks = [];
+
+    private array $weeksByTerm = [];
 
     private array $gradeLevels = [];
 
@@ -199,7 +202,7 @@ final class ParseQuestionsExcel
             $subjectId = $this->resolveLookup($this->subjects, $get('subject'), 'مادة', $errors, optional: true);
             $gradeId = $this->resolveGrade($get('grade'), $errors);
             $semesterId = $this->resolveLookup($this->semesters, $get('semester'), 'فصل دراسي', $errors, optional: true);
-            $weekId = $this->resolveLookup($this->weeks, $get('week'), 'أسبوع', $errors, optional: true);
+            $weekId = $this->resolveWeek($get('week'), $semesterId, $errors);
             $skillId = $this->resolveLookup($this->skills, $get('skill'), 'مهارة', $errors, optional: true);
             $classId = $this->resolveLookup($this->classes, $get('class'), 'فصل', $errors, optional: true);
 
@@ -272,6 +275,7 @@ final class ParseQuestionsExcel
         if ($text === '' && $image === '') {
             $errors[] = 'قطعة بدون نص وبدون صورة.';
         }
+        $semesterId = $this->resolveLookup($this->semesters, $get('semester'), 'فصل دراسي', $errors, optional: true);
         $payload = [
             'is_passage' => true,
             'children' => 0,
@@ -279,8 +283,8 @@ final class ParseQuestionsExcel
             'passage_text' => $text,
             'attachment_url' => $image !== '' ? $image : null,
             'subject_id' => $this->resolveLookup($this->subjects, $get('subject'), 'مادة', $errors, optional: true),
-            'semester_id' => $this->resolveLookup($this->semesters, $get('semester'), 'فصل دراسي', $errors, optional: true),
-            'week_id' => $this->resolveLookup($this->weeks, $get('week'), 'أسبوع', $errors, optional: true),
+            'semester_id' => $semesterId,
+            'week_id' => $this->resolveWeek($get('week'), $semesterId, $errors),
             'skill_id' => $this->resolveLookup($this->skills, $get('skill'), 'مهارة', $errors, optional: true),
             'difficulty' => $this->resolveDifficulty($get('difficulty_level'), $errors),
         ];
@@ -491,22 +495,34 @@ final class ParseQuestionsExcel
             ['name']
         );
 
+        $preferSchool = $effSchool !== null && PlatformCalendar::enabled();
         $this->semesters = $this->keyByName(
             AcademicTerm::query()
-                ->when($effSchool, fn ($q) => $q->whereHas('academicYear', fn ($a) => $a->where('school_id', $effSchool)))
+                ->forSchool($effSchool)
                 ->get(['id', 'name']),
-            ['name']
+            ['name'],
+            $preferSchool
         );
 
         $weekQuery = StudyWeek::query();
         if ($effSchool) {
             // study_weeks.academic_term_id → academic_terms → academic_years.school_id
             $termIds = AcademicTerm::query()
-                ->whereHas('academicYear', fn ($a) => $a->where('school_id', $effSchool))
+                ->forSchool($effSchool)
                 ->pluck('id');
             $weekQuery->whereIn('academic_term_id', $termIds);
+            if ($preferSchool) {
+                $weekQuery->with('term.academicYear');
+            }
         }
-        $this->weeks = $this->keyByName($weekQuery->get(['id', 'name']), ['name']);
+        $weeks = $weekQuery->get(PlatformCalendar::enabled() ? ['id', 'name', 'academic_term_id'] : ['id', 'name']);
+        if ($preferSchool) {
+            $weeks = $weeks->sortBy(fn (StudyWeek $week) => $week->term->academicYear->school_id === null);
+        }
+        $this->weeks = $this->keyByName($weeks, ['name'], $preferSchool);
+        $this->weeksByTerm = PlatformCalendar::enabled()
+            ? $weeks->groupBy('academic_term_id')->map(fn ($termWeeks) => $this->keyByName($termWeeks, ['name']))->all()
+            : [];
 
         $classQuery = ClassRoom::query()->where('is_active', true);
         if ($effSchool) {
@@ -517,19 +533,26 @@ final class ParseQuestionsExcel
         $this->gradeLevels = $classes->pluck('grade_level')->map(fn ($g) => (string) $g)->unique()->all();
     }
 
-    private function keyByName($collection, array $fields): array
+    private function keyByName($collection, array $fields, bool $firstWins = false): array
     {
         $map = [];
         foreach ($collection as $item) {
             foreach ($fields as $f) {
                 $val = $this->norm($item->{$f} ?? '');
-                if ($val !== '') {
+                if ($val !== '' && (! $firstWins || ! isset($map[$val]))) {
                     $map[$val] = $item->id;
                 }
             }
         }
 
         return $map;
+    }
+
+    private function resolveWeek(string $name, ?int $termId, array &$errors): ?int
+    {
+        $weeks = PlatformCalendar::enabled() && $termId !== null ? ($this->weeksByTerm[$termId] ?? []) : $this->weeks;
+
+        return $this->resolveLookup($weeks, $name, 'أسبوع', $errors, optional: true);
     }
 
     private function resolveLookup(array $map, string $value, string $label, array &$errors, bool $optional = false): ?int

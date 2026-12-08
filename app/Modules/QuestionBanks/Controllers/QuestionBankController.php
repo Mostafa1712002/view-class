@@ -614,7 +614,7 @@ class QuestionBankController extends Controller
     {
         return AcademicTerm::query()
             ->with('academicYear:id,name,is_current')
-            ->whereHas('academicYear', fn ($q) => $schoolId !== null ? $q->where('school_id', $schoolId) : $q)
+            ->forSchool($schoolId)
             ->orderBy('academic_year_id', 'desc')->orderBy('sort_order')
             ->get();
     }
@@ -625,7 +625,7 @@ class QuestionBankController extends Controller
 
         return Rule::exists('academic_terms', 'id')->where(fn ($q) => $schoolId === null ? $q : $q->whereIn(
             'academic_year_id',
-            AcademicYear::where('school_id', $schoolId)->select('id')
+            AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id')
         ));
     }
 

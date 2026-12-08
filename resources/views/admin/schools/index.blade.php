@@ -131,7 +131,9 @@
                                     </button>
                                     <ul class="dropdown-menu">
                                         <li><a class="dropdown-item" href="{{ route('admin.schools.settings.show', $school) }}"><x-svg-icon name="gear-wide-connected" /> @lang('schools.general_settings')</a></li>
+                                        @unless(\App\Support\PlatformCalendar::enabled())
                                         <li><a class="dropdown-item" href="{{ route('admin.schools.academic-years.index', $school) }}"><x-svg-icon name="calendar" /> @lang('schools.academic_years')</a></li>
+                                        @endunless
                                         <li><a class="dropdown-item" href="{{ route('admin.schools.grade-levels.index', $school) }}"><x-svg-icon name="stack" /> @lang('schools.grade_levels')</a></li>
                                         <li><a class="dropdown-item" href="{{ route('admin.schools.permissions.index', $school) }}"><x-svg-icon name="key" /> @lang('schools.permissions')</a></li>
                                         <li><hr class="dropdown-divider"></li>

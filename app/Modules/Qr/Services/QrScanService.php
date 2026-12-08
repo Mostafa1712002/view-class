@@ -4,6 +4,7 @@ namespace App\Modules\Qr\Services;
 
 use App\Models\Attendance;
 use App\Models\AcademicYear;
+use App\Support\PlatformCalendar;
 use App\Modules\Qr\Models\QrCard;
 use App\Modules\Qr\Models\QrScan;
 use Carbon\Carbon;
@@ -97,7 +98,9 @@ class QrScanService
                 ],
                 [
                     'teacher_id'       => $recordedBy ?? $student->id,
-                    'academic_year_id' => AcademicYear::where('is_current', true)->value('id'),
+                    'academic_year_id' => PlatformCalendar::enabled()
+                        ? (AcademicYear::currentForSchool($student->school_id)?->id ?? $student->classRoom?->academic_year_id)
+                        : AcademicYear::current()->value('id'),
                     'status'           => $status === 'rejected' ? 'absent' : $status,
                     'arrival_time'     => $scanTime->format('H:i'),
                 ]

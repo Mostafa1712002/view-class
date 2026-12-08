@@ -2,8 +2,10 @@
 
 namespace App\Modules\Promotion\Controllers;
 
+use App\Http\Controllers\Admin\School\SchoolAcademicYearController;
 use App\Http\Controllers\Controller;
 use App\Models\School;
+use App\Support\PlatformCalendar;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 
 class AcademicLandingController extends Controller
@@ -15,9 +17,11 @@ class AcademicLandingController extends Controller
         return $this->landing('admin.schools.promotion.preview');
     }
 
-    public function termsWeeks()
+    public function termsWeeks(SchoolAcademicYearController $calendar)
     {
-        return $this->landing('admin.schools.academic-years.index');
+        return PlatformCalendar::enabled()
+            ? $calendar->index(null)
+            : $this->landing('admin.schools.academic-years.index');
     }
 
     private function landing(string $targetRoute)

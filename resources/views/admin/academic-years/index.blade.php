@@ -18,7 +18,9 @@
         </div>
     </div>
     <div class="content-header-right text-md-left col-md-3 col-12">
+        @unless(\App\Support\PlatformCalendar::enabled())
         <a href="{{ route('manage.academic-years.create') }}" class="btn btn-primary"><i data-feather="plus"></i> @lang('common.create')</a>
+        @endunless
     </div>
 </div>
 
@@ -45,7 +47,7 @@
                         <tr>
                             <td>{{ $loop->iteration }}</td>
                             <td>{{ $year->name }} @if($year->is_current)<span class="badge bg-success">الحالية</span>@endif</td>
-                            @if(Auth::user()->isSuperAdmin())<td>{{ $year->school->name ?? '-' }}</td>@endif
+                            @if(Auth::user()->isSuperAdmin())<td>{{ $year->school?->name ?? '-' }}</td>@endif
                             <td>{{ $year->start_date->format('Y-m-d') }}</td>
                             <td>{{ $year->end_date->format('Y-m-d') }}</td>
                             <td>{{ $year->classes_count }}</td>
@@ -53,11 +55,13 @@
                             <td>
                                 <div class="btn-group" role="group">
                                     <a href="{{ route('manage.academic-years.show', $year) }}" class="btn btn-sm btn-info"><i data-feather="eye"></i></a>
+                                    @unless(\App\Support\PlatformCalendar::enabled())
                                     <a href="{{ route('manage.academic-years.edit', $year) }}" class="btn btn-sm btn-warning"><i data-feather="edit"></i></a>
                                     <form action="{{ route('manage.academic-years.destroy', $year) }}" method="POST" class="d-inline" onsubmit="return confirm(@json(__('common.confirm_delete')))">
                                         @csrf @method('DELETE')
                                         <button type="submit" class="btn btn-sm btn-danger"><i data-feather="trash-2"></i></button>
                                     </form>
+                                    @endunless
                                 </div>
                             </td>
                         </tr>

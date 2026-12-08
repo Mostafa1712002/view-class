@@ -253,7 +253,7 @@ class SkillController extends Controller
     {
         return AcademicTerm::query()
             ->with('academicYear:id,name,school_id')
-            ->when($schoolId !== null, fn ($q) => $q->whereHas('academicYear', fn ($w) => $w->where('school_id', $schoolId)))
+            ->forSchool($schoolId)
             ->orderByDesc('academic_year_id')->orderBy('sort_order')
             ->get();
     }

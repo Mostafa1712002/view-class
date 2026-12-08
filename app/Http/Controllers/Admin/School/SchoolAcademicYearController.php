@@ -9,13 +9,18 @@ use App\Models\ClassRoom;
 use App\Models\School;
 use App\Models\StudyWeek;
 use App\Services\AcademicYearMigrationService;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\Request;
 
 class SchoolAcademicYearController extends Controller
 {
-    public function index(School $school)
+    public function index(?School $school)
     {
-        $years = $school->academicYears()
+        if ($school && PlatformCalendar::enabled()) {
+            return redirect()->route('admin.terms-weeks.landing');
+        }
+
+        $years = AcademicYear::where('school_id', $school?->id)
             ->with(['terms.weeks'])
             ->orderByDesc('start_date')
             ->get();
@@ -25,15 +30,17 @@ class SchoolAcademicYearController extends Controller
         return view('admin.schools.academic_years.index', compact('school', 'years', 'current'));
     }
 
-    public function storeYear(Request $request, School $school)
+    public function storeYear(Request $request, ?School $school)
     {
+        abort_if($school && PlatformCalendar::enabled(), 403);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after:start_date',
             'is_current' => 'sometimes|boolean',
         ]);
-        $validated['school_id'] = $school->id;
+        $validated['school_id'] = $school?->id;
 
         $year = AcademicYear::create($validated);
 
@@ -44,9 +51,11 @@ class SchoolAcademicYearController extends Controller
         return back()->with('success', __('schools.year_created'));
     }
 
-    public function storeTerm(Request $request, School $school, AcademicYear $year)
+    public function storeTerm(Request $request, ?School $school, AcademicYear $year)
     {
-        abort_unless($year->school_id === $school->id, 404);
+        abort_if($school && PlatformCalendar::enabled(), 403);
+
+        abort_unless($year->school_id === $school?->id, 404);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -61,9 +70,11 @@ class SchoolAcademicYearController extends Controller
         return back()->with('success', __('schools.term_created'));
     }
 
-    public function setCurrentTerm(School $school, AcademicYear $year, AcademicTerm $term)
+    public function setCurrentTerm(?School $school, AcademicYear $year, AcademicTerm $term)
     {
-        abort_unless($year->school_id === $school->id && $term->academic_year_id === $year->id, 404);
+        abort_if($school && PlatformCalendar::enabled(), 403);
+
+        abort_unless($year->school_id === $school?->id && $term->academic_year_id === $year->id, 404);
 
         AcademicTerm::where('academic_year_id', $year->id)
             ->where('id', '!=', $term->id)
@@ -73,16 +84,20 @@ class SchoolAcademicYearController extends Controller
         return back()->with('success', __('schools.term_set_current'));
     }
 
-    public function destroyTerm(School $school, AcademicYear $year, AcademicTerm $term)
+    public function destroyTerm(?School $school, AcademicYear $year, AcademicTerm $term)
     {
-        abort_unless($year->school_id === $school->id && $term->academic_year_id === $year->id, 404);
+        abort_if($school && PlatformCalendar::enabled(), 403);
+
+        abort_unless($year->school_id === $school?->id && $term->academic_year_id === $year->id, 404);
         $term->delete();
         return back()->with('success', __('common.deleted_successfully'));
     }
 
-    public function storeWeek(Request $request, School $school, AcademicYear $year, AcademicTerm $term)
+    public function storeWeek(Request $request, ?School $school, AcademicYear $year, AcademicTerm $term)
     {
-        abort_unless($year->school_id === $school->id && $term->academic_year_id === $year->id, 404);
+        abort_if($school && PlatformCalendar::enabled(), 403);
+
+        abort_unless($year->school_id === $school?->id && $term->academic_year_id === $year->id, 404);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -110,10 +125,12 @@ class SchoolAcademicYearController extends Controller
         return back()->with('success', __('schools.week_created'));
     }
 
-    public function destroyWeek(School $school, AcademicYear $year, AcademicTerm $term, StudyWeek $week)
+    public function destroyWeek(?School $school, AcademicYear $year, AcademicTerm $term, StudyWeek $week)
     {
+        abort_if($school && PlatformCalendar::enabled(), 403);
+
         abort_unless(
-            $year->school_id === $school->id
+            $year->school_id === $school?->id
             && $term->academic_year_id === $year->id
             && $week->academic_term_id === $term->id,
             404
@@ -124,7 +141,7 @@ class SchoolAcademicYearController extends Controller
 
     public function promote(School $school, AcademicYear $year)
     {
-        abort_unless($year->school_id === $school->id, 404);
+        abort_unless(AcademicYear::forSchool($school->id)->whereKey($year->id)->exists(), 404);
 
         // The old one-click promote is replaced by the explicit migration page
         // (choose what to migrate + source/destination). Keep the route working.
@@ -138,7 +155,7 @@ class SchoolAcademicYearController extends Controller
      */
     public function migrate(School $school)
     {
-        $years = $school->academicYears()->orderByDesc('start_date')->get();
+        $years = AcademicYear::forSchool($school->id)->orderByDesc('start_date')->get();
         $sections = $school->sections()->orderBy('level')->orderBy('name')->get();
         $classes = ClassRoom::whereHas('section', fn ($q) => $q->where('school_id', $school->id))
             ->withCount('students')
@@ -154,8 +171,8 @@ class SchoolAcademicYearController extends Controller
             'destination_year_id' => 'required|integer|different:source_year_id',
         ]);
 
-        $source = $school->academicYears()->findOrFail($validated['source_year_id']);
-        $destination = $school->academicYears()->findOrFail($validated['destination_year_id']);
+        $source = AcademicYear::forSchool($school->id)->findOrFail($validated['source_year_id']);
+        $destination = AcademicYear::forSchool($school->id)->findOrFail($validated['destination_year_id']);
 
         $result = $service->migrateClasses($school, $source, $destination);
 

@@ -207,7 +207,7 @@ class ExamController extends Controller
             ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))->orderBy('name')->get(),
             // Terms of the school's academic years — same source as the question-bank term select.
             AcademicTerm::with('academicYear:id,name')
-                ->whereHas('academicYear', fn ($q) => $schoolId ? $q->where('school_id', $schoolId) : $q)
+                ->forSchool($schoolId)
                 ->orderBy('academic_year_id', 'desc')->orderBy('sort_order')->get(),
         ];
     }
@@ -222,7 +222,7 @@ class ExamController extends Controller
         return [
             'subject_id' => ['required', Rule::exists('subjects', 'id')->where('school_id', $schoolId)],
             'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all())],
-            'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::where('school_id', $schoolId)->select('id'))],
+            'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id'))],
         ];
     }
 

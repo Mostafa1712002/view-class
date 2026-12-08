@@ -203,7 +203,7 @@ class School extends Model
 
     public function currentAcademicYear(): ?AcademicYear
     {
-        return $this->academicYears()->where('is_current', true)->first();
+        return AcademicYear::currentForSchool($this->id);
     }
 
     public function teachers(): HasMany

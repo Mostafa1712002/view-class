@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopedToSchool;
+use App\Support\PlatformCalendar;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,7 +29,12 @@ class AcademicTerm extends Model
 
     protected function applySchoolFilter(Builder $query, array $schoolIds): Builder
     {
-        return $query->whereHas('academicYear', fn (Builder $related) => $related->whereIn($related->qualifyColumn('school_id'), $schoolIds));
+        $query->whereHas('academicYear', fn (Builder $related) => $related->ownedBySchoolOrPlatform($schoolIds));
+
+        return $query->when(PlatformCalendar::enabled(), fn (Builder $terms) => PlatformCalendar::orderSchoolFirst(
+            $terms,
+            '(select school_id is null from academic_years where academic_years.id = academic_terms.academic_year_id)'
+        ));
     }
 
     public function academicYear(): BelongsTo

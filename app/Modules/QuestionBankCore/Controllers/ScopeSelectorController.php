@@ -87,7 +87,7 @@ class ScopeSelectorController extends Controller
         abort_unless(auth()->user()->canDo('question_banks.view'), 403);
 
         return response()->json([
-            'weeks' => $this->scope->weeksForSemester($semesterId)
+            'weeks' => $this->scope->weeksForSemester($semesterId, $this->scopedSchoolId())
                 ->map(fn ($w) => ['id' => $w->id, 'name' => $w->name])
                 ->values(),
         ]);

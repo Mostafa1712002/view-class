@@ -3,6 +3,7 @@
 namespace App\Modules\VirtualClasses\Actions;
 
 use App\Models\AcademicYear;
+use App\Support\PlatformCalendar;
 use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\VirtualClass;
@@ -33,10 +34,10 @@ final class RecalcAttendanceAction
      */
     public function execute(VirtualClass $vc): array
     {
-        $academicYearId = optional(
-            AcademicYear::where('school_id', $vc->school_id)->where('is_current', true)->first()
-                ?? AcademicYear::where('is_current', true)->first()
-        )->id;
+        $academicYearId = AcademicYear::currentForSchool($vc->school_id)?->id;
+        if ($academicYearId === null && ! PlatformCalendar::enabled()) {
+            $academicYearId = AcademicYear::current()->value('id');
+        }
 
         // Without an academic year or a class roster we cannot write report-bound
         // attendance rows (NOT NULL FKs). Recalc still updates the in-module log.

@@ -1,18 +1,24 @@
 @extends('layouts.app')
 
-@section('title', __('schools.academic_years'))
+@php
+    $title = __($school ? 'schools.academic_years' : 'shell.nav_terms_weeks');
+    $calendarRoutes = $school ? 'admin.schools.academic-years.' : 'admin.terms-weeks.';
+    $calendarParams = $school ? [$school] : [];
+@endphp
+
+@section('title', $title)
 
 @section('content')
 <div class="content-header row">
     <div class="content-header-left col-12 mb-2">
         <h2 class="content-header-title float-{{ app()->getLocale() === 'ar' ? 'right' : 'left' }} mb-0">
-            @lang('schools.academic_years') — {{ app()->getLocale() === 'en' ? ($school->name_en ?: $school->name_ar) : ($school->name_ar ?: $school->name) }}
+            {{ $title }}@if($school) — {{ app()->getLocale() === 'en' ? ($school->name_en ?: $school->name_ar) : ($school->name_ar ?: $school->name) }}@endif
         </h2>
         <div class="breadcrumb-wrapper">
             <ol class="breadcrumb">
                 <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-                <li class="breadcrumb-item"><a href="{{ route('admin.schools.index') }}">@lang('schools.title')</a></li>
-                <li class="breadcrumb-item active">@lang('schools.academic_years')</li>
+                @if($school)<li class="breadcrumb-item"><a href="{{ route('admin.schools.index') }}">@lang('schools.title')</a></li>@endif
+                <li class="breadcrumb-item active">{{ $title }}</li>
             </ol>
         </div>
     </div>
@@ -25,15 +31,17 @@
     @if($current)
         <div class="card mb-3 border-success">
             <div class="card-body">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex flex-wrap justify-content-between align-items-center">
                     <div>
                         <small class="text-muted">@lang('schools.current_year')</small>
                         <h5 class="mb-0">{{ $current->name }}</h5>
                         <small>{{ optional($current->start_date)->format('Y-m-d') }} → {{ optional($current->end_date)->format('Y-m-d') }}</small>
                     </div>
+                    @if($school)
                     <a href="{{ route('admin.schools.academic-years.migrate', $school) }}" class="btn btn-warning">
                         <i class="la la-share"></i> @lang('schools.promote_to_new_year')
                     </a>
+                    @endif
                 </div>
             </div>
         </div>
@@ -43,18 +51,18 @@
     <div class="card mb-3">
         <div class="card-header"><h5 class="mb-0">@lang('schools.add_academic_year')</h5></div>
         <div class="card-body">
-            <form action="{{ route('admin.schools.academic-years.store', $school) }}" method="POST" class="row g-2 align-items-end">
+            <form action="{{ route($calendarRoutes.'store', $calendarParams) }}" method="POST" class="row align-items-end">
                 @csrf
                 <div class="col-md-3">
-                    <label class="form-label">@lang('schools.academic_year')</label>
+                    <label>@lang('schools.academic_year')</label>
                     <input type="text" class="form-control" name="name" value="{{ old('name') }}" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">@lang('schools.year_start')</label>
+                    <label>@lang('schools.year_start')</label>
                     <input type="date" class="form-control" name="start_date" value="{{ old('start_date') }}" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">@lang('schools.year_end')</label>
+                    <label>@lang('schools.year_end')</label>
                     <input type="date" class="form-control" name="end_date" value="{{ old('end_date') }}" required>
                 </div>
                 <div class="col-md-2">
@@ -75,12 +83,29 @@
             <div class="card-header d-flex justify-content-between align-items-center">
                 <div>
                     <strong>{{ $year->name }}</strong>
-                    <small class="text-muted ms-2">{{ optional($year->start_date)->format('Y-m-d') }} → {{ optional($year->end_date)->format('Y-m-d') }}</small>
+                    <small class="text-muted mx-2">{{ optional($year->start_date)->format('Y-m-d') }} → {{ optional($year->end_date)->format('Y-m-d') }}</small>
                     @if($year->is_current)
-                        <span class="badge bg-success ms-2">@lang('schools.current')</span>
+                        <span class="badge badge-success mx-2">@lang('schools.current')</span>
                     @endif
                 </div>
+                @if($school)
                 <a href="{{ route('manage.academic-years.edit', $year) }}" class="btn btn-sm btn-outline-warning"><i class="la la-pen"></i></a>
+                @else
+                    <div>
+                        @unless($year->is_current)
+                            <form action="{{ route('admin.terms-weeks.set-current', $year) }}" method="POST" class="d-inline">
+                                @csrf
+                                @method('PUT')
+                                <button class="btn btn-sm btn-outline-success">@lang('schools.set_current')</button>
+                            </form>
+                        @endunless
+                        <form action="{{ route('admin.terms-weeks.destroy', $year) }}" method="POST" class="d-inline" onsubmit="return confirm(@json(__('common.confirm_delete')))">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn btn-sm btn-outline-danger">@lang('common.delete')</button>
+                        </form>
+                    </div>
+                @endif
             </div>
             <div class="card-body">
                 <h6 class="text-muted mb-2">@lang('schools.terms')</h6>
@@ -102,16 +127,16 @@
                                 <tr>
                                     <td>{{ $loop->iteration }}</td>
                                     <td>{{ $term->name }}
-                                        @if($term->is_current_by_date)<span class="badge bg-success">@lang('schools.current_term')</span>@endif
+                                        @if($term->is_current_by_date)<span class="badge badge-success">@lang('schools.current_term')</span>@endif
                                     </td>
                                     <td>{{ optional($term->start_date)->format('Y-m-d') ?? '-' }}</td>
                                     <td>{{ optional($term->end_date)->format('Y-m-d') ?? '-' }}</td>
                                     <td>{{ $term->weeks->count() }}</td>
                                     <td>
                                         @if($term->is_current)
-                                            <span class="badge bg-success">@lang('schools.current')</span>
+                                            <span class="badge badge-success">@lang('schools.current')</span>
                                         @else
-                                            <form action="{{ route('admin.schools.academic-years.terms.set-current', [$school, $year, $term]) }}" method="POST" class="d-inline">
+                                            <form action="{{ route($calendarRoutes.'terms.set-current', [...$calendarParams, $year, $term]) }}" method="POST" class="d-inline">
                                                 @csrf
                                                 @method('PUT')
                                                 <button class="btn btn-sm btn-outline-success">@lang('schools.set_current')</button>
@@ -121,7 +146,7 @@
                                     <td>
                                         <button type="button" class="btn btn-sm btn-outline-info" data-toggle="collapse" data-target="#weeks-{{ $term->id }}"><i class="la la-calendar-week"></i></button>
                                         @if(Route::has('admin.qb.weeks.index'))<a href="{{ route('admin.qb.weeks.index', ['term_id' => $term->id]) }}" class="btn btn-sm btn-outline-secondary">@lang('schools.weeks_bulk')</a>@endif
-                                        <form action="{{ route('admin.schools.academic-years.terms.destroy', [$school, $year, $term]) }}" method="POST" class="d-inline" onsubmit="return confirm(@json(__('common.confirm_delete')))">
+                                        <form action="{{ route($calendarRoutes.'terms.destroy', [...$calendarParams, $year, $term]) }}" method="POST" class="d-inline" onsubmit="return confirm(@json(__('common.confirm_delete')))">
                                             @csrf
                                             @method('DELETE')
                                             <button class="btn btn-sm btn-outline-danger"><i class="la la-trash"></i></button>
@@ -146,12 +171,12 @@
                                                     <tr>
                                                         <td>{{ $loop->iteration }}</td>
                                                         <td>{{ $week->name }}
-                                                            @if($week->isCurrent())<span class="badge bg-success">@lang('schools.current_week')</span>@endif
+                                                            @if($week->isCurrent())<span class="badge badge-success">@lang('schools.current_week')</span>@endif
                                                         </td>
                                                         <td>{{ optional($week->start_date)->format('Y-m-d') }}</td>
                                                         <td>{{ optional($week->end_date)->format('Y-m-d') }}</td>
                                                         <td>
-                                                            <form action="{{ route('admin.schools.academic-years.terms.weeks.destroy', [$school, $year, $term, $week]) }}" method="POST" class="d-inline" onsubmit="return confirm(@json(__('common.confirm_delete')))">
+                                                            <form action="{{ route($calendarRoutes.'terms.weeks.destroy', [...$calendarParams, $year, $term, $week]) }}" method="POST" class="d-inline" onsubmit="return confirm(@json(__('common.confirm_delete')))">
                                                                 @csrf
                                                                 @method('DELETE')
                                                                 <button class="btn btn-sm btn-outline-danger"><i class="la la-trash"></i></button>
@@ -161,7 +186,7 @@
                                                 @endforeach
                                             </tbody>
                                         </table>
-                                        <form action="{{ route('admin.schools.academic-years.terms.weeks.store', [$school, $year, $term]) }}" method="POST" class="row g-2 align-items-end">
+                                        <form action="{{ route($calendarRoutes.'terms.weeks.store', [...$calendarParams, $year, $term]) }}" method="POST" class="row align-items-end">
                                             @csrf
                                             <div class="col-md-4">
                                                 <input type="text" class="form-control form-control-sm" name="name" placeholder="@lang('schools.week_name')" required>
@@ -185,7 +210,7 @@
                     </table>
                 </div>
 
-                <form action="{{ route('admin.schools.academic-years.terms.store', [$school, $year]) }}" method="POST" class="row g-2 align-items-end">
+                <form action="{{ route($calendarRoutes.'terms.store', [...$calendarParams, $year]) }}" method="POST" class="row align-items-end">
                     @csrf
                     <div class="col-md-4">
                         <input type="text" class="form-control form-control-sm" name="name" placeholder="@lang('schools.term_name')" required>

@@ -5,6 +5,7 @@ namespace App\Modules\ReportsCenter\Repositories;
 use App\Models\User;
 use App\Modules\ReportsCenter\Repositories\Contracts\PointsReportRepository;
 use App\Modules\ReportsCenter\Support\ReportFilters;
+use App\Support\PlatformCalendar;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,8 @@ final class EloquentPointsReportRepository implements PointsReportRepository
     public function calendars(ReportFilters $filters): array
     {
         $candidates = DB::table('academic_years as year')
-            ->whereIn('year.school_id', array_keys($filters->schoolRanges))
+            ->where(fn (Builder $owner) => $owner->whereIn('year.school_id', array_keys($filters->schoolRanges))
+                ->when(PlatformCalendar::enabled(), fn (Builder $query) => $query->orWhereNull('year.school_id')))
             ->where(fn (Builder $candidate) => $candidate->where('year.is_current', true)
                 ->orWhereExists(fn (Builder $term) => $term->selectRaw('1')->from('academic_terms')
                     ->whereColumn('academic_terms.academic_year_id', 'year.id')->where('academic_terms.is_current', true)))
@@ -32,6 +34,14 @@ final class EloquentPointsReportRepository implements PointsReportRepository
             ->get(['term.*', 'year.school_id']);
         $termsByYear = $terms->groupBy('academic_year_id');
         $currentTerms = $terms->where('is_current', true)->unique('school_id')->keyBy('school_id');
+
+        if (PlatformCalendar::enabled() && ($platform = $years->pull(''))) {
+            foreach (array_keys($filters->schoolRanges) as $schoolId) {
+                if (! $years->has($schoolId)) {
+                    $years->put($schoolId, $platform);
+                }
+            }
+        }
 
         return $years->map(fn ($year) => [
             'year' => $year,
@@ -49,7 +59,7 @@ final class EloquentPointsReportRepository implements PointsReportRepository
             'school' => collect($calendars)->map(fn (array $calendar) => $calendar['terms'])->all(),
             default => [],
         };
-        $terms = collect($termCalendars)->flatten(1);
+        $terms = collect($termCalendars)->flatten(1)->unique('id');
         $scores = $this->scores($filters, $calendars, $termCalendars);
         $calendarSchools = array_keys($calendars);
         $schoolList = implode(',', array_fill(0, count($calendarSchools), '?'));
@@ -146,19 +156,27 @@ final class EloquentPointsReportRepository implements PointsReportRepository
             }
             $yearTotal = 'SUM(CASE WHEN '.implode(' OR ', $yearConditions).' THEN points ELSE 0 END)';
 
+            $termSchools = [];
             foreach ($termCalendars as $school => $terms) {
                 foreach ($terms as $term) {
-                    $column = 'term_'.(int) $term->id;
-                    if (! $term->start_date || ! $term->end_date) {
-                        $scores->selectRaw("NULL as $column");
-
-                        continue;
+                    $termSchools[$term->id]['term'] = $term;
+                    $termSchools[$term->id]['schools'][] = $school;
+                    if ($term->start_date && $term->end_date) {
+                        $ranges[$school] = [min($ranges[$school][0], $term->start_date), max($ranges[$school][1], $term->end_date)];
                     }
-                    $ranges[$school] = [min($ranges[$school][0], $term->start_date), max($ranges[$school][1], $term->end_date)];
-                    $scores->selectRaw("SUM(CASE WHEN school_id = ? AND created_at BETWEEN ? AND ? THEN points ELSE 0 END) as $column", [
-                        $school, $term->start_date.' 00:00:00', $term->end_date.' 23:59:59',
-                    ]);
                 }
+            }
+            foreach ($termSchools as $termId => ['term' => $term, 'schools' => $schools]) {
+                $column = 'term_'.(int) $termId;
+                if (! $term->start_date || ! $term->end_date) {
+                    $scores->selectRaw("NULL as $column");
+
+                    continue;
+                }
+                $placeholders = implode(',', array_fill(0, count($schools), '?'));
+                $scores->selectRaw("SUM(CASE WHEN school_id IN ($placeholders) AND created_at BETWEEN ? AND ? THEN points ELSE 0 END) as $column", [
+                    ...$schools, $term->start_date.' 00:00:00', $term->end_date.' 23:59:59',
+                ]);
             }
         }
         $periods = new ReportFilters($filters->values, $ranges, $filters->from, $filters->to, $filters->notes);

@@ -9,6 +9,7 @@ use App\Models\StudyWeek;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Models\Compound;
 use App\Modules\QuestionBankCore\Models\Skill;
+use App\Support\PlatformCalendar;
 use Illuminate\Support\Collection;
 
 /**
@@ -125,7 +126,7 @@ class QbScopeService
     public function semestersForSchool(int $schoolId): Collection
     {
         return AcademicTerm::query()
-            ->whereHas('academicYear', fn ($q) => $q->where('school_id', $schoolId))
+            ->forSchool($schoolId)
             ->orderBy('sort_order')
             ->get(['id', 'name', 'academic_year_id']);
     }
@@ -135,10 +136,13 @@ class QbScopeService
      *
      * @return \Illuminate\Support\Collection<int,StudyWeek>
      */
-    public function weeksForSemester(int $semesterId): Collection
+    public function weeksForSemester(int $semesterId, ?int $schoolId = null): Collection
     {
         return StudyWeek::query()
             ->where('academic_term_id', $semesterId)
+            ->when($schoolId !== null, fn ($q) => $q->whereHas('term.academicYear', fn ($year) => PlatformCalendar::enabled()
+                ? $year->ownedBySchoolOrPlatform($schoolId)
+                : $year->whereNotNull('school_id')))
             ->orderBy('sort_order')
             ->get(['id', 'name', 'academic_term_id']);
     }

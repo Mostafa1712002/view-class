@@ -211,7 +211,7 @@
     $shellIsRtl = $shellLocale === 'ar';
     $shellSchoolName = $shellSchool ? ($shellLocale === 'en' ? ($shellSchool->name_en ?: $shellSchool->name_ar ?: $shellSchool->name) : ($shellSchool->name_ar ?: $shellSchool->name)) : null;
     $shellCompanyName = $shellCompany ? ($shellLocale === 'en' ? ($shellCompany->name_en ?: $shellCompany->name_ar) : ($shellCompany->name_ar ?: $shellCompany->name_en)) : null;
-    $shellCurrentYear = $shellSchool?->academicYears()->where('is_current', true)->first();
+    $shellCurrentYear = $shellSchool?->currentAcademicYear();
 
     $shellScopeSession = array_merge([
         'company_id' => $shellUser?->isSuperAdmin() ? null : optional($shellSchool)->educational_company_id,
@@ -363,7 +363,8 @@
                     </span>
                     <select name="academic_year_id" class="form-control form-control-sm mx-1" style="min-width:120px; max-width:160px" onchange="this.form.submit()" aria-label="@lang('shell.scope_year')" @disabled(! $shellAllowPrev)>
                         @foreach($shellScopeYears as $y)
-                            <option value="{{ $y['id'] }}" @selected(($shellScopeSession['academic_year_id'] ?? null) == $y['id'] || (empty($shellScopeSession['academic_year_id']) && !empty($y['is_current'])))>
+                            <option value="{{ $y['id'] }}" @selected(($shellScopeSession['academic_year_id'] ?? null) == $y['id'] || (empty($shellScopeSession['academic_year_id'])
+                            && (\App\Support\PlatformCalendar::enabled() ? $shellCurrentYear?->id === $y['id'] : !empty($y['is_current']))))>
                                 {{ $y['name'] }}{{ !empty($y['is_current']) ? ' ★' : '' }}
                             </option>
                         @endforeach
@@ -600,7 +601,8 @@
                 </span>
                 <select name="academic_year_id" class="form-control form-control-sm" style="flex:1 1 110px; max-width:180px; height:30px; font-size:.82rem; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.18); color:#fff; border-radius:6px;" onchange="this.form.submit()" aria-label="@lang('shell.scope_year')" @disabled(! $shellAllowPrev)>
                     @foreach($shellScopeYears as $y)
-                        <option value="{{ $y['id'] }}" style="color:#333;" @selected(($shellScopeSession['academic_year_id'] ?? null) == $y['id'] || (empty($shellScopeSession['academic_year_id']) && !empty($y['is_current'])))>
+                        <option value="{{ $y['id'] }}" style="color:#333;" @selected(($shellScopeSession['academic_year_id'] ?? null) == $y['id'] || (empty($shellScopeSession['academic_year_id'])
+                            && (\App\Support\PlatformCalendar::enabled() ? $shellCurrentYear?->id === $y['id'] : !empty($y['is_current']))))>
                             {{ $y['name'] }}{{ !empty($y['is_current']) ? ' ★' : '' }}
                         </option>
                     @endforeach

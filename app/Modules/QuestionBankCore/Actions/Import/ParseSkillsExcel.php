@@ -5,6 +5,7 @@ namespace App\Modules\QuestionBankCore\Actions\Import;
 use App\Models\AcademicTerm;
 use App\Models\StudyWeek;
 use App\Models\Subject;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
@@ -158,11 +159,15 @@ final class ParseSkillsExcel
             });
 
         $termIds = [];
+        $preferSchool = $schoolId !== null && PlatformCalendar::enabled();
         AcademicTerm::query()
-            ->when($schoolId !== null, fn ($q) => $q->whereHas('academicYear', fn ($w) => $w->where('school_id', $schoolId)))
+            ->forSchool($schoolId)
             ->get(['id', 'name'])
-            ->each(function ($t) use (&$termIds) {
-                $this->semesters[$this->norm($t->name)] = $t->id;
+            ->each(function ($t) use (&$termIds, $preferSchool) {
+                $name = $this->norm($t->name);
+                if (! $preferSchool || ! isset($this->semesters[$name])) {
+                    $this->semesters[$name] = $t->id;
+                }
                 $termIds[] = $t->id;
             });
 

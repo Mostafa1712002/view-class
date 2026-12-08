@@ -4,6 +4,7 @@ namespace App\Modules\TeacherAttendance\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
+use App\Support\PlatformCalendar;
 use App\Models\ClassRoom;
 use App\Models\Notification;
 use App\Models\Subject;
@@ -163,7 +164,8 @@ class TeacherAttendanceController extends Controller
             'rows.*.notes'        => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $yearId = AcademicYear::where('is_current', true)->value('id');
+        $platformCalendar = PlatformCalendar::enabled();
+        $yearId = $platformCalendar ? null : AcademicYear::current()->value('id');
         $saved  = 0;
 
         foreach ($data['rows'] as $row) {
@@ -184,7 +186,7 @@ class TeacherAttendanceController extends Controller
                 ],
                 [
                     'school_id'        => $teacher->school_id,
-                    'academic_year_id' => $yearId,
+                    'academic_year_id' => $platformCalendar ? AcademicYear::currentForSchool($teacher->school_id)?->id : $yearId,
                     'class_id'         => $data['class_id'] ?? null,
                     'subject_id'       => $data['subject_id'] ?? null,
                     'status'           => $row['status'],

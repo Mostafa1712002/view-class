@@ -3,6 +3,7 @@
 namespace App\Modules\SpecialPrograms\Support;
 
 use App\Models\AcademicYear;
+use App\Support\PlatformCalendar;
 use App\Models\ClassRoom;
 use App\Models\User;
 use App\Modules\SpecialPrograms\Repositories\Contracts\SettingsRepository;
@@ -27,7 +28,9 @@ final class ProgramAudience
      */
     public static function classes(int $schoolId, string $program, bool $all = false): Collection
     {
-        $yearIds = AcademicYear::where('school_id', $schoolId)->where('is_current', true)->pluck('id');
+        $yearIds = PlatformCalendar::enabled()
+            ? collect([AcademicYear::currentForSchool($schoolId)?->id])->filter()
+            : AcademicYear::where('school_id', $schoolId)->current()->pluck('id');
         // the super-admin «الصفوف المستهدفة» setting, falling back to the program defaults
         $grades = app(SettingsRepository::class)->gradeLevels($program);
 

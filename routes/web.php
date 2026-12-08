@@ -73,6 +73,17 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'role:super-admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('promotion', [\App\Modules\Promotion\Controllers\AcademicLandingController::class, 'promotion'])->name('promotion.landing');
     Route::get('terms-weeks', [\App\Modules\Promotion\Controllers\AcademicLandingController::class, 'termsWeeks'])->name('terms-weeks.landing');
+    Route::prefix('terms-weeks')->name('terms-weeks.')
+        ->controller(\App\Http\Controllers\Admin\PlatformAcademicCalendarController::class)->group(function () {
+            Route::post('years', 'storeYear')->name('store');
+            Route::put('years/{year}/set-current', 'setCurrentYear')->name('set-current');
+            Route::delete('years/{year}', 'destroyYear')->name('destroy');
+            Route::post('years/{year}/terms', 'storeTerm')->name('terms.store');
+            Route::put('years/{year}/terms/{term}/set-current', 'setCurrentTerm')->name('terms.set-current');
+            Route::delete('years/{year}/terms/{term}', 'destroyTerm')->name('terms.destroy');
+            Route::post('years/{year}/terms/{term}/weeks', 'storeWeek')->name('terms.weeks.store');
+            Route::delete('years/{year}/terms/{term}/weeks/{week}', 'destroyWeek')->name('terms.weeks.destroy');
+        });
     // School Branches (Trello card 51) — global lookup, schools point at one branch.
     Route::get('school-branches', [\App\Modules\SchoolBranches\Controllers\SchoolBranchController::class, 'index'])->name('school-branches.index');
     Route::get('school-branches/create', [\App\Modules\SchoolBranches\Controllers\SchoolBranchController::class, 'create'])->name('school-branches.create');

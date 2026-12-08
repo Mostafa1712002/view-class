@@ -12,6 +12,7 @@ use App\Models\PortfolioEntry;
 use App\Models\StudentExam;
 use App\Models\User;
 use App\Modules\Portfolio\Repositories\Contracts\PortfolioEntryRepository;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -299,6 +300,13 @@ class StudentController extends Controller
     // Card #172 — absence reports, portfolio, exam schedule
     // =========================================================
 
+    private function currentReportYear(User $student): ?AcademicYear
+    {
+        return PlatformCalendar::enabled()
+            ? AcademicYear::currentForSchool($student->school_id)
+            : AcademicYear::current()->first();
+    }
+
     /**
      * Reports index — links to the three absence sub-reports.
      */
@@ -313,7 +321,7 @@ class StudentController extends Controller
     public function absenceDays(Request $request): View
     {
         $student   = auth()->user();
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = $this->currentReportYear($student);
 
         $query = $student->attendances()
             ->with(['subject', 'classRoom'])
@@ -334,7 +342,7 @@ class StudentController extends Controller
     public function absenceSummary(): View
     {
         $student      = auth()->user();
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = $this->currentReportYear($student);
 
         $all = $student->attendances()
             ->when($academicYear, fn ($q) => $q->where('academic_year_id', $academicYear->id))
@@ -360,7 +368,7 @@ class StudentController extends Controller
     public function absenceBySubject(): View
     {
         $student      = auth()->user();
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = $this->currentReportYear($student);
 
         $absences = $student->attendances()
             ->with('subject')
@@ -382,7 +390,7 @@ class StudentController extends Controller
     public function examSchedule(): View
     {
         $student      = auth()->user();
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = $this->currentReportYear($student);
         $classIds     = $student->enrolledClassIds();
 
         $exams = collect();
@@ -452,7 +460,7 @@ class StudentController extends Controller
      */
     public function portfolioData(User $student): array
     {
-        $academicYear = AcademicYear::where('is_current', true)->first();
+        $academicYear = $this->currentReportYear($student);
 
         // Published certificates issued to this student
         $certificates = Certificate::where('recipient_user_id', $student->id)

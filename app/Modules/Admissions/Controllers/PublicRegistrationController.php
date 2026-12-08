@@ -75,7 +75,7 @@ class PublicRegistrationController extends Controller
             'code'                   => $this->applications->nextCode(),
             'school_id'              => $school->id,
             'educational_company_id' => $school->educational_company_id,
-            'academic_year_id'       => AcademicYear::where('school_id', $school->id)->where('is_current', true)->value('id'),
+            'academic_year_id'       => AcademicYear::currentForSchool($school->id)?->id,
             'student_name'           => $validated['student_name'] ?? null,
             'guardian_name'          => $validated['guardian_name'] ?? null,
             'phone'                  => $validated['phone'] ?? null,

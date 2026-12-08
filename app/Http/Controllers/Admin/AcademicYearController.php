@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
 use App\Models\School;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -20,12 +21,16 @@ class AcademicYearController extends Controller
 
     public function create()
     {
+        abort_if(PlatformCalendar::enabled(), 403);
+
         $schools = $this->getSchools();
         return view('admin.academic-years.create', compact('schools'));
     }
 
     public function store(Request $request)
     {
+        abort_if(PlatformCalendar::enabled(), 403);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'school_id' => 'required|exists:schools,id',
@@ -63,6 +68,8 @@ class AcademicYearController extends Controller
 
     public function edit(AcademicYear $academicYear)
     {
+        abort_if(PlatformCalendar::enabled(), 403);
+
         $this->authorizeAccess($academicYear);
         $schools = $this->getSchools();
         return view('admin.academic-years.edit', compact('academicYear', 'schools'));
@@ -70,6 +77,8 @@ class AcademicYearController extends Controller
 
     public function update(Request $request, AcademicYear $academicYear)
     {
+        abort_if(PlatformCalendar::enabled(), 403);
+
         $this->authorizeAccess($academicYear);
 
         $validated = $request->validate([
@@ -101,6 +110,8 @@ class AcademicYearController extends Controller
 
     public function destroy(AcademicYear $academicYear)
     {
+        abort_if(PlatformCalendar::enabled(), 403);
+
         $this->authorizeAccess($academicYear);
 
         if ($academicYear->classes()->count() > 0) {
@@ -123,7 +134,8 @@ class AcademicYearController extends Controller
 
     private function authorizeAccess(AcademicYear $academicYear): void
     {
-        if (!Auth::user()->isSuperAdmin() && $academicYear->school_id !== Auth::user()->school_id) {
+        if (! Auth::user()->isSuperAdmin()
+            && ! AcademicYear::ownedBySchoolOrPlatform(Auth::user()->school_id)->whereKey($academicYear->id)->exists()) {
             abort(403, 'غير مصرح لك بالوصول إلى هذه السنة الدراسية');
         }
     }

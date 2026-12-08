@@ -7,6 +7,7 @@ use App\Modules\Scope\Actions\SetScopeAction;
 use App\Modules\Scope\Repositories\Contracts\ScopeRepository;
 use App\Support\ActiveSchool;
 use App\Support\ApiResponse;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,13 @@ class ScopeController extends Controller
 
     public function set(Request $request, SetScopeAction $action): RedirectResponse
     {
-        $action->execute($request->user(), $request->only(['company_id', 'compound_id', 'school_id', 'academic_year_id']));
+        $fields = ['company_id', 'compound_id', 'school_id', 'academic_year_id'];
+        if (PlatformCalendar::enabled()) {
+            $fields[] = 'academic_term_id';
+        }
+
+        $action->execute($request->user(), $request->only($fields));
+
         return back();
     }
 }

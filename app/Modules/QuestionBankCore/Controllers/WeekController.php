@@ -9,6 +9,7 @@ use App\Modules\QuestionBankCore\Repositories\Contracts\WeekRepository;
 use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
+use App\Support\PlatformCalendar;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -30,7 +31,7 @@ class WeekController extends Controller
 
     public function index(Request $request): View
     {
-        abort_unless(auth()->user()->canDo('weeks.view'), 403);
+        $this->authorizeWeeks('weeks.view');
 
         $schoolId = $this->scopedSchoolId();
         $terms = $this->termsInScope($schoolId);
@@ -47,7 +48,7 @@ class WeekController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('weeks.create'), 403);
+        $this->authorizeWeeks('weeks.create');
 
         $data = $request->validate([
             'academic_term_id' => ['required', 'integer'],
@@ -80,7 +81,7 @@ class WeekController extends Controller
 
     public function update(Request $request, int $weekId): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('weeks.edit'), 403);
+        $this->authorizeWeeks('weeks.edit');
 
         $week = $this->loadScoped($weekId);
         $data = $request->validate([
@@ -110,7 +111,7 @@ class WeekController extends Controller
 
     public function destroy(int $weekId): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('weeks.delete'), 403);
+        $this->authorizeWeeks('weeks.delete');
 
         $week = $this->loadScoped($weekId);
         $termId = $week->academic_term_id;
@@ -123,7 +124,7 @@ class WeekController extends Controller
     /** Bulk-delete selected weeks (حذف المحدد). */
     public function bulkDestroy(Request $request): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('weeks.delete'), 403);
+        $this->authorizeWeeks('weeks.delete');
 
         $data = $request->validate([
             'academic_term_id' => ['required', 'integer'],
@@ -141,7 +142,7 @@ class WeekController extends Controller
     /** Bulk-create N sequential weeks (إدخال 19 أسبوع دفعة واحدة). */
     public function bulkStore(Request $request): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('weeks.create'), 403);
+        $this->authorizeWeeks('weeks.create');
 
         $data = $request->validate([
             'academic_term_id' => ['required', 'integer'],
@@ -183,12 +184,20 @@ class WeekController extends Controller
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
+    private function authorizeWeeks(string $permission): void
+    {
+        $user = auth()->user();
+        abort_unless((! PlatformCalendar::enabled() || $user->isSuperAdmin()) && $user->canDo($permission), 403);
+    }
+
     /** Resolve a term within the caller's scope or 403. */
     private function resolveTerm(int $termId, ?int $schoolId): AcademicTerm
     {
         $term = AcademicTerm::query()
             ->whereKey($termId)
-            ->when($schoolId !== null, fn ($q) => $q->whereHas('academicYear', fn ($w) => $w->where('school_id', $schoolId)))
+            ->when(PlatformCalendar::enabled(),
+                fn ($q) => $q->whereHas('academicYear', fn ($year) => $year->whereNull('school_id')),
+                fn ($q) => $q->forSchool($schoolId))
             ->first();
         abort_if(! $term, 403, 'الفصل الدراسي خارج نطاقك.');
 
@@ -211,7 +220,9 @@ class WeekController extends Controller
     private function termsInScope(?int $schoolId)
     {
         return AcademicTerm::query()
-            ->when($schoolId !== null, fn ($q) => $q->whereHas('academicYear', fn ($w) => $w->where('school_id', $schoolId)))
+            ->when(PlatformCalendar::enabled(),
+                fn ($q) => $q->whereHas('academicYear', fn ($year) => $year->whereNull('school_id')),
+                fn ($q) => $q->forSchool($schoolId))
             ->with('academicYear:id,name,school_id')
             ->orderByDesc('id')
             ->get(['id', 'name', 'academic_year_id']);

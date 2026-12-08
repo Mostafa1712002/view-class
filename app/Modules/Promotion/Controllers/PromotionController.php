@@ -32,7 +32,7 @@ class PromotionController extends Controller
     {
         $this->authorizeSchool($school);
 
-        $years = AcademicYear::where('school_id', $school->id)->orderByDesc('id')->get();
+        $years = AcademicYear::ownedBySchoolOrPlatform($school->id)->orderByDesc('id')->get();
         $src = $this->scopedYear($request->query('source'), $school);
         $dst = $this->scopedYear($request->query('destination'), $school);
 
@@ -127,7 +127,7 @@ class PromotionController extends Controller
             return null;
         }
 
-        return AcademicYear::whereKey((int) $id)->where('school_id', $school->id)->first();
+        return AcademicYear::whereKey((int) $id)->ownedBySchoolOrPlatform($school->id)->first();
     }
 
     private function authorizeSchool(School $school): void

@@ -33,10 +33,8 @@ trait ResolvesStudentScope
      */
     protected function effectiveAcademicYear(User $student): ?AcademicYear
     {
-        $current = AcademicYear::where('school_id', $student->school_id)
-            ->where('is_current', true)
-            ->first()
-            ?? AcademicYear::where('school_id', $student->school_id)
+        $current = AcademicYear::currentForSchool($student->school_id)
+            ?? AcademicYear::ownedBySchoolOrPlatform($student->school_id)
                 ->orderByDesc('start_date')
                 ->first();
 
@@ -50,7 +48,7 @@ trait ResolvesStudentScope
         }
 
         $year = AcademicYear::whereKey($scopeYearId)
-            ->where('school_id', $student->school_id)
+            ->ownedBySchoolOrPlatform($student->school_id)
             ->first();
 
         return $year ?: $current;

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin\School;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicYear;
 use App\Models\ClassRoom;
 use App\Models\School;
 use App\Models\Section;
@@ -39,7 +40,7 @@ class SchoolGradeLevelController extends Controller
             ->orderBy('name')
             ->get();
 
-        $academicYears = $school->academicYears()->orderByDesc('start_date')->get();
+        $academicYears = AcademicYear::forSchool($school->id)->orderByDesc('start_date')->get();
         $teachers = User::where('school_id', $school->id)
             ->whereHas('roles', fn ($r) => $r->where('slug', 'teacher'))
             ->get();
@@ -106,7 +107,7 @@ class SchoolGradeLevelController extends Controller
             404
         );
 
-        $academicYears = $school->academicYears()->orderByDesc('start_date')->get();
+        $academicYears = AcademicYear::forSchool($school->id)->orderByDesc('start_date')->get();
         $teachers = User::where('school_id', $school->id)
             ->whereHas('roles', fn ($r) => $r->where('slug', 'teacher'))
             ->get();

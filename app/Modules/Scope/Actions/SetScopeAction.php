@@ -113,9 +113,7 @@ final class SetScopeAction
 
     private function currentYearId(User $user): ?int
     {
-        return AcademicYear::where('school_id', $user->school_id)
-            ->where('is_current', true)
-            ->value('id');
+        return AcademicYear::currentForSchool($user->school_id)?->id;
     }
 
     private function currentTermId(?int $yearId): ?int
