@@ -236,6 +236,50 @@ class SubjectController extends Controller
             ->with('success', __('domains.flash.deleted'));
     }
 
+    public function readyIndex(): View
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+
+        return view('admin.subjects.ready', ['subjects' => $this->subjects->platformTemplates()]);
+    }
+
+    public function readyCreate(): View
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+
+        return view('admin.subjects.create', [
+            'subject' => new Subject,
+            'formAction' => route('admin.subjects.ready.store'),
+            'pageTitle' => __('sprint4.subjects.ready_create'),
+        ]);
+    }
+
+    public function readyStore(Request $request): RedirectResponse
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+
+        $data = $this->withoutNulls($this->validateSubject($request));
+        $data['school_id'] = null;
+        $data['source'] = 'viewclass';
+
+        Subject::create($data);
+
+        return redirect()
+            ->route('admin.subjects.ready.index')
+            ->with('success', __('sprint4.subjects.flash.ready_created'));
+    }
+
+    public function readyDestroy(int $id): RedirectResponse
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+
+        Subject::query()->whereNull('school_id')->findOrFail($id)->delete();
+
+        return redirect()
+            ->route('admin.subjects.ready.index')
+            ->with('success', __('sprint4.subjects.flash.ready_deleted'));
+    }
+
     public function templatesIndex(): View
     {
         $schoolId = $this->activeSchoolId();

@@ -169,6 +169,15 @@
                         <x-svg-icon name="plus-lg" :size="16" /> @lang('sprint4.subjects.add')
                     </button>
                     <div class="dropdown-menu">
+                        @if(auth()->user()?->isSuperAdmin())
+                            <a class="dropdown-item" href="{{ route('admin.subjects.ready.index') }}">
+                                <x-svg-icon name="collection-fill" :size="16" class="ic-gold" />
+                                <span>
+                                    @lang('sprint4.subjects.manage_ready')
+                                    <span class="desc">إدارة المواد الجاهزة التي تظهر لكل المدارس</span>
+                                </span>
+                            </a>
+                        @endif
                         <a class="dropdown-item" href="{{ route('admin.subjects.create') }}">
                             <x-svg-icon name="pencil-square" :size="16" class="ic-gold" />
                             <span>

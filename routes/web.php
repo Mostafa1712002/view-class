@@ -491,6 +491,11 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::get('subjects/templates', [\App\Modules\Subjects\Controllers\SubjectController::class, 'templatesIndex'])->name('subjects.templates.index');
     Route::post('subjects/templates', [\App\Modules\Subjects\Controllers\SubjectController::class, 'templatesAttach'])->name('subjects.templates.attach');
 
+    Route::get('subjects/ready', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyIndex'])->name('subjects.ready.index');
+    Route::get('subjects/ready/create', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyCreate'])->name('subjects.ready.create');
+    Route::post('subjects/ready', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyStore'])->name('subjects.ready.store');
+    Route::delete('subjects/ready/{id}', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyDestroy'])->whereNumber('id')->name('subjects.ready.destroy');
+
     // === Bulk import from Excel/CSV (platform template) ===
     Route::get('subjects/import/template', [\App\Modules\Subjects\Controllers\SubjectController::class, 'importTemplate'])->name('subjects.import.template');
     Route::post('subjects/import', [\App\Modules\Subjects\Controllers\SubjectController::class, 'importStore'])->name('subjects.import.store');
