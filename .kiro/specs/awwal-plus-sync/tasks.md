@@ -99,3 +99,10 @@ Phases 0–1: done (45266806), see study §8.
 - [x] P.7 Questions: 25,826 linked into 148 banks (11 s, 69 MB); re-run 2.7 s with 0 changes; test question both directions, removed.
 - [x] P.8 Ops: health all OK, no banner, schedule on.
 - Local rehearsal first on copies of both prod DBs (same counts as prod). Backups and details: runbook «Production rollout log».
+
+## Round after production (2026-12-09, Farouk 11:34)
+- [x] R.1 Fixed term labels «الفصل الأول/الثاني/الثالث» (`FixedTermWeek`). The calendar names written by the term switch (`schools.switch_term.names`) are left unchanged.
+- [x] R.2 The «الأول بلس» tab of the banks list hides «المدرسة المنشئة» and «منشئ المحتوى». The creator filter is kept.
+- [x] R.3 A keyed bank's name is its subject's name: `AwwalPlusQuestionSync::renameBanksToSubject()`, migration `2026_12_10_300000`, and a rename on subject name change (pull + ready-subject edit). Grade and term show as a second line where the name alone is ambiguous: exam picker, access requests, promote select and bank header. Identity checksum unchanged on both pairs (148 / 146), and the next sync added 0 banks.
+- [x] R.4 `Paginator::useBootstrapFour()`, site-wide: every `links()` was rendering unstyled Tailwind markup. All paginated views extend `layouts.app`, which loads design-system.css.
+- Fixed terms for books/exams: study only, `claudedocs/viewclass/fixed-terms-everything-plan-2026-12-09.md`. Waiting for the owner.
