@@ -137,7 +137,7 @@
                                     <tr>
                                         <td><input type="checkbox" name="bank_ids[]" value="{{ $bank->id }}" class="picker-cb" aria-label="{{ $bank->name_ar }}"
                                                    @disabled($bank->locked) @checked(! $bank->locked && in_array($bank->id, (array) old('bank_ids', [])))></td>
-                                        <td>{{ $bank->name_ar }}@if($fixedWeeks !== null ? $bank->termLabel() !== null : $bank->term){{ ' - '.$bank->termLabel() }}@endif</td>
+                                        <td>{{ $bank->name_ar }}@if(($fixedWeeks !== null ? $bank->termLabel() !== null : $bank->term) && ! str_ends_with($bank->name_ar, (string) $bank->termLabel())){{ ' - '.$bank->termLabel() }}@endif</td>
                                         <td><span class="badge {{ $tierBadges[$bank->tier] }}">{{ $tierLabels[$bank->tier] }}</span>@if($bank->locked) <small class="text-muted d-block">غير مصرح — اطلب الوصول من صفحة بنوك الأسئلة</small>@endif</td>
                                         <td>{{ $bank->school?->name ?? '—' }}</td>
                                         <td>{{ $bank->questions_count }}</td>
@@ -154,7 +154,7 @@
 
         @foreach($banks as $bank)
             @php
-                $bankLabel = collect([$bank->name_ar, $bank->termLabel(), $tierLabels[$bank->tier] ?? null, $bank->school?->name])->filter()->implode(' - ');
+                $bankLabel = collect([$bank->name_ar, str_ends_with($bank->name_ar, (string) $bank->termLabel()) ? null : $bank->termLabel(), $tierLabels[$bank->tier] ?? null, $bank->school?->name])->filter()->implode(' - ');
                 $bankWeeks = $fixedWeeks ?? $weeksByTerm->get($bank->semester_id, collect());
                 $counts = $weekCounts->get($bank->id, collect());
             @endphp
