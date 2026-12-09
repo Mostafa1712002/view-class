@@ -580,12 +580,14 @@ final class AwwalPlusQuestionSync
         }
         foreach ($failed as $copy) {
             $plusLoses = $localWins && $copy->id === $local->id;
-            Log::warning('Awwal Plus question conflict', [
+            $entry = [
                 'plus_id' => $row->id, 'copy_id' => $copy->id, 'winner' => $localWins ? 'local' : 'plus',
                 'losing_values' => $plusLoses ? (array) $row + ['classroom_ids' => $classroomIds] : $copy->only([
                     'body_ar', 'type', 'answer_data', 'difficulty', 'term_number', 'week_number', 'skill_id', 'attachment_path', 'updated_at',
                 ]),
-            ]);
+            ];
+            Log::warning('Awwal Plus question conflict', $entry);
+            AwwalPlusSyncLog::conflict('questions', $entry);
             $counts['conflicts']++;
         }
 

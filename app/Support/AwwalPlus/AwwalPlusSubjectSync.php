@@ -17,38 +17,33 @@ final class AwwalPlusSubjectSync
 {
     public const LAST_RUN_KEY = 'awwal-plus-sync:last-run';
 
+    public const SUBJECT_USAGE_TABLES = [
+        'questions', 'skills', 'teacher_section_subject', 'teachers', 'exams', 'teacher_exams',
+        'quizzes', 'diagnostic_exams', 'print_exams', 'parent_level_tests', 'student_trainings',
+        'solved_trainings', 'student_program_progress', 'student_program_questions',
+        'qiyas_exam_subjects', 'nafis_exam_subjects', 'tahsili_exam_subjects', 'islamic_exam_subjects',
+    ];
+
     private const PLATFORM = 'awwal_plus';
 
     public function __construct(private AlAwwalLevelMap $levelMap) {}
 
-    public function pull(bool $withSkills = false): array
+    public function pull(bool $withSkills = false, string $trigger = 'command'): array
     {
         $lock = Cache::lock('awwal-plus-sync', 300);
         if (! $lock->get()) {
             return ['busy' => true];
         }
 
+        $log = new AwwalPlusSyncLog;
         try {
-            $plus = $this->plus();
-            $counts = DB::transaction(fn () => $this->pullSubjects($plus));
-            $counts['pushed'] = 0;
-
-            foreach ($this->readySubjects()->whereNull('external_id')->get() as $subject) {
-                if ($this->push($subject)) {
-                    $counts['pushed']++;
-                }
-            }
-
-            foreach ($this->readySubjects()->onlyTrashed()->where('sync_status', 'pending_delete')->get() as $subject) {
-                $this->deleteInPlus($subject);
-            }
-
+            $counts = $log->run('subjects', $trigger, $this->syncSubjects(...));
             if ($withSkills && config('awwal_plus.sync') && Schema::hasColumn('skills', 'external_platform')) {
-                $counts['skills'] = app(AwwalPlusSkillSync::class)->pullSkills();
+                $counts['skills'] = $log->run('skills', $trigger, fn () => app(AwwalPlusSkillSync::class)->pullSkills());
             }
             if ($withSkills && config('awwal_plus.sync') && Cache::has(AwwalPlusQuestionSync::IMPORTED_AT_KEY)
                 && Schema::hasTable('awwal_plus_questions')) {
-                $counts['questions'] = app(AwwalPlusQuestionSync::class)->pull();
+                $counts['questions'] = $log->run('questions', $trigger, fn () => app(AwwalPlusQuestionSync::class)->pull());
             }
 
             $summary = ['time' => now()->toDateTimeString()] + $counts;
@@ -67,8 +62,28 @@ final class AwwalPlusSubjectSync
 
             return $counts;
         } finally {
+            $log->prune();
             $lock->release();
         }
+    }
+
+    private function syncSubjects(): array
+    {
+        $plus = $this->plus();
+        $counts = DB::transaction(fn () => $this->pullSubjects($plus));
+        $counts['pushed'] = 0;
+
+        foreach ($this->readySubjects()->whereNull('external_id')->get() as $subject) {
+            if ($this->push($subject)) {
+                $counts['pushed']++;
+            }
+        }
+
+        foreach ($this->readySubjects()->onlyTrashed()->where('sync_status', 'pending_delete')->get() as $subject) {
+            $this->deleteInPlus($subject);
+        }
+
+        return $counts;
     }
 
     private function pullSubjects(Connection $plus): array
@@ -212,16 +227,9 @@ final class AwwalPlusSubjectSync
             return;
         }
 
-        $usageTables = [
-            'questions', 'skills', 'teacher_section_subject', 'teachers', 'exams', 'teacher_exams',
-            'quizzes', 'diagnostic_exams', 'print_exams', 'parent_level_tests', 'student_trainings',
-            'solved_trainings', 'student_program_progress', 'student_program_questions',
-            'qiyas_exam_subjects', 'nafis_exam_subjects', 'tahsili_exam_subjects', 'islamic_exam_subjects',
-        ];
-
         try {
             $plus = $this->plus();
-            $usage = $plus->transaction(function () use ($plus, $subject, $usageTables) {
+            $usage = $plus->transaction(function () use ($plus, $subject) {
                 $id = $subject->external_id;
                 $remote = $plus->table('subjects')->where('id', $id);
                 if ($remote->lockForUpdate()->first(['id']) === null) {
@@ -230,7 +238,7 @@ final class AwwalPlusSubjectSync
 
                 $usage = [];
                 $schema = $plus->getSchemaBuilder();
-                foreach ($usageTables as $table) {
+                foreach (self::SUBJECT_USAGE_TABLES as $table) {
                     if ($schema->hasTable($table)) {
                         $count = $plus->table($table)->where('subject_id', $id)->count();
                         if ($count > 0) {
@@ -294,7 +302,7 @@ final class AwwalPlusSubjectSync
         $subject->save();
     }
 
-    public function shortError(Throwable $exception): string
+    public static function shortError(Throwable $exception): string
     {
         $cause = $exception instanceof QueryException ? ($exception->getPrevious() ?? $exception) : $exception;
 

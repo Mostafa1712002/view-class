@@ -577,6 +577,20 @@ body.sidebar-mini .main-menu .navigation li.nav-item:hover > a::before { opacity
                 @if($sidebarUser?->isSuperAdmin())
                 <li class="nav-item" data-section="extras"><a href="{{ route('admin.promotion.landing') }}"><x-svg-icon name="arrow-repeat" class="vc-ico" /><span class="menu-title">@lang('shell.nav_promotion')</span></a></li>
                 <li class="nav-item {{ request()->routeIs('admin.terms-weeks.*') ? 'active' : '' }}" data-section="extras"><a href="{{ route('admin.terms-weeks.landing') }}"><x-svg-icon name="calendar-range" class="vc-ico" /><span class="menu-title">@lang('shell.nav_terms_weeks')</span></a></li>
+                @if(config('awwal_plus.sync'))
+                    @php
+                        $plusAlertCount = count($plusAlerts ?? app(\App\Support\AwwalPlus\AwwalPlusSyncAlerts::class)->current());
+                    @endphp
+                    <li class="nav-item {{ request()->routeIs('admin.awwal-plus.*') ? 'active' : '' }}" data-section="extras">
+                        <a href="{{ route('admin.awwal-plus.sync-log') }}">
+                            <x-svg-icon name="arrow-repeat" class="vc-ico" />
+                            <span class="menu-title">@lang('awwal_plus_ops.title')</span>
+                            @if($plusAlertCount > 0)
+                                <span class="badge badge-danger" aria-label="{{ __('awwal_plus_ops.alert_title') }}">{{ $plusAlertCount }}</span>
+                            @endif
+                        </a>
+                    </li>
+                @endif
                 @if(Route::has('admin.hub.packages.index'))
                 <li class="nav-item {{ request()->routeIs('admin.hub.packages.*') ? 'active' : '' }}" data-section="extras"><a href="{{ route('admin.hub.packages.index') }}"><x-svg-icon name="box-seam" class="vc-ico" /><span class="menu-title">@lang('shell.nav_hub_packages')</span></a></li>
                 @endif

@@ -22,7 +22,7 @@ final class AwwalPlusSkillSync
 
     public function pullSkills(): array
     {
-        $counts = ['added' => 0, 'updated' => 0, 'deleted' => 0, 'pushed' => 0, 'issues' => [
+        $counts = ['added' => 0, 'updated' => 0, 'deleted' => 0, 'pushed' => 0, 'conflicts' => 0, 'issues' => [
             'plus_skills_missing_subject' => 0,
             'week_rows_missing_skill' => 0,
             'classroom_rows_missing_skill' => 0,
@@ -69,14 +69,25 @@ final class AwwalPlusSkillSync
                         continue;
                     }
                     if ($skill?->sync_status === 'failed') {
-                        Log::info('Awwal Plus skill values before retrying a local edit', [
+                        $plusValues = [
                             'id' => $id,
                             'name' => $data['name'],
                             'subject_id' => $data['plus_subject_id'],
                             'term' => $data['plus_term'],
                             'weeks' => $data['weeks'],
                             'grades' => $data['grades'],
-                        ]);
+                        ];
+                        Log::info('Awwal Plus skill values before retrying a local edit', $plusValues);
+
+                        if ($skill->name !== $data['name'] || $skill->subject_id !== $data['subject_id']
+                            || $skill->term_number !== $data['term_number'] || $skill->weekNumbers() !== $data['weeks']
+                            || $skill->gradeLevels() !== $data['grades']) {
+                            AwwalPlusSyncLog::conflict('skills', [
+                                'plus_id' => $id, 'skill_id' => $skill->id, 'winner' => 'local',
+                                'losing_values' => $plusValues,
+                            ]);
+                            $counts['conflicts']++;
+                        }
 
                         continue;
                     }

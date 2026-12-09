@@ -13,6 +13,7 @@
     </div>
     <form class="col-md-4 text-end mb-2" method="POST" action="{{ route('admin.question-banks.awwal-plus-sync.run') }}">
         @csrf
+        <a class="btn btn-outline-secondary" href="{{ route('admin.awwal-plus.sync-log') }}">@lang('awwal_plus_ops.open_log')</a>
         <button type="submit" class="btn btn-outline-primary">@lang('sprint4.subjects.plus.sync_now')</button>
     </form>
 </div>

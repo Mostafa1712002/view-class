@@ -48,7 +48,7 @@ final class AwwalPlusQuestionSyncController extends Controller
 
         $response = redirect()->route('admin.question-banks.awwal-plus-sync');
         try {
-            $counts = $sync->pull(withSkills: true);
+            $counts = $sync->pull(withSkills: true, trigger: 'button');
         } catch (Throwable $exception) {
             report($exception);
 

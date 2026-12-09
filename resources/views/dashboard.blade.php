@@ -21,6 +21,33 @@
 </div>
 
 <div class="content-body">
+    @if(!empty($plusAlerts))
+        <div class="alert alert-danger" role="alert">
+            <h3 class="h5 alert-heading">@lang('awwal_plus_ops.alert_title')</h3>
+            <ul class="mb-1">
+                @foreach($plusAlerts as ['key' => $key, 'params' => $params])
+                    <li>
+                        {{ match ($key) {
+                            'run_failed' => __('awwal_plus_ops.alerts.run_failed', [
+                                'entity' => __('awwal_plus_ops.entities.'.$params['entity']),
+                                'time' => $params['time'],
+                                'error' => \Illuminate\Support\Str::limit($params['error'] ?? '', 140),
+                            ]),
+                            'grants_missing' => __('awwal_plus_ops.alerts.grants_missing', [
+                                'tables' => collect((array) $params['missing'])->map(fn ($table) => \Illuminate\Support\Str::before($table, ':'))->implode(', '),
+                            ]),
+                            'sync_stale' => $params['last_ok_at'] === 'never'
+                                ? __('awwal_plus_ops.alerts.sync_never')
+                                : __('awwal_plus_ops.alerts.sync_stale', ['time' => $params['last_ok_at']]),
+                            default => __('awwal_plus_ops.alerts.'.$key),
+                        } }}
+                    </li>
+                @endforeach
+            </ul>
+            <a class="alert-link" href="{{ route('admin.awwal-plus.sync-log') }}">@lang('awwal_plus_ops.open_log')</a>
+        </div>
+    @endif
+
     <!-- Welcome Card -->
     <div class="row">
         <div class="col-12">

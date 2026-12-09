@@ -29,6 +29,9 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="RAWANI_HUB_ENABLED" value="false"/>
         <env name="AWWAL_PLUS_SYNC" value="false" force="true"/>
+        <env name="FIXED_TERMS_WEEKS" value="false" force="true"/>
+        <!-- Laravel reads inherited server variables before the environment. -->
+        <server name="FIXED_TERMS_WEEKS" value="false"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

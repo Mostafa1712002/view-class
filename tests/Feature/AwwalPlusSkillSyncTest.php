@@ -126,7 +126,7 @@ class AwwalPlusSkillSyncTest extends TestCase
         $this->plus()->table('questions')->insert([['skill_id' => 999], ['skill_id' => null], ['skill_id' => $special]]);
 
         $this->assertSame([
-            'added' => 3, 'updated' => 0, 'deleted' => 0, 'pushed' => 0,
+            'added' => 3, 'updated' => 0, 'deleted' => 0, 'pushed' => 0, 'conflicts' => 0,
             'issues' => [
                 'plus_skills_missing_subject' => 1, 'week_rows_missing_skill' => 1,
                 'classroom_rows_missing_skill' => 1, 'questions_missing_skill' => 1, 'weeks_out_of_range' => 1,

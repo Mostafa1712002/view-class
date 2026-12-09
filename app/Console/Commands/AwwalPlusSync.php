@@ -3,13 +3,14 @@
 namespace App\Console\Commands;
 
 use App\Support\AwwalPlus\AwwalPlusSubjectSync;
+use App\Support\AwwalPlus\AwwalPlusSyncLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Arr;
 use Throwable;
 
 class AwwalPlusSync extends Command
 {
-    protected $signature = 'awwal-plus:sync';
+    protected $signature = 'awwal-plus:sync {--trigger=command}';
 
     protected $description = 'مزامنة المواد الجاهزة والمهارات والأسئلة مع الأول بلس';
 
@@ -21,8 +22,15 @@ class AwwalPlusSync extends Command
             return self::SUCCESS;
         }
 
+        $trigger = $this->option('trigger');
+        if (! in_array($trigger, AwwalPlusSyncLog::TRIGGERS, true)) {
+            $this->error('Expected --trigger to be schedule, button, or command.');
+
+            return self::FAILURE;
+        }
+
         try {
-            $counts = $sync->pull(withSkills: true);
+            $counts = $sync->pull(withSkills: true, trigger: $trigger);
         } catch (Throwable $exception) {
             report($exception);
             $this->error(__('sprint4.subjects.plus.error'));

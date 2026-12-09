@@ -25,7 +25,8 @@ Schedule::command('attendance:send-daily-absence-messages')->hourly();
 Schedule::command('special-programs:finalize-overdue')->everyFiveMinutes();
 
 if (config('awwal_plus.sync')) {
-    Schedule::command('awwal-plus:sync')->everyFiveMinutes()->withoutOverlapping();
+    Schedule::command('awwal-plus:sync --trigger=schedule')->everyFiveMinutes()->withoutOverlapping();
+    Schedule::command('awwal-plus:health')->everyFifteenMinutes()->withoutOverlapping();
 }
 
 // Rawani hub — only when the module is enabled on this instance.

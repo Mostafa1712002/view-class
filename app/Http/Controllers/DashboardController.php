@@ -26,6 +26,7 @@ use App\Modules\Dashboard\Actions\GetWeeklyActivityAction;
 use App\Modules\Dashboard\Repositories\Contracts\DashboardStatsRepository;
 use App\Modules\Mail\Repositories\Contracts\MailboxRepository;
 use App\Support\ActiveSchool;
+use App\Support\AwwalPlus\AwwalPlusSyncAlerts;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 
@@ -48,6 +49,7 @@ class DashboardController extends Controller
             return redirect()->route('parent.dashboard');
         } elseif ($user->isSuperAdmin()) {
             $data = $this->getSuperAdminStats();
+            $data['plusAlerts'] = app(AwwalPlusSyncAlerts::class)->current();
         } elseif ($user->isSchoolAdmin()) {
             $data = $this->getSchoolAdminStats();
         } elseif ($user->isTeacher()) {

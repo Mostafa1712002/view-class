@@ -163,7 +163,7 @@ class SkillController extends Controller
 
         $response = redirect()->route('admin.qb.skills.index');
         try {
-            $counts = $sync->pull(withSkills: true);
+            $counts = $sync->pull(withSkills: true, trigger: 'button');
         } catch (Throwable $exception) {
             report($exception);
 

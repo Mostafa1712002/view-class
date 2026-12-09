@@ -325,7 +325,7 @@ class SubjectController extends Controller
         $response = redirect()->route('admin.subjects.ready.index');
 
         try {
-            $counts = $sync->pull(withSkills: true);
+            $counts = $sync->pull(withSkills: true, trigger: 'button');
         } catch (Throwable $exception) {
             report($exception);
 
