@@ -79,6 +79,7 @@ return [
     'add' => 'إضافة بنك',
     'open_library' => 'مكتبة البنوك',
     'filter_search' => 'بحث',
+    'filter_subject' => 'المادة',
     'col_creating_school' => 'المدرسة المنشئة',
     'search_engine' => 'محرّك البحث',
     'search_hint' => 'ابحث باسم البنك بالعربي أو الإنجليزي',

@@ -12,7 +12,7 @@
     $underReviewCount = $stats['under_review'] ?? 0;
     $activeCount = $stats['active'] ?? 0;
 
-    $hasAnyFilter = collect($filters)->filter(fn($v) => $v !== null && $v !== '')->isNotEmpty();
+    $hasAnyFilter = collect($filters)->except('is_owner_bank')->filter(fn($v) => $v !== null && $v !== '')->isNotEmpty();
 
     $canManageGeneral = auth()->user()?->isSuperAdmin() || auth()->user()?->isSchoolAdmin();
     $isSuperAdmin = auth()->user()?->isSuperAdmin();
@@ -317,15 +317,20 @@
         </div>
         <div class="qb-filter-row">
             <div>
-                <label for="qb-filter-q" class="d-block">@lang('question_banks.filter_search')</label>
-                <input type="search" id="qb-filter-q" name="q" value="{{ $filters['q'] ?? '' }}" class="form-control" placeholder="@lang('question_banks.search_hint')">
-            </div>
-            <div>
                 <label for="qb-filter-school_id" class="d-block">@lang('question_banks.filter_school')</label>
                 <select id="qb-filter-school_id" name="school_id" class="form-control" onchange="this.form.submit()">
                     <option value="">@lang('question_banks.filter_all')</option>
                     @foreach($schools as $school)
                         <option value="{{ $school->id }}" @selected((string)($filters['school_id'] ?? '') === (string)$school->id)>{{ $school->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="qb-filter-subject_id" class="d-block">@lang('question_banks.filter_subject')</label>
+                <select id="qb-filter-subject_id" name="subject_id" class="form-control" onchange="this.form.submit()">
+                    <option value="">@lang('question_banks.filter_all')</option>
+                    @foreach($subjects as $subject)
+                        <option value="{{ $subject->id }}" @selected((string)($filters['subject_id'] ?? '') === (string)$subject->id)>{{ $subject->display_name }}</option>
                     @endforeach
                 </select>
             </div>

@@ -11,6 +11,10 @@ use Illuminate\Support\Collection;
 
 final class QuestionBankClassification
 {
+    private ?Collection $availableWeeks = null;
+
+    private array $skillsByWeek = [];
+
     public function __construct(private QuestionBank $bank, private ?int $schoolId = null) {}
 
     public static function weekField(): string
@@ -19,6 +23,11 @@ final class QuestionBankClassification
     }
 
     public function weeks(): Collection
+    {
+        return $this->availableWeeks ??= $this->loadWeeks();
+    }
+
+    private function loadWeeks(): Collection
     {
         if (FixedTermWeek::enabled()) {
             return collect(FixedTermWeek::weeks())->map(fn ($name, $id) => (object) ['id' => $id, 'name' => $name])->values();
@@ -32,6 +41,11 @@ final class QuestionBankClassification
             ->where('academic_term_id', $this->bank->semester_id)
             ->orderBy('sort_order')
             ->get(['id', 'name']);
+    }
+
+    public function skillsForWeek(?int $weekId): Collection
+    {
+        return $this->skillsByWeek[$weekId ?? ''] ??= $this->skills($this->weeks()->where('id', $weekId));
     }
 
     public function skills(Collection $weeks, ?int $existingSkillId = null): Collection

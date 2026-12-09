@@ -9,7 +9,9 @@ use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
 use App\Modules\Promotion\Support\StandardGrades;
+use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use App\Support\FixedTermWeek;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class EloquentQuestionBankRepository implements QuestionBankRepository
 {
@@ -86,9 +89,15 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $query->where('grade_level', (int) $filters['grade_level']);
         }
 
+        if (isset($filters['stage_grades'])) {
+            $query->where(fn (Builder $banks) => $banks->where('is_owner_bank', false)
+                ->orWhereNull('grade_level')->orWhereIn('grade_level', $filters['stage_grades']));
+        }
+
         if (! empty($filters['subject_id'])) {
-            $subjectId = (int) $filters['subject_id'];
-            $query->whereHas('subjects', fn ($q) => $q->where('subjects.id', $subjectId));
+            $subjects = Subject::whereKey((int) $filters['subject_id'])->get(['id', 'name', 'template_subject_id']);
+            $subjectIds = app(QbScopeService::class)->skillSubjectIds($subjects);
+            $query->whereHas('subjects', fn (Builder $subjects) => $subjects->whereIn('subjects.id', $subjectIds));
         }
 
         if (! empty($filters['creator_id'])) {
@@ -248,6 +257,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
     public function copyToSchool(QuestionBank $generalBank, int $targetSchoolId, int $createdBy): QuestionBank
     {
         return DB::transaction(function () use ($generalBank, $targetSchoolId, $createdBy) {
+            $termField = FixedTermWeek::enabled() ? 'term_number' : 'semester_id';
             $copy = QuestionBank::create([
                 'school_id'              => $targetSchoolId,
                 'name_ar'                => $generalBank->name_ar . ' — نسخة',
@@ -258,6 +268,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                 'status'                 => QuestionBank::STATUS_ACTIVE,
                 'source'                 => QuestionBank::SOURCE_MANUAL,
                 'grade_level'            => $generalBank->grade_level,
+                $termField               => $generalBank->{$termField},
                 'category_type'          => $generalBank->category_type,
                 'is_ana_qudurat_linkable' => $generalBank->is_ana_qudurat_linkable ?? false,
                 'created_by'             => $createdBy,
@@ -265,21 +276,14 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
             $copy->subjects()->sync($generalBank->subjects->pluck('id')->all());
 
-            // Only copy approved questions
-            foreach ($generalBank->questions()->where('status', 'approved')->get() as $q) {
-                $copy->questions()->create([
-                    'type'        => $q->type,
-                    'body_ar'     => $q->body_ar,
-                    'body_en'     => $q->body_en,
-                    'answer_data' => $q->answer_data,
-                    'difficulty'  => $q->difficulty,
-                    'points'      => $q->points,
-                    'status'      => 'approved',
-                    'created_by'  => $createdBy,
-                ]);
+            $classification = new QuestionBankClassification($copy, $copy->school_id);
+            $subjectIds = app(QbScopeService::class)->skillSubjectIds($copy->subjects);
+            $questions = $generalBank->questions()->where('status', BankQuestion::STATUS_APPROVED)->with('answers');
+            foreach ($questions->lazyById(200) as $question) {
+                $this->copyQuestionInto($question, $copy, $classification, $subjectIds, ['created_by' => $createdBy]);
             }
 
-            return $copy->load(['subjects']);
+            return $copy;
         });
     }
 
@@ -577,12 +581,8 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                 ->whereIn('copied_from_question_id', $questionIds)->pluck('copied_from_question_id')->flip();
 
             $result = ['copied' => 0, 'duplicates' => 0, 'passages' => 0];
-            $cleared = array_fill_keys([
-                'passage_id', 'lesson_id', 'unit_id', 'week_id', 'skill_id', 'standard_id', 'domain_id',
-                'class_id', 'semester_id', 'subject_id', 'import_batch_id', 'imported_by',
-                'reviewed_by', 'reviewed_at', 'rejected_reason',
-                'archived_at',
-            ], null);
+            $classification = new QuestionBankClassification($destination, $destination->school_id);
+            $subjectIds = app(QbScopeService::class)->skillSubjectIds($destination->subjects);
 
             foreach ($questions as $question) {
                 if (isset($alreadyCopied[$question->id])) {
@@ -595,35 +595,91 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                     continue;
                 }
 
-                $copy = $question->replicateWithoutExternalLink(['term_number', 'week_number']);
-                $copy->fill($cleared + [
-                    'question_bank_id' => $destination->id,
-                    'copied_from_question_id' => $question->id,
+                $this->copyQuestionInto($question, $destination, $classification, $subjectIds, [
                     'source' => 'promoted',
-                    'status' => BankQuestion::STATUS_APPROVED,
                     'created_by' => $userId,
                 ]);
-                if ($copy->question_code !== null && $destination->questions()->where('question_code', $copy->question_code)->exists()) {
-                    $copy->question_code = null;
-                }
-                // Own copy of the image: editing the source question deletes its old file.
-                if ($copy->attachment_path && Storage::disk('public')->exists($copy->attachment_path)) {
-                    $path = 'bank-questions/'.$destination->id.'/'.Str::random(8).'-'.basename($copy->attachment_path);
-                    Storage::disk('public')->copy($copy->attachment_path, $path);
-                    $copy->attachment_path = $path;
-                }
-                $copy->save();
-
-                foreach ($question->answers as $answer) {
-                    $row = $answer->replicate();
-                    $row->question_id = $copy->id;
-                    $row->save();
-                }
                 $result['copied']++;
             }
 
             return $result;
         });
+    }
+
+    private function copyQuestionInto(
+        BankQuestion $question,
+        QuestionBank $destination,
+        QuestionBankClassification $classification,
+        Collection $subjectIds,
+        array $overrides,
+    ): BankQuestion {
+        $fixed = FixedTermWeek::enabled();
+        $weekField = QuestionBankClassification::weekField();
+        $week = $question->{$weekField};
+        $week = $week !== null && $classification->weeks()->contains('id', $week) ? $week : null;
+
+        $copy = $question->replicateWithoutExternalLink($fixed ? ['source'] : ['source', 'term_number', 'week_number']);
+        $copy->fill($overrides + array_fill_keys([
+            'passage_id', 'lesson_id', 'unit_id', 'standard_id', 'domain_id', 'class_id',
+            'import_batch_id', 'imported_by', 'reviewed_by', 'reviewed_at', 'rejected_reason', 'archived_at',
+        ], null) + [
+            'question_bank_id' => $destination->id,
+            'copied_from_question_id' => $question->id,
+            'status' => BankQuestion::STATUS_APPROVED,
+            'week_id' => null,
+            'semester_id' => ! $fixed && $week !== null ? $question->semester_id : null,
+            'skill_id' => $question->skill_id !== null && $classification->skillsForWeek($week)->contains('id', $question->skill_id)
+                ? $question->skill_id : null,
+            'subject_id' => $subjectIds->contains($question->subject_id) ? $question->subject_id : null,
+        ]);
+        $copy->{$weekField} = $week;
+        // A keyed «الأول بلس» bank owns its term: another term would be pushed to Plus and moved out on the next pull.
+        if ($fixed && $destination->isKeyedToAwwalPlus()) {
+            $copy->term_number = $destination->term_number;
+        }
+        if ($copy->question_code !== null && $destination->questions()->where('question_code', $copy->question_code)->exists()) {
+            $copy->question_code = null;
+        }
+
+        $directory = 'bank-questions/'.$destination->id;
+        $copy->attachment_path = $this->copyPublicMedia($copy->attachment_path, $directory);
+        $copy->save();
+
+        foreach ($question->answers as $answer) {
+            $row = $answer->replicate();
+            $row->question_id = $copy->id;
+            foreach (['answer_image', 'column_a_image', 'column_b_image'] as $column) {
+                $row->{$column} = $this->copyPublicMedia($row->{$column}, $directory.'/answers');
+            }
+            $row->save();
+        }
+
+        return $copy;
+    }
+
+    private function copyPublicMedia(?string $value, string $directory): ?string
+    {
+        if (! $value) {
+            return $value;
+        }
+
+        $urlPath = parse_url($value, PHP_URL_PATH);
+        if (! is_string($urlPath)) {
+            return $value;
+        }
+
+        $path = Str::chopStart(ltrim(rawurldecode($urlPath), '/'), 'storage/');
+        $disk = Storage::disk('public');
+        if (in_array('..', explode('/', $path), true) || preg_match('/\p{C}/u', $path) || ! $disk->fileExists($path)) {
+            return $value;
+        }
+
+        $newPath = $directory.'/'.Str::random(8).'-'.basename($path);
+        if (! $disk->copy($path, $newPath)) {
+            throw new RuntimeException('Unable to copy bank question media.');
+        }
+
+        return $newPath;
     }
 
     private function withoutNulls(array $payload): array

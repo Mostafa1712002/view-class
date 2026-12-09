@@ -10,6 +10,7 @@ use App\Models\QuestionBankAccessRequest;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
+use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Notifications\BankAccessDecided;
 use App\Modules\QuestionBanks\Notifications\BankAccessRequested;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
@@ -33,10 +34,15 @@ class QuestionBankController extends Controller
     {
         $schoolId = $this->activeSchoolId();
         $filters = $this->extractFilters($request);
+        $stage = $schoolId === null ? null : School::whereKey($schoolId)->value('stage');
+        $listFilters = $filters;
+        if ($stage !== null) {
+            $listFilters['stage_grades'] = array_keys(StandardGrades::optionsForStage($stage));
+        }
 
-        $banks = $this->banks->paginate($schoolId, $filters);
+        $banks = $this->banks->paginate($schoolId, $listFilters);
         // Tab counts follow the same filters as the list; status is the explicit filter, not the tab's.
-        $stats = $this->banks->stats($schoolId, array_merge($filters, ['status' => $request->get('status')]));
+        $stats = $this->banks->stats($schoolId, array_merge($listFilters, ['status' => $request->get('status')]));
 
         $visibleBanks = QuestionBank::query()
             ->where('is_library', false)
@@ -65,6 +71,7 @@ class QuestionBankController extends Controller
             'pendingOwnerBankIds'  => $pendingOwnerBankIds,
             'schoolAddsAwwalPlus'  => (new AwwalPlusAccess)->schoolAllowed($schoolId),
             'filters'      => $filters,
+            'subjects'     => Subject::where('school_id', $schoolId)->orderBy('name')->get(['id', 'name', 'name_en']),
             'schools'      => $schools,
             'terms'        => $terms,
             'creators'     => $creators,

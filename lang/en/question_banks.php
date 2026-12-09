@@ -76,6 +76,7 @@ return [
     'add' => 'Add bank',
     'open_library' => 'Banks library',
     'filter_search' => 'Search',
+    'filter_subject' => 'Subject',
     'col_creating_school' => 'Creating school',
     'search_engine' => 'Search',
     'search_hint' => 'Search by Arabic or English bank name',
