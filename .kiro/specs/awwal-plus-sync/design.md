@@ -95,3 +95,59 @@ The scalar `week_number` / `grade_level` columns stay and hold the lowest pivot 
 ### Plus side (alawal code, demo copy only)
 
 Skills of regular subjects are read-only in Plus: the skills page shows them without add/edit/delete, and `store` / `update` / `destroy` / `skills.import` refuse them server-side. Special-program skills (QL/QQ/nafis/islamic…) stay editable there because they are not linked. Question imports in Plus can still create a skill by name; the next pull brings it over.
+
+## Phase 4 design: question banks (2026-12-09)
+
+Active only when `AWWAL_PLUS_SYNC` is on. The scheduled pull includes questions only after the initial import has finished (marker below). Rawaniedu: no flag, migration Pending.
+
+### Identity
+
+- Synced banks ("keyed banks"): `question_banks.external_platform = 'awwal_plus'`, `external_id = "s{plusSubjectId}-g{grade|x}-t{term}"` (grade 1–12 or `x` = «غير محدد الصف», term 1/2/3). Created by the sync: owner bank (`is_owner_bank`, visibility public, school_id NULL, status active, source `awwal_plus`, category NULL), `subject_id` + pivot row = the linked ready subject, `grade_level`, `term_number`, name «{المادة} - {الصف|غير محدد الصف} - {الفصل}». Only keyed banks sync. Manual owner banks (e.g. live bank 29) and special-program banks stay local.
+- Local copies: `bank_questions.external_platform = 'awwal_plus'`, `external_id` = Plus `questions.id`. Unique (external_platform, external_id, question_bank_id). One Plus question → one copy per target bank (grades × terms; `both` → terms 1 and 2; no grade → `x`).
+- Link table `awwal_plus_questions`, one row per Plus question: `plus_id` unique, `status` (linked / excluded / kept_in_plus / deleted_here / deleted_in_plus / pending_delete / failed), `reason` text, `issues` json, `plus_updated_at` (raw Plus string), `classroom_crc`, `plus_hash` (row + sorted classroom ids), `baseline` json (the Plus row mapped to local fields at last sync), `synced_at`, timestamps. Excluded rows are the report: passage rows (67 on the demo), regular rows on special-program subjects, rows on missing / unlinked subjects.
+
+### Mapping Plus → «الأول»
+
+| Plus | «الأول» copy |
+|---|---|
+| question_text (JSON array or JSON string; invalid JSON → raw text + issue) | body_ar (first entry, `<br />` → newline) |
+| type multiple_choice / true_false | mcq / true_false |
+| options `[{text,is_correct}]` | answer_data `{options:[...], correct:index}`; several correct → first + issue; none → null + issue |
+| correct_answer 1/0 (TF) | answer_data `{correct:'true'|'false'}` |
+| difficulty easy/medium/hard | 1/2/3 |
+| week 1–19 (else NULL + issue) | week_number |
+| skill_id | skill_id = local skill with that external_id (missing → NULL + issue) |
+| question_image | file copied from `AWWAL_PLUS_PATH/<path>` to public disk `bank-questions/{bank}/plus-{id}-{name}` (one file per copy) when it exists; else issue `image_missing`, attachment NULL |
+| — | status approved, source `awwal_plus`, points 1, question_content_type text/mixed |
+
+Other issues flagged (imported as is): week not in the skill's weeks, duplicate fingerprint.
+
+### Initial import and pull (one code path)
+
+- `awwal-plus:import-questions {--chunk=500}`: preflight (every usage table readable, Plus path readable or flagged), takes the sync lock with a long TTL, walks Plus regular questions by id cursor in chunks, bulk-inserts copies, writes the link rows, prints time and peak memory. Resumable and idempotent: rows already linked with the same hash are skipped. At the end it stores the import-done marker.
+- Scheduled pull / «مزامنة الآن» (after the marker only): reads `id, updated_at` of all Plus regular questions and a per-question classroom checksum (`BIT_XOR(CRC32(classroom_id))`, count); loads bodies only for new ids, changed `updated_at` or changed checksum; ids gone → copies archived (status archived, `archived_at`, link `deleted_in_plus`). A copy whose target bank changed (grade/term moved) is archived; it is restored if the target comes back.
+- Copies deleted / archived here (local tombstone) are never resurrected; `kept_in_plus` / `deleted_here` link rows are skipped by the pull.
+- Pull writes are muted for the push hook.
+
+### Push «الأول» → Plus (write-through)
+
+- One after-commit hook on BankQuestion saved / deleted / restored (covers the form, Excel import, review-copy, QB-core actions). Eligible = in a keyed bank, approved, type mcq/true_false, no passage, no answer images. Not eligible but linked → treated as a delete of that copy.
+- New: insert Plus row (`exam_type` regular, `fingerprint` md5 like Plus, `question_text` JSON array with unescaped unicode, MCQ `options`, TF `options` NULL + `correct_answer` 1/0, subject = bank subject external_id, term = bank term, week, skill external_id, `is_independent` independent, image copied into `AWWAL_PLUS_PATH/uploads/questions/`) + classroom_question rows for every Plus classroom of the bank grade (none for `x`). Timestamps in UTC.
+- Existing: field diff against the link baseline; only changed fields are written, so a plain re-save never nulls a Plus image/skill or rewrites text. Classrooms are never removed; the bank grade's classrooms are added only if the question has none of that grade. After the write the Plus row is re-read, the link baseline/hash updated and sibling copies refreshed in the same request.
+- Failure → copy `sync_status = failed` + error, retried by every pull.
+
+### Delete
+
+- Delete (or un-approve / type change) of a copy here: archived here. If other live copies of the same Plus question remain, Plus is not touched. With the last copy: the Plus row is deleted only if no table in `AWWAL_PLUS_QUESTION_USAGE_TABLES` references it (every listed table queried; any error → `pending_delete`, loud); else link `kept_in_plus` with the tables and counts (shown in the report).
+- Delete in Plus: copies archived here (above).
+
+### Conflicts
+
+A copy with an unpushed local edit (`failed`) and a Plus row whose hash changed since the baseline: compare local `updated_at` (Asia/Riyadh) and Plus `updated_at` (UTC) as instants; the newer side wins; the losing values are logged (`Log::warning`) and counted in the run summary.
+
+### UI
+
+- Keyed bank question list: column «الأول بلس» (مرتبط / لا يُرسل: نوع غير مدعوم / غير معتمد / فشل الإرسال + خطأ / محفوظ في الأول بلس). Question form in an owner bank: one line saying only approved MCQ/TF are sent, other types stay here; a manual owner bank says it is not linked.
+- Keyed banks: subject / grade / term cannot be changed and the bank cannot be deleted.
+- Owner review copy: with the flag on, destinations are keyed banks only.
+- Report page `admin/question-banks/awwal-plus-sync` (super admin): last run, counts, the link rows by status / reason / issue, «مزامنة الآن».

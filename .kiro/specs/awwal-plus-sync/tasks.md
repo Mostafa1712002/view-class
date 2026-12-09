@@ -28,9 +28,16 @@ Phases 0–1: done (45266806), see study §8.
 - [x] 3.10 Card comment, study + memory update
 
 ## Phase 4: banks and questions
-- [ ] Initial import into owner banks (decision 8) + images
-- [ ] Write-through for approved MCQ/TF in «الأول بلس» banks; labels for local-only types
-- [ ] Delete rule (9), conflict rule + log (10), data-issue report (12)
+- [x] 4.1 Migration: keyed owner banks, copy link columns + unique index, `awwal_plus_questions` link table
+- [x] 4.2 Initial import (chunked, resumable, idempotent by Plus id) into owner banks by subject + grade + term; images copied when the file exists, flagged when missing
+- [x] 4.3 Incremental pull (checksums, ~0.6 s) inside the existing 5-min sync and «مزامنة الآن»
+- [x] 4.4 Write-through on save for approved MCQ/TF in keyed banks; other types stay local with a label
+- [x] 4.5 Delete rule (9) with loud usage check, conflict rule + log (10), data-issue report page (12)
+- [x] 4.6 UI: Plus status column, form note, warnings, keyed banks locked, owner review copies into keyed banks only, picker shows keyed banks
+- [x] 4.7 Tests (sqlite); local browser test both directions on a prod snapshot
+- [ ] 4.8 Backups, grants, `.env`, deploy viewclass; live import
+- [ ] 4.9 Live test both directions, remove test rows
+- [ ] 4.10 Card comment, study + memory update
 
 ## Phase 5: operations
 - [ ] Sync run log page, failure alert, runbook
@@ -39,7 +46,7 @@ Phases 0–1: done (45266806), see study §8.
 |---|---|
 | 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
 | 3 | Done (e98720a1, 300da18a; live viewclass ↔ alawol; Plus patch on demo only) |
-| 4 | Not started |
+| 4 | In progress (local done: bda61106, 4be1fc11, a49e743b) |
 | 5 | Not started |
 
 ## Phase 2 notes (2026-12-09)
@@ -61,3 +68,10 @@ Phases 0–1: done (45266806), see study §8.
 - Backups: `/root/backups/{alawol,viewclass}-pre-plus-skills-20261209_092304.sql.gz`, `.env` copy `viewclass-env-pre-plus-skills-20261209_092304`.
 - Live verified with server-side render checks: the test skill was saved in «الأول» and appeared in Plus with weeks 3,4 and 12 classroom rows. A Plus rename plus a new week was pulled. A school admin sees a read-only list (create gets 403). The Plus page shows the notice, regular skills have no edit link, and edit redirects. Deleting the skill removed its Plus rows. Test rows were removed; Plus is back to 4,736 / 5,985 / 35,108.
 - Production pair later needs: the Plus patch on alawal.online (its code differs from the demo), the usage list with all six tables, and grants on `alawal_prod`.
+
+## Phase 4 notes (2026-12-09)
+- Local run on a prod snapshot (alawal_local, 27,473 regular questions): 25,276 imported into 147 banks (25,399 copies), 2,197 excluded (special program 2,127, passage 67, missing subject 3). 15 s, 81 MB RSS. Re-run skips everything. Incremental pull 0.5–0.7 s with no changes.
+- Data issues on the snapshot: duplicate fingerprint 3,117, week outside skill weeks 1,201, missing skill 567, missing image 23, no correct answer 4, invalid text 1. Imported as they are and listed on the report page.
+- Browser test (local): a question added in bank «لغتي - الثاني الابتدائي - الفصل الدراسي الأول» appeared in Plus with week, term and 6 classrooms; a Plus edit came back with «مزامنة الآن»; a local edit changed only the text in Plus; delete of an unused question removed it from Plus; a new Plus question landed in the grade 2 / term 2 bank; the exam picker listed the keyed banks and added 5 questions; an owner-review copy into a keyed bank created the Plus row.
+- `Eloquent\Collection::except()` filters by model key, not array key. Copies keyed by bank id need `toBase()->except()` (regression test added).
+- No Plus code change was needed for phase 4.
