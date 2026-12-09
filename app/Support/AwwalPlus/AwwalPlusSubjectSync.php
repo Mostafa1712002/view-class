@@ -191,9 +191,11 @@ final class AwwalPlusSubjectSync
             return;
         }
 
+        $usageTables = ['questions', 'skills', 'qiyas_exam_subjects', 'student_program_questions'];
+
         try {
             $plus = $this->plus();
-            $usage = $plus->transaction(function () use ($plus, $subject) {
+            $usage = $plus->transaction(function () use ($plus, $subject, $usageTables) {
                 $id = $subject->external_id;
                 $remote = $plus->table('subjects')->where('id', $id);
                 if ($remote->lockForUpdate()->first(['id']) === null) {
@@ -201,8 +203,11 @@ final class AwwalPlusSubjectSync
                 }
 
                 $usage = [];
-                foreach (['questions', 'skills', 'qiyas_exam_subjects', 'student_program_questions'] as $table) {
-                    $usage[$table] = $plus->table($table)->where('subject_id', $id)->count();
+                $schema = $plus->getSchemaBuilder();
+                foreach ($usageTables as $table) {
+                    if ($schema->hasTable($table)) {
+                        $usage[$table] = $plus->table($table)->where('subject_id', $id)->count();
+                    }
                 }
                 if (array_sum($usage) > 0) {
                     return $usage;
@@ -222,7 +227,7 @@ final class AwwalPlusSubjectSync
         }
 
         if ($usage !== []) {
-            $this->saveStatus($subject, 'kept_in_plus', __('sprint4.subjects.plus.kept', $usage, 'ar'));
+            $this->saveStatus($subject, 'kept_in_plus', __('sprint4.subjects.plus.kept', $usage + array_fill_keys($usageTables, 0), 'ar'));
         } else {
             $this->saveStatus($subject, 'linked');
         }

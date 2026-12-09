@@ -263,20 +263,36 @@ class AwwalPlusSubjectSyncTest extends TestCase
         $this->assertDatabaseMissing('classroom_subject', ['subject_id' => $id], 'awwal_plus');
     }
 
+    public function test_delete_removes_an_unused_plus_subject_when_a_usage_table_is_missing(): void
+    {
+        $this->plus()->getSchemaBuilder()->drop('qiyas_exam_subjects');
+        $id = $this->plusSubject('العلوم', 'regular', [11]);
+        $this->sync()->pull();
+        $subject = Subject::where('external_id', $id)->firstOrFail();
+
+        $this->actingAs($this->createSuperAdmin())->delete(route('admin.subjects.ready.destroy', $subject))
+            ->assertRedirect(route('admin.subjects.ready.index'))
+            ->assertSessionHas('success')->assertSessionMissing('warning');
+
+        $this->assertSoftDeleted($subject);
+        $this->assertDatabaseMissing('subjects', ['id' => $id], 'awwal_plus');
+        $this->assertDatabaseMissing('classroom_subject', ['subject_id' => $id], 'awwal_plus');
+    }
+
     public function test_pull_retries_a_pending_plus_delete(): void
     {
         $id = $this->plusSubject('العلوم', 'regular', [11]);
         $this->sync()->pull();
         $subject = Subject::where('external_id', $id)->firstOrFail();
         $schema = $this->plus()->getSchemaBuilder();
-        $schema->rename('skills', 'unavailable_skills');
+        $schema->rename('classroom_subject', 'unavailable_classroom_subject');
 
         $this->actingAs($this->createSuperAdmin())->delete(route('admin.subjects.ready.destroy', $subject))
             ->assertSessionHas('warning');
         $this->assertSame('pending_delete', $subject->refresh()->sync_status);
         $this->assertDatabaseHas('subjects', ['id' => $id], 'awwal_plus');
 
-        $schema->rename('unavailable_skills', 'skills');
+        $schema->rename('unavailable_classroom_subject', 'classroom_subject');
         $this->sync()->pull();
         $this->assertSoftDeleted($subject);
         $this->assertNull($subject->refresh()->sync_error);
