@@ -15,6 +15,56 @@ class PlatformAcademicCalendarController extends Controller
 {
     public function __construct(private SchoolAcademicYearController $calendar) {}
 
+    public function switchTerm(Request $request)
+    {
+        abort_unless(PlatformCalendar::enabled(), 404);
+
+        $validated = $request->validate(['term' => 'required|integer|in:1,2']);
+        $target = (int) $validated['term'];
+
+        $changed = DB::transaction(function () use ($target) {
+            $years = AcademicYear::current()->orderBy('id')->lockForUpdate()->get();
+            $schoolCounts = PlatformCalendar::currentYearSchoolCounts($years);
+            $changed = ['schools' => 0, 'years' => 0];
+
+            foreach ($years as $year) {
+                $terms = $year->terms()->orderBy('id')->lockForUpdate()->get();
+                $sortOrder = $terms->last()?->sort_order ?? 0;
+
+                while ($terms->count() < $target) {
+                    $position = $terms->count() + 1;
+                    $terms->push($year->terms()->create([
+                        'name' => __("schools.switch_term.names.{$position}", [], 'ar'),
+                        'sort_order' => ++$sortOrder,
+                        'start_date' => null,
+                        'end_date' => null,
+                        'is_current' => false,
+                    ]));
+                }
+
+                $term = $terms[$target - 1];
+                $cleared = AcademicTerm::where('academic_year_id', $year->id)
+                    ->where('id', '!=', $term->id)
+                    ->where('is_current', true)
+                    ->update(['is_current' => false]);
+                $needsCurrent = ! $term->is_current;
+
+                if ($needsCurrent) {
+                    $term->update(['is_current' => true]);
+                }
+
+                if ($cleared || $needsCurrent) {
+                    $changed['years']++;
+                    $changed['schools'] += $schoolCounts[$year->id] ?? 0;
+                }
+            }
+
+            return $changed;
+        }, 3);
+
+        return back()->with('success', __('schools.switch_term.success', $changed, 'ar'));
+    }
+
     public function storeYear(Request $request)
     {
         abort_unless(PlatformCalendar::enabled(), 404);

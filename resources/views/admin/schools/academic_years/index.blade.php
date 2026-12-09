@@ -27,6 +27,48 @@
 <div class="content-body">
     @include('components.alerts')
 
+    @if($termSwitch !== null)
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5 class="mb-1">@lang('schools.switch_term.title')</h5>
+                <p class="text-muted mb-2">
+                    @lang('schools.switch_term.summary', [
+                        'schools' => $termSwitch['schools'],
+                        'years' => $termSwitch['years'],
+                        'first' => $termSwitch['current'][1],
+                        'second' => $termSwitch['current'][2],
+                        'unspecified' => $termSwitch['current']['unspecified'],
+                    ])
+                    @if($termSwitch['current']['other'] > 0)
+                        | @lang('schools.switch_term.other', ['count' => $termSwitch['current']['other']])
+                    @endif
+                    | @lang('schools.switch_term.missing', ['first' => $termSwitch['missing'][1], 'second' => $termSwitch['missing'][2]])
+                </p>
+                <form action="{{ route('admin.terms-weeks.switch-term') }}" method="POST"
+                    class="d-flex flex-wrap align-items-center"
+                    onsubmit="return confirm(this.elements.term.selectedOptions[0].dataset.confirm)">
+                    @csrf
+                    <select class="form-control w-auto mb-1 mr-1" name="term" aria-label="@lang('schools.current_term')" required>
+                        @foreach($termSwitch['missing'] as $target => $missing)
+                            @php
+                                $termName = __("schools.switch_term.names.{$target}");
+                                $confirmation = __('schools.switch_term.confirm', [
+                                    'term' => $termName,
+                                    'schools' => $termSwitch['schools'],
+                                    'creation' => $missing > 0
+                                        ? __('schools.switch_term.confirm_creation', ['term' => $termName, 'years' => $missing])
+                                        : '',
+                                ]);
+                            @endphp
+                            <option value="{{ $target }}" data-confirm="{{ $confirmation }}">{{ $termName }}</option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-primary mb-1">@lang('schools.switch_term.button')</button>
+                </form>
+            </div>
+        </div>
+    @endif
+
     {{-- Current year summary --}}
     @if($current)
         <div class="card mb-3 border-success">

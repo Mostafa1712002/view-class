@@ -26,8 +26,42 @@ class SchoolAcademicYearController extends Controller
             ->get();
 
         $current = $years->firstWhere('is_current', true);
+        $termSwitch = $school === null && PlatformCalendar::enabled() ? $this->termSwitchSummary() : null;
 
-        return view('admin.schools.academic_years.index', compact('school', 'years', 'current'));
+        return view('admin.schools.academic_years.index', compact('school', 'years', 'current', 'termSwitch'));
+    }
+
+    private function termSwitchSummary(): array
+    {
+        $years = AcademicYear::current()->orderBy('id')
+            ->with(['terms' => fn ($terms) => $terms->orderBy('id')])
+            ->get();
+        $schoolCounts = PlatformCalendar::currentYearSchoolCounts($years);
+        $summary = [
+            'schools' => array_sum($schoolCounts),
+            'years' => $years->count(),
+            'missing' => [1 => 0, 2 => 0],
+            'current' => [1 => 0, 2 => 0, 'unspecified' => 0, 'other' => 0],
+        ];
+
+        foreach ($years as $year) {
+            foreach ([1, 2] as $target) {
+                if ($year->terms->count() < $target) {
+                    $summary['missing'][$target]++;
+                }
+            }
+
+            $currentIndex = $year->terms->search(fn (AcademicTerm $term) => $term->is_current);
+            $position = match ($currentIndex) {
+                false => 'unspecified',
+                0 => 1,
+                1 => 2,
+                default => 'other',
+            };
+            $summary['current'][$position] += $schoolCounts[$year->id] ?? 0;
+        }
+
+        return $summary;
     }
 
     public function storeYear(Request $request, ?School $school)

@@ -3,6 +3,17 @@
 return [
     'current_week' => 'Current week',
     'current_term' => 'Current term',
+    'switch_term' => [
+        'title' => 'Current term for all schools',
+        'button' => 'Switch the current term for all schools',
+        'names' => [1 => 'First term', 2 => 'Second term'],
+        'summary' => 'Schools affected: :schools | Current years: :years | On term 1: :first | On term 2: :second | Unspecified: :unspecified',
+        'other' => 'On another term: :count',
+        'missing' => 'Years that need term 1: :first | Years that need term 2: :second',
+        'confirm' => 'Set :term as the current term for :schools schools:creation. Do you want to continue?',
+        'confirm_creation' => ' and add it to :years years',
+        'success' => 'Switched the current term in :schools schools and :years academic years.',
+    ],
     'week_outside_term' => 'The week must be within the term dates. Set the term dates first.',
     'week_overlap' => 'The week overlaps another week in this term.',
     'promotion_year_required' => 'Both classes must belong to an academic year.',

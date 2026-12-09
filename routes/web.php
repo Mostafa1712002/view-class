@@ -75,6 +75,7 @@ Route::middleware(['auth', 'role:super-admin'])->prefix('admin')->name('admin.')
     Route::get('terms-weeks', [\App\Modules\Promotion\Controllers\AcademicLandingController::class, 'termsWeeks'])->name('terms-weeks.landing');
     Route::prefix('terms-weeks')->name('terms-weeks.')
         ->controller(\App\Http\Controllers\Admin\PlatformAcademicCalendarController::class)->group(function () {
+            Route::post('switch-term', 'switchTerm')->name('switch-term');
             Route::post('years', 'storeYear')->name('store');
             Route::put('years/{year}/set-current', 'setCurrentYear')->name('set-current');
             Route::delete('years/{year}', 'destroyYear')->name('destroy');
