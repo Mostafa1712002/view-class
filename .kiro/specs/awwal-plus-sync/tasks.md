@@ -40,14 +40,23 @@ Phases 0–1: done (45266806), see study §8.
 - [x] 4.10 Card comment, study + memory update
 
 ## Phase 5: operations
-- [ ] Sync run log page, failure alert, runbook
+- [x] 5.1 Run log table `awwal_plus_sync_runs` (one row per entity per run: trigger, status, pulled/pushed/conflicts, counts, losing values, error); 30-day prune
+- [x] 5.2 Conflicts stored as data (question latest-edit-wins loser; skill Plus values overwritten by a local retry)
+- [x] 5.3 Health check (connection, privilege probes, subject usage tables, images path, import marker, last ok run) + `awwal-plus:health` every 15 min
+- [x] 5.4 Page «سجل مزامنة الأول بلس» (health, current state, Plus data issues, run log with filters + pagination, «مزامنة الآن» for all entities under the existing lock); sidebar item with alert badge
+- [x] 5.5 Dashboard banner for the super admin (reads DB + cache only); no email (admins have no mail channel, only in-app)
+- [x] 5.6 Runbook `docs/AWWAL_PLUS_SYNC_RUNBOOK.md` (operator part + developer part + production checklist)
+- [x] 5.7 `phpunit.xml` forces `FIXED_TERMS_WEEKS=false` (ExamBankPickerTest = flag-off tests that read a dev `.env`)
+- [x] 5.8 Local browser drills: Plus down, failed push retried, conflict, missing grant, recovery
+- [x] 5.9 Backups, deploy viewclass, live checks
+- [x] 5.10 Card comment, study + memory update
 
 | Phase | Status |
 |---|---|
 | 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
 | 3 | Done (e98720a1, 300da18a; live viewclass ↔ alawol; Plus patch on demo only) |
 | 4 | Done (49eb5cd4, a27e739c, 37eb0379, 1b2ffd69; live viewclass ↔ alawol) |
-| 5 | Not started |
+| 5 | Done (live viewclass ↔ alawol; rawani untouched) |
 
 ## Phase 2 notes (2026-12-09)
 - Live viewclass `.env`: `AWWAL_PLUS_SYNC=true` + `AWWAL_PLUS_DB_*` → DB `alawol`, user `viewclass_plus` (table grants only; password generated on the box, only in `.env`). Rawaniedu: no flag, migration Pending.

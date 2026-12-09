@@ -59,7 +59,7 @@ Ready page: column «الأول بلس» (مربوطة / فشل الإرسال +
 
 - Phase 3 skills: see «Phase 3 design» below.
 - Phase 4 questions: owner banks per (Plus subject, grade or «غير محدد الصف», term); question link table (bank_question_id ↔ plus question id) since one Plus question → several copies; `updated_at` compare both sides, loser logged.
-- Phase 5: `awwal_plus_sync_runs` log table + page, failure alert, runbook in claudedocs.
+- Phase 5: see «Phase 5 design» below.
 
 ## Phase 3 design: skills (2026-12-09)
 
@@ -151,3 +151,13 @@ A copy with an unpushed local edit (`failed`) and a Plus row whose hash changed 
 - Keyed banks: subject / grade / term cannot be changed and the bank cannot be deleted.
 - Owner review copy: with the flag on, destinations are keyed banks only.
 - Report page `admin/question-banks/awwal-plus-sync` (super admin): last run, counts, the link rows by status / reason / issue, «مزامنة الآن».
+
+## Phase 5 design: operations (2026-12-10)
+
+Active only with `AWWAL_PLUS_SYNC`. Migration `2026_12_10_200000_create_awwal_plus_sync_runs` (`shouldRun()` = flag). Runbook: `docs/AWWAL_PLUS_SYNC_RUNBOOK.md`.
+
+- **Run log.** `AwwalPlusSubjectSync::pull($withSkills, $trigger)` is the single entry point (cron `--trigger=schedule`, the four «مزامنة الآن» buttons `button`, CLI `command`). `AwwalPlusSyncLog::run()` wraps each stage (subjects, skills, questions) and writes one `awwal_plus_sync_runs` row: status ok/failed, pulled (Plus → «الأول»), pushed, conflicts, full counts JSON, up to 50 conflict entries, error. A failing stage writes its row and rethrows (later stages do not run). Busy lock → no row. Rows > 30 days are pruned after each run. Recording errors are reported, never break a sync.
+- **Conflicts as data.** Question latest-edit-wins: the loser's values. Skills: when a local `failed` edit is retried over Plus values that differ from it, the Plus values. Both still go to the Laravel log too.
+- **Health** (`AwwalPlusHealth::check()`, cached forever under `awwal-plus-sync:health`): connection `select 1`; privileges by probes in a rolled-back Plus transaction (`select … where 1 = 0`, `insert into t select * from t where 1 = 0`, `update t set c = c where 1 = 0`, `delete … where 1 = 0`; any error = missing, since 1142 means no grant or no table) on the 7 written tables (S/I/U/D) and classrooms, grades + both usage lists (S); the 18 subject usage tables (warning only); images path readable + `uploads/questions` writable (warning); import marker (error when links exist without it); no ok subjects run in 30 min (error). Command `awwal-plus:health` (exit 1 on error), scheduled every 15 min; the log page runs it live.
+- **Alerts** (`AwwalPlusSyncAlerts::current()`): latest run of an entity failed, cached health connection/grants/import errors, stale sync. Reads DB + cache only (a down Plus never slows the dashboard); flag off → no query. Shown as a banner on the super-admin dashboard and a badge on the sidebar item. No email: admin notifications in this app are in-app only.
+- **Page** `admin/awwal-plus/sync-log` (super admin, 404 flag off): health, current blocked items per entity (failed / pending_delete / kept_in_plus), Plus data issues (missing images first, linked to the question report filter), run log (entity/status/trigger/date filters, 25 per page, conflict details), «مزامنة الآن».
