@@ -3,12 +3,13 @@
 @section('title', __('question_banks.owner_review_title'))
 
 @php
+    $fixedTerms = \App\Support\FixedTermWeek::enabled();
     $subjectSchools = $subjects->pluck('school_ids', 'id');
     $selectFilters = [
         'school_id' => ['filter_school', $schools->pluck('name', 'id')],
         'subject_id' => ['filter_subject', $subjects->pluck('name', 'id')],
         'grade' => ['filter_grade', $grades],
-        'term' => ['col_term', $terms->mapWithKeys(fn ($term) => [$term => $term])],
+        'term' => ['col_term', $fixedTerms ? $terms : $terms->mapWithKeys(fn ($term) => [$term => $term])],
         'type' => ['awwal_plus_review.type', collect($types)->mapWithKeys(fn ($type) => [$type => __('questions.types.'.$type)])],
         'visibility' => ['filter_visibility', ['private' => __('question_banks.visibility_private'), 'public' => __('question_banks.visibility_public')]],
         'copied' => ['awwal_plus_review.copied_filter', ['not_copied' => __('question_banks.awwal_plus_review.not_copied')]],
@@ -110,7 +111,7 @@
                                     <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
                                            data-subject="{{ $question->subject_id ?: ($question->bank->subjects->first()?->id ?? '') }}"
                                            data-grade="{{ $question->grade_id ?? $question->bank->grade_level ?? '' }}"
-                                           data-term="{{ $termName }}"
+                                           data-term="{{ $fixedTerms ? $question->effectiveTermNumber() : $termName }}"
                                            aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
                                 </td>
                                 <td>

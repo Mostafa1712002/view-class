@@ -5,22 +5,22 @@ namespace App\Modules\QuestionBankCore\Actions\Import;
 use App\Models\AcademicTerm;
 use App\Models\StudyWeek;
 use App\Models\Subject;
+use App\Support\FixedTermWeek;
 use App\Support\PlatformCalendar;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 /**
- * #248 — parses the skills import xlsx into normalized, validated rows BEFORE any
- * DB write. Each returned row carries:
+ * Parses the skills import xlsx into normalized, validated rows before any DB write.
+ * Each returned row carries:
  *   - rowNumber : 1-based Excel row (data starts at 2)
  *   - status    : valid | invalid
  *   - errors    : Arabic messages
  *   - raw       : original cell values (for the preview / error display)
  *   - payload   : the resolved Skill attributes (only when valid)
  *
- * Lookups (subject/semester/week) are resolved by NAME within the caller's school
- * scope; an unknown name makes the row invalid (no silent skip). Mirrors the
- * questions importer's name-matching approach.
+ * Subject names are resolved within the caller's school scope. Semester and week
+ * names use the same scope in dated mode, and map to fixed numbers in fixed mode.
  */
 final class ParseSkillsExcel
 {
@@ -99,23 +99,33 @@ final class ParseSkillsExcel
             }
         }
 
-        // semester (optional, by name)
+        $fixed = FixedTermWeek::enabled();
+        // semester (optional)
         $semesterName = $get('semester');
-        $semesterId = null;
+        $semester = null;
         if ($semesterName !== '') {
-            $semesterId = $this->semesters[$this->norm($semesterName)] ?? null;
-            if ($semesterId === null) {
+            $semester = $fixed
+                ? match ($semesterName) {
+                    '1', '2' => (int) $semesterName,
+                    default => FixedTermWeek::termNumberFromName($semesterName, null),
+                }
+                : ($this->semesters[$this->norm($semesterName)] ?? null);
+            if ($semester === null || ($fixed && ! array_key_exists($semester, FixedTermWeek::terms()))) {
                 $errors[] = "الفصل الدراسي «{$semesterName}» غير موجود.";
             }
         }
 
-        // week (optional, by name)
+        // week (optional)
         $weekName = $get('week');
-        $weekId = null;
+        $week = null;
         if ($weekName !== '') {
-            $weekId = $this->weeks[$semesterId][$this->norm($weekName)] ?? null;
-            if ($weekId === null) {
-                $errors[] = "الأسبوع «{$weekName}» غير موجود في الفصل الدراسي المحدد.";
+            $week = $fixed
+                ? FixedTermWeek::weekNumberFromRow($weekName, null)
+                : ($this->weeks[$semester][$this->norm($weekName)] ?? null);
+            if ($week === null) {
+                $errors[] = $fixed
+                    ? "الأسبوع «{$weekName}» غير موجود."
+                    : "الأسبوع «{$weekName}» غير موجود في الفصل الدراسي المحدد.";
             }
         }
 
@@ -137,8 +147,8 @@ final class ParseSkillsExcel
                 'name'        => $name,
                 'subject_id'  => $subject?->id,
                 'grade_level' => $grade,
-                'semester_id' => $semesterId,
-                'week_id'     => $weekId,
+                ($fixed ? 'term_number' : 'semester_id') => $semester,
+                ($fixed ? 'week_number' : 'week_id')     => $week,
                 'status'      => $status,
             ] : null,
         ];
@@ -157,6 +167,10 @@ final class ParseSkillsExcel
                     $this->subjects[$this->norm($s->name_en)] = $s;
                 }
             });
+
+        if (FixedTermWeek::enabled()) {
+            return;
+        }
 
         $termIds = [];
         $preferSchool = $schoolId !== null && PlatformCalendar::enabled();

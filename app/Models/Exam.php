@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +19,7 @@ class Exam extends Model
         'academic_year_id',
         'grade_level',
         'semester_id',
+        'term_number',
         'title',
         'description',
         'type',
@@ -36,6 +38,7 @@ class Exam extends Model
     ];
 
     protected $casts = [
+        'term_number' => 'integer',
         'total_marks' => 'decimal:2',
         'pass_marks' => 'decimal:2',
         'duration_minutes' => 'integer',
@@ -84,6 +87,13 @@ class Exam extends Model
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);
+    }
+
+    public function termLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::termLabel($this->term_number)
+            : $this->term?->name;
     }
 
     public function term(): BelongsTo

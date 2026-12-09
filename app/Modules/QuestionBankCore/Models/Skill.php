@@ -5,6 +5,7 @@ namespace App\Modules\QuestionBankCore\Models;
 use App\Models\AcademicTerm;
 use App\Models\StudyWeek;
 use App\Models\Subject;
+use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,7 +27,9 @@ class Skill extends Model
         'subject_id',
         'grade_level',
         'semester_id',
+        'term_number',
         'week_id',
+        'week_number',
         'lesson_id',
         'skill_type',
         'is_tahsili',
@@ -36,6 +39,8 @@ class Skill extends Model
     ];
 
     protected $casts = [
+        'term_number' => 'integer',
+        'week_number' => 'integer',
         'is_tahsili' => 'boolean',
         'is_ability' => 'boolean',
     ];
@@ -45,9 +50,23 @@ class Skill extends Model
         return $this->belongsTo(Subject::class);
     }
 
+    public function termLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::termLabel($this->term_number)
+            : $this->semester?->name;
+    }
+
     public function semester(): BelongsTo
     {
         return $this->belongsTo(AcademicTerm::class, 'semester_id');
+    }
+
+    public function weekLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::weekLabel($this->week_number)
+            : $this->week?->name;
     }
 
     public function week(): BelongsTo

@@ -221,17 +221,17 @@
                     </div>
                     <div class="col-xl-3 col-md-4 col-12 mb-2">
                         <label class="form-label" for="filter-week">@lang('questions.filters.week')</label>
-                        <select name="week_id" id="filter-week" class="custom-select custom-select-sm">
+                        <select name="{{ $weekField }}" id="filter-week" class="custom-select custom-select-sm">
                             <option value="">@lang('questions.filters.all')</option>
                             @foreach($weeks as $item)
-                                <option value="{{ $item->id }}" @selected((string) request('week_id') === (string) $item->id)>{{ $item->name }}</option>
+                                <option value="{{ $item->id }}" @selected((string) request($weekField) === (string) $item->id)>{{ $item->name }}</option>
                             @endforeach
                         </select>
                     </div>
                     @include('admin.question-banks.questions._skill_select', [
                         'weekId' => 'filter-week',
                         'skillId' => 'filter-skill',
-                        'selectedWeek' => request('week_id'),
+                        'selectedWeek' => request($weekField),
                         'selectedSkill' => request('skill_id'),
                         'columnClass' => 'col-xl-3 col-md-4 col-12 mb-2',
                         'selectClass' => 'custom-select-sm',
@@ -310,7 +310,7 @@
             <select id="qbPromoteDest" class="form-control" style="max-width:340px;">
                 <option value="">@lang('question_banks.promote_pick_dest')</option>
                 @foreach($promotionTargets as $t)
-                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }} - {{ $t->term?->name ?? '—' }} - {{ $t->school?->name ?? '—' }}</option>
+                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }} - {{ $t->termLabel() ?? '—' }} - {{ $t->school?->name ?? '—' }}</option>
                 @endforeach
             </select>
             <button type="button" class="btn btn-primary" onclick="qbPromoteSelected()">
@@ -381,7 +381,7 @@
                                 </div>
                             </td>
                             <td>{{ $q->skill?->name ?? '—' }}</td>
-                            <td>{{ $q->week?->name ?? '—' }}</td>
+                            <td>{{ $q->weekLabel() ?? '—' }}</td>
 
                             {{-- Difficulty --}}
                             <td>

@@ -15,6 +15,7 @@ use App\Modules\QuestionBanks\Notifications\BankAccessRequested;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,8 +42,10 @@ class QuestionBankController extends Controller
             ->visibleToSchool($schoolId, includeOwner: true)
             ->accessibleTo($request->user());
         $schools = School::whereIn('id', (clone $visibleBanks)->select('school_id'))->orderBy('name')->get(['id', 'name']);
-        $terms = AcademicTerm::whereIn('id', $visibleBanks->select('semester_id'))
-            ->with('academicYear:id,name')->orderByDesc('academic_year_id')->orderBy('sort_order')->get();
+        $terms = FixedTermWeek::enabled()
+            ? FixedTermWeek::terms()
+            : AcademicTerm::whereIn('id', $visibleBanks->select('semester_id'))
+                ->with('academicYear:id,name')->orderByDesc('academic_year_id')->orderBy('sort_order')->get();
         $creators = $this->creatorsForSchool($schoolId);
 
         $vocab = $this->vocabulary();
@@ -106,7 +109,7 @@ class QuestionBankController extends Controller
             'subjects'     => $subjects,
             'teachers'     => $teachers,
             'shareSchools' => $shareSchools,
-            'terms'        => $this->termsForSchool($schoolId),
+            'terms'        => FixedTermWeek::enabled() ? FixedTermWeek::terms() : $this->termsForSchool($schoolId),
         ], $vocab));
     }
 
@@ -119,13 +122,14 @@ class QuestionBankController extends Controller
         return view('admin.question-banks.create-batch', array_merge([
             'subjects'     => $subjects,
             'shareSchools' => $this->schoolsForSharing(),
-            'terms'        => $this->termsForSchool($schoolId),
+            'terms'        => FixedTermWeek::enabled() ? FixedTermWeek::terms() : $this->termsForSchool($schoolId),
         ], $vocab));
     }
 
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validateBank($request);
+        $termField = $this->termField();
 
         // «الأول بلس» owner tier: super-admin only; persisted as a public bank flagged is_owner_bank.
         $wantsOwner = ($data['visibility'] === 'owner');
@@ -167,7 +171,7 @@ class QuestionBankController extends Controller
             'status'                  => $data['status'],
             'source'                  => QuestionBank::SOURCE_MANUAL,
             'grade_level'             => $data['grade_level'] ?? null,
-            'semester_id'             => $data['semester_id'] ?? null,
+            $termField                 => $data[$termField] ?? null,
             // Only a super-admin can carve a bank into the owner («منصة الأول») tier.
             'is_owner_bank'           => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
             'created_by'              => auth()->id(),
@@ -194,11 +198,12 @@ class QuestionBankController extends Controller
             }
         });
 
+        $termField = $this->termField();
         $data = $request->validate([
             'visibility'    => ['required', 'in:public,private'],
             'status'        => ['required', 'in:active,inactive,under_review,archived'],
             'grade_level'   => ['required', 'integer', 'min:1', 'max:12'],
-            'semester_id'   => ['required', 'integer', $this->termRule()],
+            $termField      => ['required', 'integer', $this->termRule()],
             'subject_ids'   => ['required', 'array', 'min:1'],
             'subject_ids.*' => ['integer', $subjectScope],
             'school_ids'    => ['nullable', 'array'],
@@ -214,7 +219,7 @@ class QuestionBankController extends Controller
         $skipExisting = (bool) ($data['skip_existing'] ?? true);
         $schoolIds    = $data['visibility'] === 'public' ? ($data['school_ids'] ?? []) : [];
         $memberRoles  = [];
-        $termId       = $data['semester_id'] ?? null;
+        $termValue    = $data[$termField] ?? null;
 
         $created = 0;
         $skipped = 0;
@@ -234,8 +239,8 @@ class QuestionBankController extends Controller
                 ->where('grade_level', $data['grade_level'] ?? null)
                 ->whereHas('subjects', fn ($q) => $q->where('subjects.id', $subjectId));
 
-            if ($termId !== null) {
-                $duplicateQuery->where('semester_id', $termId);
+            if ($termValue !== null) {
+                $duplicateQuery->where($termField, $termValue);
             }
 
             if ($duplicateQuery->exists()) {
@@ -254,7 +259,7 @@ class QuestionBankController extends Controller
                 'status'                  => $data['status'],
                 'source'                  => QuestionBank::SOURCE_MANUAL,
                 'grade_level'             => $data['grade_level'] ?? null,
-                'semester_id'             => $termId,
+                $termField                 => $termValue,
                 'created_by'              => auth()->id(),
             ];
 
@@ -286,7 +291,7 @@ class QuestionBankController extends Controller
             'subjects' => $subjects,
             'teachers' => $teachers,
             'shareSchools' => $shareSchools,
-            'terms'        => $this->termsForSchool($schoolId),
+            'terms'        => FixedTermWeek::enabled() ? FixedTermWeek::terms() : $this->termsForSchool($schoolId),
         ], $vocab));
     }
 
@@ -297,7 +302,8 @@ class QuestionBankController extends Controller
         abort_if(! $bank, 404);
         abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
 
-        $data = $this->validateBank($request);
+        $data = $this->validateBank($request, $bank);
+        $termField = $this->termField();
 
         // «الأول بلس» owner tier: super-admin only; persisted as a public bank flagged is_owner_bank.
         $wantsOwner = ($data['visibility'] === 'owner');
@@ -326,12 +332,12 @@ class QuestionBankController extends Controller
             'visibility' => $data['visibility'],
             'status' => $data['status'],
             'grade_level' => $data['grade_level'] ?? null,
-            'semester_id' => $data['semester_id'] ?? null,
+            $termField => $data[$termField] ?? null,
             'is_owner_bank' => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
         ], $subjectIds, $memberRoles, $schoolIds);
 
         // The repository drops nulls, so clearing the term needs an explicit write.
-        if (empty($data['semester_id'])) {
+        if (! FixedTermWeek::enabled() && empty($data['semester_id'])) {
             $bank->forceFill(['semester_id' => null])->save();
         }
 
@@ -540,13 +546,13 @@ class QuestionBankController extends Controller
             'status'     => $statusFromTab,
             'subject_id' => $request->get('subject_id'),
             'school_id' => $request->get('school_id'),
-            'semester_id' => $request->get('semester_id'),
+            $this->termField() => $request->get($this->termField()),
             'grade_level' => $request->get('grade_level'),
             'creator_id' => $request->get('creator_id'),
         ];
     }
 
-    private function validateBank(Request $request): array
+    private function validateBank(Request $request, ?QuestionBank $bank = null): array
     {
         $data = $request->validate([
             'name_ar'                 => ['nullable', 'string', 'max:255'],
@@ -556,7 +562,7 @@ class QuestionBankController extends Controller
             'is_owner_bank'           => ['nullable', 'boolean'],
             'status'                  => ['required', 'in:active,inactive,under_review,archived'],
             'grade_level'             => ['required', 'integer', 'min:1', 'max:12'],
-            'semester_id'             => ['required', 'integer', $this->termRule()],
+            $this->termField()         => ['required', 'integer', $this->termRule($bank)],
             'subject_id'              => ['required', 'integer', 'exists:subjects,id'],
             'viewer_ids'              => ['nullable', 'array'],
             'viewer_ids.*'            => ['integer', Rule::in($this->memberCandidateIds())],
@@ -594,7 +600,8 @@ class QuestionBankController extends Controller
             'subject_ids.required' => __('question_banks.required_subject'),
             'subject_ids.min'      => __('question_banks.required_subject'),
             'grade_level.required' => __('question_banks.required_grade'),
-            'semester_id.required' => __('question_banks.required_term'),
+            $this->termField().'.required' => __('question_banks.required_term'),
+            'term_number.in'       => 'اختر الفصل الدراسي من القائمة.',
         ];
     }
 
@@ -619,8 +626,22 @@ class QuestionBankController extends Controller
             ->get();
     }
 
-    private function termRule()
+    private function termField(): string
     {
+        return FixedTermWeek::enabled() ? 'term_number' : 'semester_id';
+    }
+
+    private function termRule(?QuestionBank $bank = null)
+    {
+        if (FixedTermWeek::enabled()) {
+            $terms = array_keys(FixedTermWeek::terms());
+            if ($bank?->term_number !== null) {
+                $terms[] = $bank->term_number;
+            }
+
+            return Rule::in($terms);
+        }
+
         $schoolId = $this->activeSchoolId();
 
         return Rule::exists('academic_terms', 'id')->where(fn ($q) => $schoolId === null ? $q : $q->whereIn(

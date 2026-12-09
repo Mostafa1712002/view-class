@@ -87,6 +87,9 @@
 
                             <div class="col-md-3 mb-3">
                                 <label class="form-label">الفصل الدراسي <span class="text-danger">*</span></label>
+                                @if(\App\Support\FixedTermWeek::enabled())
+                                    @include('admin.exams._fixed-term-select')
+                                @else
                                 <select name="semester_id" class="form-select @error('semester_id') is-invalid @enderror" required>
                                     <option value="">اختر الفصل</option>
                                     @foreach($terms as $term)
@@ -98,6 +101,7 @@
                                 @error('semester_id')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
+                                @endif
                             </div>
                         </div>
 

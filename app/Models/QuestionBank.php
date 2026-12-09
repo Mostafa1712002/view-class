@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,6 +26,7 @@ class QuestionBank extends Model
         'source',
         'grade_level',
         'semester_id',
+        'term_number',
         'category_type',
         'is_ana_qudurat_linkable',
         'exportable',
@@ -39,6 +41,7 @@ class QuestionBank extends Model
     ];
 
     protected $casts = [
+        'term_number' => 'integer',
         'is_library' => 'boolean',
         'is_owner_bank' => 'boolean',
         'is_ana_qudurat_linkable' => 'boolean',
@@ -86,6 +89,13 @@ class QuestionBank extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    public function termLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::termLabel($this->term_number)
+            : $this->term?->name;
     }
 
     public function term(): BelongsTo

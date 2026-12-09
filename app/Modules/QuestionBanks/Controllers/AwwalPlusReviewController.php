@@ -7,6 +7,7 @@ use App\Models\BankQuestion;
 use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -24,7 +25,9 @@ final class AwwalPlusReviewController extends Controller
             'school_id' => ['nullable', 'integer'],
             'subject_id' => ['nullable', 'integer'],
             'grade' => ['nullable', 'integer', 'between:1,12'],
-            'term' => ['nullable', 'string', 'max:255'],
+            'term' => FixedTermWeek::enabled()
+                ? ['nullable', 'integer', Rule::in(array_keys(FixedTermWeek::terms()))]
+                : ['nullable', 'string', 'max:255'],
             'type' => ['nullable', Rule::in(BankQuestion::TYPES)],
             'visibility' => ['nullable', 'in:private,public'],
             'q' => ['nullable', 'string'],
@@ -70,11 +73,13 @@ final class AwwalPlusReviewController extends Controller
             'question_ids.*' => ['required', 'integer', 'min:1'],
             'destination_bank_id' => ['required', 'integer'],
         ]);
-        $selectionGroups = BankQuestion::with(['bank.subjects', 'semester', 'bank.term'])->whereKey($data['question_ids'])->get()
+        $selectionGroups = BankQuestion::with('bank.subjects')
+            ->when(! FixedTermWeek::enabled(), fn ($query) => $query->with(['semester', 'bank.term']))
+            ->whereKey($data['question_ids'])->get()
             ->map(fn (BankQuestion $question) => [
                 (string) ($question->subject_id ?: ($question->bank?->subjects->first()?->id ?? '')),
                 (string) ($question->grade_id ?? $question->bank?->grade_level ?? ''),
-                $question->effectiveTermName(),
+                FixedTermWeek::enabled() ? $question->effectiveTermNumber() : $question->effectiveTermName(),
             ])->uniqueStrict();
 
         if ($selectionGroups->count() > 1) {

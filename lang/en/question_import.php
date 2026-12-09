@@ -21,6 +21,7 @@ return [
     'col_notes_options'     => 'For MCQ questions only',
     'col_notes_explanation' => 'Answer explanation (optional)',
     'col_notes_week'        => 'Week name in the bank’s term',
+    'col_notes_fixed_week'  => 'Week number from 1 to 19, such as “3” or “الأسبوع 3”',
     'col_notes_skill'       => 'Skill name in the selected week and a subject of this bank',
 
     'history_title'    => 'Import History',
@@ -88,6 +89,7 @@ return [
         'invalid_type'          => 'Invalid question type: :value',
         'invalid_content_type'  => 'Invalid content type: :value',
         'invalid_week'         => 'Week “:value” was not found or has a duplicate name in the bank’s term.',
+        'invalid_fixed_week'   => 'Week “:value” is invalid. Enter a week number from 1 to 19.',
         'image_unsupported'    => 'This question requires an image. Use the add question form, since Excel import does not support images.',
         'invalid_difficulty'    => 'Invalid difficulty level: :value',
         'missing_correct_answer'=> 'Correct answer is required for this question type.',

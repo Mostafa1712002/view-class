@@ -9,6 +9,7 @@
     $canEdit   = $user->canDo('skills.edit');
     $canDelete = $user->canDo('skills.delete');
     $canImport = $user->canDo('skills.import');
+    $fixed = \App\Support\FixedTermWeek::enabled();
 @endphp
 
 @section('content')
@@ -59,17 +60,35 @@
             </div>
             <div class="col-md-2 mb-2">
                 <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الفصل الدراسي</label>
+                @if($fixed)
+                    <select name="term_number" id="skill-filter-term" class="form-control form-control-sm">
+                        <option value="">الكل</option>
+                        @foreach($semesters as $number => $label)
+                            <option value="{{ $number }}" @selected((string) $filters['term_number'] === (string) $number)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                @else
                 <select name="semester_id" id="skill-filter-term" class="form-control form-control-sm" data-weeks-url="{{ url('admin/qb/skills/terms/__ID__/weeks') }}">
                     <option value="">الكل</option>
                     @foreach($semesters as $t)<option value="{{ $t->id }}" @selected((string)$filters['semester_id'] === (string)$t->id)>{{ $t->name }}</option>@endforeach
                 </select>
+                @endif
             </div>
             <div class="col-md-2 mb-2">
                 <label class="form-label" style="font-size:12px;font-weight:600;color:#475569;">الأسبوع</label>
+                @if($fixed)
+                    <select name="week_number" id="skill-filter-week" class="form-control form-control-sm">
+                        <option value="">الكل</option>
+                        @foreach($weeks as $number => $label)
+                            <option value="{{ $number }}" @selected((string) $filters['week_number'] === (string) $number)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                @else
                 <select name="week_id" id="skill-filter-week" class="form-control form-control-sm">
                     <option value="">الكل</option>
                     @foreach($weeks as $w)<option value="{{ $w->id }}" @selected((string)$filters['week_id'] === (string)$w->id)>{{ $w->name }}</option>@endforeach
                 </select>
+                @endif
             </div>
             <div class="col-md-2 mb-2 d-flex align-items-end">
                 <button type="submit" class="btn btn-primary btn-sm mr-2">تطبيق</button>
@@ -99,8 +118,8 @@
                                 <td>{{ $sk->name }}</td>
                                 <td>{{ optional($sk->subject)->name ?? '—' }}</td>
                                 <td>{{ $grades[$sk->grade_level] ?? '—' }}</td>
-                                <td>{{ optional($sk->semester)->name ?? '—' }}</td>
-                                <td>{{ optional($sk->week)->name ?? '—' }}</td>
+                                <td>{{ $sk->termLabel() ?? '—' }}</td>
+                                <td>{{ $sk->weekLabel() ?? '—' }}</td>
                                 <td>@if($sk->status==='active')<span class="badge bg-success">نشط</span>@else<span class="badge bg-secondary">غير نشط</span>@endif</td>
                                 <td>
                                     <div class="d-flex flex-wrap">
@@ -127,7 +146,9 @@
 @push('scripts')
 <script>
 (function () {
+    @unless($fixed)
     var term = document.getElementById('skill-filter-term'), week = document.getElementById('skill-filter-week');
+    @endunless
     var grades = @json($grades), subjectGrades = @json($subjectGrades);
     $('#skill-filter-subject').on('change', function () {
         var grade = $('#skill-filter-grade');
@@ -138,6 +159,7 @@
         });
     });
 
+    @unless($fixed)
     var requestId = 0;
     term.addEventListener('change', function () {
         var currentRequest = ++requestId;
@@ -151,6 +173,7 @@
             })
             .catch(function () {});
     });
+    @endunless
 })();
 </script>
 @endpush

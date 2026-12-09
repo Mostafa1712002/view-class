@@ -21,6 +21,7 @@ return [
     'col_notes_options'     => 'لأسئلة الاختيار من متعدد فقط',
     'col_notes_explanation' => 'شرح الإجابة (اختياري)',
     'col_notes_week'        => 'اسم الأسبوع في الفصل الدراسي للبنك',
+    'col_notes_fixed_week'  => 'رقم الأسبوع من 1 إلى 19، مثل «3» أو «الأسبوع 3»',
     'col_notes_skill'       => 'اسم المهارة في الأسبوع المحدد ومادة البنك',
 
     'history_title'    => 'سجل الاستيراد',
@@ -88,6 +89,7 @@ return [
         'invalid_type'         => 'نوع السؤال غير مسموح به: :value',
         'invalid_content_type' => 'نوع المحتوى غير مسموح به: :value',
         'invalid_week'         => 'الأسبوع «:value» غير موجود أو اسمه مكرر في الفصل الدراسي للبنك.',
+        'invalid_fixed_week'   => 'الأسبوع «:value» غير صالح. أدخل رقم الأسبوع من 1 إلى 19.',
         'image_unsupported'    => 'هذا السؤال يتطلب صورة. أضفه من نموذج إضافة السؤال لأن استيراد Excel لا يدعم الصور.',
         'invalid_difficulty'   => 'مستوى الصعوبة غير صحيح: :value',
         'missing_correct_answer'=> 'الإجابة الصحيحة مطلوبة لهذا النوع من الأسئلة.',

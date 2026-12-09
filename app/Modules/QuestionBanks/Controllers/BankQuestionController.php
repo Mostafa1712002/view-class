@@ -11,6 +11,7 @@ use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -33,7 +34,8 @@ class BankQuestionController extends Controller
         abort_unless((new AwwalPlusAccess)->canUseBank(auth()->user(), $bank, $this->activeSchoolId()), 403, __('question_banks.access_not_granted'));
 
         $query = $bank->questions()
-            ->with(['week', 'skill', 'creator'])
+            ->with(['skill', 'creator'])
+            ->when(! FixedTermWeek::enabled(), fn ($query) => $query->with('week'))
             ->latest();
 
         // Legacy text search (body_ar / body_en)
@@ -72,18 +74,26 @@ class BankQuestionController extends Controller
         $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
         $weeks = $classification->weeks();
         $skills = $classification->skills($weeks);
+        $weekField = QuestionBankClassification::weekField();
 
         if ($request->filled('skill_id')) {
-            $weekId = filter_var($request->input('week_id'), FILTER_VALIDATE_INT);
+            $weekId = filter_var($request->input($weekField), FILTER_VALIDATE_INT);
             $skillId = filter_var($request->input('skill_id'), FILTER_VALIDATE_INT);
+            $matchingSkills = $skills->where($weekField, $weekId);
+            $validWeek = (bool) $weekId;
+            if (FixedTermWeek::enabled()) {
+                $validWeek = ! $request->filled($weekField) || $weeks->contains('id', $weekId);
+                $matchingSkills = $matchingSkills->concat($skills->whereNull($weekField));
+            }
+
             abort_unless(
-                $weekId && $skillId && $skills->where('week_id', $weekId)->contains('id', $skillId),
+                $validWeek && $skillId && $matchingSkills->contains('id', $skillId),
                 422,
                 __('questions.errors.skill_week_mismatch')
             );
         }
 
-        foreach (['week_id', 'skill_id', 'created_by'] as $field) {
+        foreach ([$weekField, 'skill_id', 'created_by'] as $field) {
             if ($id = $request->integer($field)) {
                 $query->where($field, $id);
             }
@@ -107,7 +117,8 @@ class BankQuestionController extends Controller
         if (auth()->user()?->isSuperAdmin()) {
             $subjectNames = $bank->subjects->pluck('name');
             $promotionTargets = QuestionBank::query()
-                ->with(['term:id,name', 'school:id,name'])
+                ->with('school:id,name')
+                ->when(! FixedTermWeek::enabled(), fn ($q) => $q->with('term:id,name'))
                 ->when($subjectNames->isNotEmpty(), fn ($q) => $q->whereHas('subjects',
                     fn ($subjects) => $subjects->whereIn('subjects.name', $subjectNames)))
                 ->when($bank->grade_level !== null, fn ($q) => $q->where('grade_level', $bank->grade_level))
@@ -115,7 +126,7 @@ class BankQuestionController extends Controller
                 ->where('id', '!=', $bank->id)
                 ->where(fn ($q) => $q->where('is_owner_bank', true)->orWhere('visibility', 'public'))
                 ->orderBy('name_ar')
-                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', 'semester_id', 'school_id']);
+                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', FixedTermWeek::enabled() ? 'term_number' : 'semester_id', 'school_id']);
         }
 
         $access = new AwwalPlusAccess;
@@ -124,7 +135,7 @@ class BankQuestionController extends Controller
         $canWrite = $access->canWriteBank($user, $bank, $schoolId);
         $canModify = fn (BankQuestion $question) => $access->canModifyQuestion($user, $question, $bank, $schoolId);
 
-        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify'));
+        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'weekField', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify'));
     }
 
     public function create(Request $request, int $bankId): View
@@ -157,8 +168,9 @@ class BankQuestionController extends Controller
             $attachmentPath = $request->file('attachment')->store('bank-questions/'.$bank->id, 'public');
         }
 
+        $weekField = QuestionBankClassification::weekField();
         $bank->questions()->create([
-            'week_id' => $data['week_id'] ?? null,
+            $weekField => $data[$weekField] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
             'question_code' => $data['question_code'] ?? null,
@@ -238,8 +250,9 @@ class BankQuestionController extends Controller
             $attachmentPath = $request->file('attachment')->store('bank-questions/'.$bank->id, 'public');
         }
 
+        $weekField = QuestionBankClassification::weekField();
         $question->update([
-            'week_id' => $data['week_id'] ?? null,
+            $weekField => $data[$weekField] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
             'question_code' => $data['question_code'] ?? null,
@@ -293,7 +306,10 @@ class BankQuestionController extends Controller
         $this->authorizeBankWrite($bank);
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
 
-        $copy = $question->replicate(['created_at', 'updated_at', 'copied_from_question_id']);
+        $except = ['created_at', 'updated_at', 'copied_from_question_id'];
+        $copy = $question->replicate(array_merge($except, FixedTermWeek::enabled()
+            ? ['semester_id', 'week_id']
+            : ['term_number', 'week_number']));
         $copy->status = 'draft';
         $copy->body_ar = $question->body_ar . ' — ' . __('questions.copy_suffix');
         $copy->created_by = auth()->id();
@@ -331,7 +347,8 @@ class BankQuestionController extends Controller
         $isImage = $contentType === 'image';
         $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
         $weeks = $classification->weeks();
-        $selectedWeek = $weeks->where('id', $request->integer('week_id'));
+        $weekField = QuestionBankClassification::weekField();
+        $selectedWeek = $weeks->where('id', $request->integer($weekField));
 
         $data = $request->validate([
             'type' => ['required', 'in:'.implode(',', BankQuestion::TYPES)],
@@ -348,7 +365,7 @@ class BankQuestionController extends Controller
             'difficulty' => ['nullable', 'integer', 'min:1', 'max:3'],
             'points' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'status' => ['nullable', 'in:draft,pending_review,approved,rejected,archived'],
-            'week_id' => ['nullable', 'integer', Rule::in($weeks->pluck('id')->all())],
+            $weekField => ['nullable', 'integer', Rule::in($weeks->pluck('id')->all())],
             'skill_id' => ['nullable', 'integer', Rule::in($classification->skills($selectedWeek, $existing?->skill_id)->pluck('id')->all())],
             'attachment' => [Rule::requiredIf($contentType !== 'text' && ! $hasExistingImage), 'nullable', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240'],
             'remove_attachment' => ['nullable', 'boolean'],
@@ -370,6 +387,7 @@ class BankQuestionController extends Controller
             'question_code.required' => __('questions.errors.code_required_image'),
             'question_code.unique'   => __('questions.errors.code_duplicate'),
             'week_id.in'             => 'الأسبوع المختار لا يتبع الفصل الدراسي للبنك.',
+            'week_number.in'         => 'اختر الأسبوع من القائمة.',
             'skill_id.in'            => __('questions.errors.skill_week_mismatch'),
         ]);
         $data['question_content_type'] = $contentType;
@@ -439,6 +457,7 @@ class BankQuestionController extends Controller
 
         return [
             'weeks' => $weeks,
+            'weekField' => QuestionBankClassification::weekField(),
             'skills' => $classification->skills($weeks, $question->skill_id),
         ];
     }

@@ -92,7 +92,7 @@
                             <tr><td>correct_answer</td><td>@lang('common.no')</td><td>A|B|C|D أو true|false أو النص</td></tr>
                             <tr><td>difficulty</td><td>@lang('common.no')</td><td>سهل | متوسط | صعب</td></tr>
                             <tr><td>explanation</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_explanation')</td></tr>
-                            <tr><td>week</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_week')</td></tr>
+                            <tr><td>week</td><td>@lang('common.no')</td><td>@lang(\App\Support\FixedTermWeek::enabled() ? 'question_import.col_notes_fixed_week' : 'question_import.col_notes_week')</td></tr>
                             <tr><td>skill</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_skill')</td></tr>
                         </tbody>
                     </table>

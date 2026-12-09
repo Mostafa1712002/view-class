@@ -4,6 +4,7 @@ namespace App\Modules\QuestionBanks\Actions;
 
 use App\Models\QuestionBank;
 use App\Modules\QuestionBanks\Support\QuestionBankClassification;
+use App\Support\FixedTermWeek;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -131,7 +132,9 @@ final class GenerateQuestionImportTemplate
             ['   - لأسئلة short/essay: أدخل الإجابة النموذجية.', ''],
             ['8. عمود difficulty: مستوى الصعوبة. القيم: سهل | متوسط | صعب.', ''],
             ['9. عمود explanation: شرح الإجابة (اختياري).', ''],
-            ['10. عمود week: اسم الأسبوع كما يظهر في الفصل الدراسي للبنك (اختياري).', ''],
+            [FixedTermWeek::enabled()
+                ? '10. عمود week: أدخل رقم الأسبوع من 1 إلى 19، مثل «3» أو «الأسبوع 3» (اختياري).'
+                : '10. عمود week: اسم الأسبوع كما يظهر في الفصل الدراسي للبنك (اختياري).', ''],
             ['11. عمود skill: اسم المهارة كما يظهر في الأسبوع المحدد ومادة البنك (اختياري).', ''],
             ['', ''],
             ['ملاحظات مهمة:', ''],

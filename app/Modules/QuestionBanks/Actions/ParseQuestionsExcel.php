@@ -4,6 +4,7 @@ namespace App\Modules\QuestionBanks\Actions;
 
 use App\Models\QuestionBank;
 use App\Modules\QuestionBanks\Support\QuestionBankClassification;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 
@@ -84,7 +85,7 @@ final class ParseQuestionsExcel
         $classification = new QuestionBankClassification($bank, $schoolId);
         $weeks = $classification->weeks();
         $weeksByName = $weeks->groupBy(fn ($week) => $this->normalizeName($week->name));
-        $skillsByWeek = $classification->skills($weeks)->groupBy('week_id');
+        $skillsByWeek = $classification->skills($weeks)->groupBy(QuestionBankClassification::weekField());
 
         $rows      = [];
         $rowNumber = 1; // header was row 1
@@ -197,20 +198,29 @@ final class ParseQuestionsExcel
         $row['question_content_type'] = $contentType;
         $errors = array_merge($errors, self::contentErrors($contentType, $row['question_text']));
 
-        $row['week_id'] = null;
+        $weekField = QuestionBankClassification::weekField();
+        $row[$weekField] = null;
         if ($row['week'] !== null) {
-            $matches = $weeksByName->get($this->normalizeName($row['week']), collect());
+            $week = $this->normalizeName($row['week']);
+            if (FixedTermWeek::enabled() && ctype_digit($week)) {
+                $week = FixedTermWeek::weekLabel((int) $week) ?? '';
+            }
+            $matches = $weeksByName->get($week, collect());
             if ($matches->count() === 1) {
-                $row['week_id'] = $matches->first()->id;
+                $row[$weekField] = $matches->first()->id;
             } else {
-                $errors[] = __('question_import.validation.invalid_week', ['value' => $row['week']]);
+                $errors[] = __(FixedTermWeek::enabled() ? 'question_import.validation.invalid_fixed_week' : 'question_import.validation.invalid_week', ['value' => $row['week']]);
             }
         }
 
         $row['skill_id'] = null;
         if ($row['skill'] !== null) {
-            $matches = $skillsByWeek->get($row['week_id'], collect())
-                ->filter(fn ($skill) => $this->normalizeName($skill->name) === $this->normalizeName($row['skill']));
+            $weekId = $row[$weekField];
+            $skills = $skillsByWeek->get($weekId, collect());
+            if (FixedTermWeek::enabled() && $weekId !== null) {
+                $skills = $skills->concat($skillsByWeek->get('', collect()));
+            }
+            $matches = $skills->filter(fn ($skill) => $this->normalizeName($skill->name) === $this->normalizeName($row['skill']));
             if ($matches->count() === 1) {
                 $row['skill_id'] = $matches->first()->id;
             } else {

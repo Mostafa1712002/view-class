@@ -335,6 +335,15 @@
                 </select>
             </div>
             <div>
+                @if(\App\Support\FixedTermWeek::enabled())
+                    <label for="qb-filter-term_number" class="d-block">@lang('question_banks.col_term')</label>
+                    <select id="qb-filter-term_number" name="term_number" class="form-control" onchange="this.form.submit()">
+                        <option value="">@lang('question_banks.filter_all')</option>
+                        @foreach($terms as $number => $label)
+                            <option value="{{ $number }}" @selected((string)($filters['term_number'] ?? '') === (string)$number)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                @else
                 <label for="qb-filter-semester_id" class="d-block">@lang('question_banks.col_term')</label>
                 <select id="qb-filter-semester_id" name="semester_id" class="form-control" onchange="this.form.submit()">
                     <option value="">@lang('question_banks.filter_all')</option>
@@ -342,6 +351,7 @@
                         <option value="{{ $term->id }}" @selected((string)($filters['semester_id'] ?? '') === (string)$term->id)>{{ $term->name }}{{ $term->academicYear ? ' — '.$term->academicYear->name : '' }}</option>
                     @endforeach
                 </select>
+                @endif
             </div>
             <div>
                 <label for="qb-filter-creator_id" class="d-block">@lang('question_banks.col_creator')</label>
@@ -454,7 +464,7 @@
                             <span class="qb-secondary">{{ $grades[$bank->grade_level] ?? '—' }}</span>
                         </td>
                         <td data-label="@lang('question_banks.col_term')">
-                            <span class="qb-secondary">{{ $bank->term?->name ?: (($bank->metadata['term'] ?? null) ?: '—') }}</span>
+                            <span class="qb-secondary">{{ $bank->termLabel() ?: (\App\Support\FixedTermWeek::enabled() ? '—' : (($bank->metadata['term'] ?? null) ?: '—')) }}</span>
                         </td>
                         <td data-label="@lang('question_banks.col_questions')">
                             <strong>{{ $bank->questions_count ?? '—' }}</strong>

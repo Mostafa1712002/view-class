@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,11 +49,13 @@ class BankQuestion extends Model
         'grade_id',
         'class_id',
         'semester_id',
+        'term_number',
         'passage_id',
         'archived_at',
         'lesson_id',
         'unit_id',
         'week_id',
+        'week_number',
         'skill_id',
         'standard_id',
         'domain_id',
@@ -80,6 +83,8 @@ class BankQuestion extends Model
     ];
 
     protected $casts = [
+        'term_number' => 'integer',
+        'week_number' => 'integer',
         'answer_data' => 'array',
         'metadata' => 'array',
         'difficulty' => 'integer',
@@ -95,13 +100,33 @@ class BankQuestion extends Model
         return $this->belongsTo(QuestionBank::class, 'question_bank_id');
     }
 
+    public function termLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::termLabel($this->term_number)
+            : $this->semester?->name;
+    }
+
     public function semester(): BelongsTo
     {
         return $this->belongsTo(AcademicTerm::class, 'semester_id');
     }
 
+    public function effectiveTermNumber(): ?int
+    {
+        if (! FixedTermWeek::enabled()) {
+            return null;
+        }
+
+        return $this->term_number ?: $this->bank?->term_number;
+    }
+
     public function effectiveTermName(): string
     {
+        if (FixedTermWeek::enabled()) {
+            return FixedTermWeek::termLabel($this->effectiveTermNumber()) ?? '';
+        }
+
         $semester = $this->semester_id ? $this->semester : $this->bank?->term;
 
         return trim($semester?->name ?? '');
@@ -126,6 +151,13 @@ class BankQuestion extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function weekLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::weekLabel($this->week_number)
+            : $this->week?->name;
     }
 
     public function week(): BelongsTo

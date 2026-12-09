@@ -11,6 +11,7 @@ use App\Models\StudyWeek;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\Request;
 
 class ExamQuestionController extends Controller
@@ -189,8 +190,10 @@ class ExamQuestionController extends Controller
      */
     public function bankPicker(Request $request, Exam $exam)
     {
+        $fixed = FixedTermWeek::enabled();
         $banks = $this->matchingBanks($exam)
-            ->with('school:id,name', 'term:id,name')
+            ->with('school:id,name')
+            ->when(! $fixed, fn ($q) => $q->with('term:id,name'))
             ->withCount(['questions' => fn ($q) => $q->where('status', BankQuestion::STATUS_APPROVED)])
             ->when($request->get('q'), fn ($q, $term) => $q->where('name_ar', 'like', '%' . $term . '%'))
             ->when($request->get('tier'), fn ($q, $tier) => match ($tier) {
@@ -207,21 +210,25 @@ class ExamQuestionController extends Controller
         $banks->each(fn ($bank) => $bank->setAttribute('locked', ! $access->canUseBank(auth()->user(), $bank, $schoolId)));
         $ownerLocked = ! $banks->where('is_owner_bank', true)->contains('locked', false);
 
-        $weeksByTerm = StudyWeek::whereIn('academic_term_id', $banks->pluck('semester_id')->filter()->unique())
+        $fixedWeeks = $fixed
+            ? collect(FixedTermWeek::weeks())->map(fn ($name, $number) => (object) ['id' => $number, 'name' => $name])
+            : null;
+        $weeksByTerm = $fixed ? collect() : StudyWeek::whereIn('academic_term_id', $banks->pluck('semester_id')->filter()->unique())
             ->orderBy('sort_order')->get(['id', 'academic_term_id', 'name'])->groupBy('academic_term_id');
+        $weekColumn = $fixed ? 'week_number' : 'week_id';
         $weekCounts = BankQuestion::query()
             ->whereIn('question_bank_id', $banks->modelKeys())
             ->where('status', BankQuestion::STATUS_APPROVED)
-            ->whereNotNull('week_id')
-            ->selectRaw('question_bank_id, week_id, COUNT(*) as total')
-            ->groupBy('question_bank_id', 'week_id')
+            ->whereNotNull($weekColumn)
+            ->select('question_bank_id', $weekColumn)->selectRaw('COUNT(*) as total')
+            ->groupBy('question_bank_id', $weekColumn)
             ->get()->groupBy('question_bank_id')
-            ->map(fn ($counts) => $counts->pluck('total', 'week_id'));
+            ->map(fn ($counts) => $counts->pluck('total', $weekColumn));
 
-        $exam->load('subject:id,name', 'term:id,name');
+        $exam->load($fixed ? ['subject:id,name'] : ['subject:id,name', 'term:id,name']);
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'weeksByTerm', 'weekCounts', 'routePrefix', 'ownerLocked'));
+        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'fixedWeeks', 'weeksByTerm', 'weekCounts', 'routePrefix', 'ownerLocked'));
     }
 
     /**
@@ -230,6 +237,7 @@ class ExamQuestionController extends Controller
      */
     public function addFromBank(Request $request, Exam $exam)
     {
+        $fixed = FixedTermWeek::enabled();
         $data = $request->validate([
             'bank_ids'   => ['required', 'array', 'min:1'],
             'bank_ids.*' => ['integer'],
@@ -242,13 +250,17 @@ class ExamQuestionController extends Controller
                 }
             }],
             'weeks.*'   => ['array'],
-            'weeks.*.*' => ['integer'],
+            'weeks.*.*' => $fixed ? ['integer', 'between:1,19'] : ['integer'],
             'count'      => ['required', 'integer', 'min:1', 'max:200'],
             'easy'       => ['required', 'integer', 'min:0', 'max:100'],
             'medium'     => ['required', 'integer', 'min:0', 'max:100'],
             'hard'       => ['required', 'integer', 'min:0', 'max:100'],
         ], [
             'bank_ids.required' => 'اختر بنكًا واحدًا على الأقل.',
+            ...($fixed ? [
+                'weeks.*.*.integer' => 'اختر أسبوعًا من 1 إلى 19.',
+                'weeks.*.*.between' => 'اختر أسبوعًا من 1 إلى 19.',
+            ] : []),
         ]);
         if ($data['easy'] + $data['medium'] + $data['hard'] !== 100) {
             return back()->withInput()->withErrors(['easy' => 'مجموع نسب المستويات يجب أن يساوي 100%.']);
@@ -265,15 +277,18 @@ class ExamQuestionController extends Controller
         abort_if($banks->isEmpty(), 403, __('question_banks.access_not_granted'));
 
         $chosenWeeks = collect($data['weeks'] ?? []);
-        $weekTerms = StudyWeek::whereIn('id', $chosenWeeks->flatten()->unique())->pluck('academic_term_id', 'id');
+        $weekTerms = $fixed ? null : StudyWeek::whereIn('id', $chosenWeeks->flatten()->unique())->pluck('academic_term_id', 'id');
+        $weekColumn = $fixed ? 'week_number' : 'week_id';
 
         $pool = BankQuestion::query()
-            ->where(function ($query) use ($banks, $chosenWeeks, $weekTerms) {
+            ->where(function ($query) use ($banks, $chosenWeeks, $weekTerms, $weekColumn) {
                 foreach ($banks as $bank) {
-                    $weeks = collect($chosenWeeks->get($bank->id, []))
-                        ->filter(fn ($id) => $bank->semester_id && $weekTerms->get($id) == $bank->semester_id);
+                    $weeks = collect($chosenWeeks->get($bank->id, []));
+                    if ($weekTerms !== null) {
+                        $weeks = $weeks->filter(fn ($id) => $bank->semester_id && $weekTerms->get($id) == $bank->semester_id);
+                    }
                     $query->orWhere(fn ($branch) => $branch->where('question_bank_id', $bank->id)
-                        ->when($weeks->isNotEmpty(), fn ($q) => $q->whereIn('week_id', $weeks)));
+                        ->when($weeks->isNotEmpty(), fn ($q) => $q->whereIn($weekColumn, $weeks)));
                 }
             })
             ->where('status', BankQuestion::STATUS_APPROVED)
@@ -329,20 +344,20 @@ class ExamQuestionController extends Controller
     }
 
     /**
-     * Visible, active banks matching the exam's subject, grade and term.
-     * Subjects and terms are per-school rows, so a general/«الأول بلس» bank from another school is matched
-     * by subject name and term name. A bank that never set a field (legacy/imported) is not excluded by it.
+     * Visible, active banks matching the exam's subject name, grade and, in fixed mode, term number.
      */
     private function matchingBanks(Exam $exam)
     {
         $bankIds = $this->banks->visibleBankIds($this->resolveExamSchool($exam));
         $subjectName = $exam->subject?->name;
+        $termNumber = FixedTermWeek::enabled() ? $exam->term_number : null;
 
         return QuestionBank::query()
             ->whereIn('id', $bankIds ?: [0])
             ->when($subjectName, fn ($q) => $q->where(fn ($w) => $w->whereDoesntHave('subjects')
                 ->orWhereHas('subjects', fn ($s) => $s->where('subjects.name', $subjectName))))
-            ->when($exam->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)));
+            ->when($exam->grade_level, fn ($q, $g) => $q->where(fn ($w) => $w->whereNull('grade_level')->orWhere('grade_level', $g)))
+            ->when($termNumber, fn ($q, $n) => $q->where(fn ($w) => $w->whereNull('term_number')->orWhere('term_number', $n)));
     }
 
     /** Copy bank questions into exam_questions (same mapping as before); returns how many were added. */

@@ -10,6 +10,7 @@ use App\Models\Subject;
 use App\Models\User;
 use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
+use App\Support\FixedTermWeek;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -28,9 +29,11 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                 'school:id,name,name_en',
                 'creator:id,name,username',
                 'members:id',
+            ])
+            ->when(! FixedTermWeek::enabled(), fn (Builder $query) => $query->with([
                 'term:id,name,academic_year_id',
                 'term.academicYear:id,name',
-            ])
+            ]))
             ->withCount('questions');
 
         $search = $filters['q'] ?? null;
@@ -70,8 +73,9 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $query->where('school_id', (int) $filters['school_id']);
         }
 
-        if (! empty($filters['semester_id'])) {
-            $query->where('semester_id', (int) $filters['semester_id']);
+        $termField = FixedTermWeek::enabled() ? 'term_number' : 'semester_id';
+        if (! empty($filters[$termField])) {
+            $query->where($termField, (int) $filters[$termField]);
         }
 
         if (! empty($filters['grade_level'])) {
@@ -315,7 +319,8 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     public function reviewQuestions(array $filters): LengthAwarePaginator
     {
-        $query = $this->reviewableQuestions()->with(['bank.school', 'bank.subjects', 'creator', 'subject', 'semester', 'bank.term']);
+        $query = $this->reviewableQuestions()->with(['bank.school', 'bank.subjects', 'creator', 'subject'])
+            ->when(! FixedTermWeek::enabled(), fn (Builder $query) => $query->with(['semester', 'bank.term']));
 
         if (! empty($filters['school_id'])) {
             $query->whereHas('bank', fn (Builder $bank) => $bank->where('school_id', $filters['school_id']));
@@ -347,11 +352,14 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         }
 
         if (isset($filters['term']) && $filters['term'] !== '') {
-            $termIds = AcademicTerm::pluck('name', 'id')
-                ->filter(fn ($name) => trim($name) === $filters['term'])->keys();
-            $query->where(fn (Builder $questions) => $questions->whereIn('semester_id', $termIds)
-                ->orWhere(fn (Builder $questions) => $questions->whereNull('semester_id')
-                    ->whereHas('bank', fn (Builder $bank) => $bank->whereIn('semester_id', $termIds))));
+            $termField = FixedTermWeek::enabled() ? 'term_number' : 'semester_id';
+            $termValues = FixedTermWeek::enabled()
+                ? [(int) $filters['term']]
+                : AcademicTerm::pluck('name', 'id')->filter(fn ($name) => trim($name) === $filters['term'])->keys();
+
+            $query->where(fn (Builder $questions) => $questions->whereIn($termField, $termValues)
+                ->orWhere(fn (Builder $questions) => $questions->whereNull($termField)
+                    ->whereHas('bank', fn (Builder $bank) => $bank->whereIn($termField, $termValues))));
         }
 
         if (! empty($filters['type'])) {
@@ -433,6 +441,10 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
 
     public function reviewTerms(): Collection
     {
+        if (FixedTermWeek::enabled()) {
+            return collect(FixedTermWeek::terms());
+        }
+
         $questionTerms = $this->reviewableQuestions()->select('semester_id');
         $fallbackBanks = $this->reviewableQuestions()->whereNull('semester_id')->select('question_bank_id');
         $bankTerms = QuestionBank::whereIn('id', $fallbackBanks)->select('semester_id');
@@ -526,7 +538,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                     continue;
                 }
 
-                $copy = $question->replicate();
+                $copy = $question->replicate(['term_number', 'week_number']);
                 $copy->fill($cleared + [
                     'question_bank_id' => $destination->id,
                     'copied_from_question_id' => $question->id,

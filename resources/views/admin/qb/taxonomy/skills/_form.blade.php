@@ -1,4 +1,10 @@
-@php $isEdit = isset($skill) && $skill->exists; @endphp
+@php
+    $isEdit = isset($skill) && $skill->exists;
+    $fixed = \App\Support\FixedTermWeek::enabled();
+    if ($fixed && $isEdit && $skill->term_number === 3) {
+        $semesters[3] = $skill->termLabel();
+    }
+@endphp
 <div class="card"><div class="card-body">
     @if($errors->any())
         <div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>
@@ -19,17 +25,35 @@
         </div>
         <div class="col-md-3">
             <label class="form-label">الفصل الدراسي</label>
+            @if($fixed)
+                <select name="term_number" id="skill-term" class="form-select">
+                    <option value="">— لا شيء —</option>
+                    @foreach($semesters as $number => $label)
+                        <option value="{{ $number }}" @selected((string) old('term_number', $skill->term_number) === (string) $number)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            @else
             <select name="semester_id" id="skill-term" class="form-select" data-weeks-url="{{ url('admin/qb/skills/terms/__ID__/weeks') }}">
                 <option value="">— لا شيء —</option>
                 @foreach($semesters as $t)<option value="{{ $t->id }}" @selected(old('semester_id', $skill->semester_id ?? null) == $t->id)>{{ $t->name }}@if($t->academicYear) — {{ $t->academicYear->name }}@endif</option>@endforeach
             </select>
+            @endif
         </div>
         <div class="col-md-3">
             <label class="form-label">الأسبوع الدراسي</label>
+            @if($fixed)
+                <select name="week_number" id="skill-week" class="form-select">
+                    <option value="">— لا شيء —</option>
+                    @foreach($weeks as $number => $label)
+                        <option value="{{ $number }}" @selected((string) old('week_number', $skill->week_number) === (string) $number)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            @else
             <select name="week_id" id="skill-week" class="form-select">
                 <option value="">— لا شيء —</option>
                 @foreach($weeks as $w)<option value="{{ $w->id }}" @selected(old('week_id', $skill->week_id ?? null) == $w->id)>{{ $w->name }}</option>@endforeach
             </select>
+            @endif
         </div>
         <div class="col-md-6">
             <label class="form-label">اسم المهارة <span class="text-danger">*</span></label>
@@ -65,6 +89,7 @@
     }
     fillGrades(true);
     subject.addEventListener('change', function () { fillGrades(false); });
+    @unless($fixed)
     var term = document.getElementById('skill-term'), week = document.getElementById('skill-week');
     term.addEventListener('change', function () {
         week.innerHTML = '<option value="">— لا شيء —</option>';
@@ -75,5 +100,6 @@
                 d.weeks.forEach(function (w) { var o = document.createElement('option'); o.value = w.id; o.textContent = w.name; week.appendChild(o); });
             });
     });
+    @endunless
 })();
 </script>

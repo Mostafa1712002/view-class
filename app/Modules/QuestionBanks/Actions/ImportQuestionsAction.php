@@ -6,6 +6,7 @@ use App\Models\BankQuestion;
 use App\Models\QuestionImportBatch;
 use App\Models\QuestionImportError;
 use App\Modules\QuestionBanks\Support\QuestionBankClassification;
+use App\Support\FixedTermWeek;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,19 +29,25 @@ final class ImportQuestionsAction
         $failed   = 0;
         $classification = new QuestionBankClassification($batch->bank, $schoolId);
         $weeks = $classification->weeks();
-        $skillsByWeek = $classification->skills($weeks)->groupBy('week_id');
+        $weekField = QuestionBankClassification::weekField();
+        $skillsByWeek = $classification->skills($weeks)->groupBy($weekField);
 
         foreach ($previewRows as $pr) {
             $invalid = ($pr['status'] ?? '') === 'invalid';
-            $weekId = $pr['week_id'] ?? null;
+            $weekId = $pr[$weekField] ?? null;
             $skillId = $pr['skill_id'] ?? null;
             $contentType = $pr['question_content_type'] ?? 'text';
             $errors = $invalid ? ($pr['errors'] ?? []) : ParseQuestionsExcel::contentErrors($contentType, $pr['question_text'] ?? null);
 
-            if (! $invalid && $weekId !== null && ! $weeks->contains('id', $weekId)) {
-                $errors[] = __('question_import.validation.invalid_week', ['value' => $pr['week'] ?? $weekId]);
+            $datedWeek = FixedTermWeek::enabled() && isset($pr['week_id']);
+            if (! $invalid && ($datedWeek || ($weekId !== null && ! $weeks->contains('id', $weekId)))) {
+                $errors[] = __(FixedTermWeek::enabled() ? 'question_import.validation.invalid_fixed_week' : 'question_import.validation.invalid_week', ['value' => $pr['week'] ?? $weekId ?? $pr['week_id']]);
             }
-            if (! $invalid && $skillId !== null && ! $skillsByWeek->get($weekId, collect())->contains('id', $skillId)) {
+            $matchingSkills = $skillsByWeek->get($weekId, collect());
+            if (FixedTermWeek::enabled() && $weekId !== null) {
+                $matchingSkills = $matchingSkills->concat($skillsByWeek->get('', collect()));
+            }
+            if (! $invalid && $skillId !== null && ! $matchingSkills->contains('id', $skillId)) {
                 $errors[] = __('questions.errors.skill_week_mismatch');
             }
             if ($invalid || $errors !== []) {
@@ -56,12 +63,12 @@ final class ImportQuestionsAction
             }
 
             try {
-                DB::transaction(function () use ($pr, $batch, $weekId, $skillId, $contentType) {
+                DB::transaction(function () use ($pr, $batch, $weekField, $weekId, $skillId, $contentType) {
                     BankQuestion::create([
                         'question_bank_id'      => $batch->question_bank_id,
                         'question_code'         => $pr['question_code'] ?? null,
                         'question_content_type' => $contentType,
-                        'week_id'               => $weekId,
+                        $weekField              => $weekId,
                         'skill_id'              => $skillId,
                         'type'                  => $pr['question_type'] ?? 'mcq',
                         'body_ar'               => $pr['question_text'] ?? '',

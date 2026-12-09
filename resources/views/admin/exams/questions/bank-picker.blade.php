@@ -68,7 +68,7 @@
                 {{ $exam->title }} —
                 المادة: {{ $exam->subject?->name ?? '—' }} ·
                 المرحلة الدراسية: {{ $exam->grade_level ? __('question_banks.grades.' . $exam->grade_level) : '—' }} ·
-                الفصل الدراسي: {{ $exam->term?->name ?? '—' }}
+                الفصل الدراسي: {{ $exam->termLabel() ?? '—' }}
             </p>
         </div>
         <a href="{{ route($routePrefix . '.questions.index', $exam) }}" class="btn btn-outline-secondary">
@@ -137,7 +137,7 @@
                                     <tr>
                                         <td><input type="checkbox" name="bank_ids[]" value="{{ $bank->id }}" class="picker-cb" aria-label="{{ $bank->name_ar }}"
                                                    @disabled($bank->locked) @checked(! $bank->locked && in_array($bank->id, (array) old('bank_ids', [])))></td>
-                                        <td>{{ $bank->name_ar }}@if($bank->term){{ ' - '.$bank->term->name }}@endif</td>
+                                        <td>{{ $bank->name_ar }}@if($fixedWeeks !== null ? $bank->termLabel() !== null : $bank->term){{ ' - '.$bank->termLabel() }}@endif</td>
                                         <td><span class="badge {{ $tierBadges[$bank->tier] }}">{{ $tierLabels[$bank->tier] }}</span>@if($bank->locked) <small class="text-muted d-block">غير مصرح — اطلب الوصول من صفحة بنوك الأسئلة</small>@endif</td>
                                         <td>{{ $bank->school?->name ?? '—' }}</td>
                                         <td>{{ $bank->questions_count }}</td>
@@ -154,8 +154,8 @@
 
         @foreach($banks as $bank)
             @php
-                $bankLabel = collect([$bank->name_ar, $bank->term?->name, $tierLabels[$bank->tier] ?? null, $bank->school?->name])->filter()->implode(' - ');
-                $bankWeeks = $weeksByTerm->get($bank->semester_id, collect());
+                $bankLabel = collect([$bank->name_ar, $bank->termLabel(), $tierLabels[$bank->tier] ?? null, $bank->school?->name])->filter()->implode(' - ');
+                $bankWeeks = $fixedWeeks ?? $weeksByTerm->get($bank->semester_id, collect());
                 $counts = $weekCounts->get($bank->id, collect());
             @endphp
             <section class="bank-week-section mb-3" id="bank-weeks-{{ $bank->id }}" hidden

@@ -1,5 +1,9 @@
 @php
-    $showSkill = $weeks->contains('id', $selectedWeek);
+    $fixedWeeks = \App\Support\FixedTermWeek::enabled();
+    $showSkill = $fixedWeeks || $weeks->contains('id', $selectedWeek);
+    $matchingSkills = $fixedWeeks
+        ? $skills->filter(fn ($item) => $item->{$weekField} === null || (string) $item->{$weekField} === (string) $selectedWeek)
+        : $skills->where('week_id', $selectedWeek);
 @endphp
 <div class="{{ $columnClass }}">
     <label class="form-label" for="{{ $skillId }}">{{ $label }}</label>
@@ -7,7 +11,7 @@
             data-skills='@json($skills)' @disabled(! $showSkill)>
         <option value="">{{ $showSkill ? $placeholder : 'اختر الأسبوع أولاً' }}</option>
         @if($showSkill)
-            @foreach($skills->where('week_id', $selectedWeek) as $item)
+            @foreach($matchingSkills as $item)
                 <option value="{{ $item->id }}" @selected((string) $selectedSkill === (string) $item->id)>{{ $item->name }}</option>
             @endforeach
         @endif
@@ -19,16 +23,18 @@
     var week = document.getElementById(@json($weekId));
     var skill = document.getElementById(@json($skillId));
     var skills = JSON.parse(skill.dataset.skills);
+    var fixedWeeks = @json($fixedWeeks);
+    var weekField = @json($weekField);
 
     week.addEventListener('change', function () {
         var selected = skill.value;
         skill.replaceChildren();
-        skill.disabled = !week.value;
-        skill.add(new Option(week.value ? @json($placeholder) : 'اختر الأسبوع أولاً', ''));
-        if (!week.value) return;
+        skill.disabled = !fixedWeeks && !week.value;
+        skill.add(new Option(skill.disabled ? 'اختر الأسبوع أولاً' : @json($placeholder), ''));
+        if (skill.disabled) return;
 
         skills.forEach(function (item) {
-            if (String(item.week_id) === week.value) {
+            if (String(item[weekField]) === week.value || (fixedWeeks && item[weekField] === null)) {
                 skill.add(new Option(item.name, item.id, false, String(item.id) === selected));
             }
         });

@@ -10,6 +10,7 @@ use App\Modules\QuestionBankCore\Models\SkillImportBatch;
 use App\Modules\QuestionBankCore\Repositories\Contracts\SkillRepository;
 use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -40,12 +41,15 @@ class SkillController extends Controller
         abort_unless(auth()->user()->canDo('skills.view'), 403);
 
         $schoolId = $this->scopedSchoolId();
+        $fixed = FixedTermWeek::enabled();
+        $termField = $fixed ? 'term_number' : 'semester_id';
+        $weekField = $fixed ? 'week_number' : 'week_id';
         $filters = [
             'q'           => trim((string) $request->get('q', '')),
             'subject_id'  => $request->get('subject_id'),
             'grade_level' => $request->get('grade_level'),
-            'semester_id' => $request->get('semester_id'),
-            'week_id'     => $request->get('week_id'),
+            $termField    => $request->get($termField),
+            $weekField    => $request->get($weekField),
             'status'      => $request->get('status'),
         ];
 
@@ -56,10 +60,10 @@ class SkillController extends Controller
             'skills'    => $this->skills->paginateForAdmin($schoolId, $filters),
             'filters'   => $filters,
             'subjects'  => $subjects,
-            'semesters' => $this->termsInScope($schoolId),
+            'semesters' => $fixed ? FixedTermWeek::terms() : $this->termsInScope($schoolId),
             'grades'    => $grades,
             'subjectGrades' => $subjects->mapWithKeys(fn ($subject) => [$subject->id => $this->gradesFor($subject)]),
-            'weeks'     => $this->weeksFor((int) $filters['semester_id'] ?: null, $schoolId),
+            'weeks'     => $fixed ? FixedTermWeek::weeks() : $this->weeksFor((int) $filters['semester_id'] ?: null, $schoolId),
         ]);
     }
 
@@ -151,7 +155,9 @@ class SkillController extends Controller
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'B8860B']],
         ]);
-        $sample = ['قراءة الكلمات', 'اللغة العربية', '1', 'الفصل الأول', 'الأسبوع الأول', 'active'];
+        $sample = FixedTermWeek::enabled()
+            ? ['قراءة الكلمات', 'اللغة العربية', '1', FixedTermWeek::termLabel(1), FixedTermWeek::weekLabel(1), 'active']
+            : ['قراءة الكلمات', 'اللغة العربية', '1', 'الفصل الأول', 'الأسبوع الأول', 'active'];
         foreach ($sample as $i => $v) {
             $col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1);
             $sheet->setCellValueExplicit($col.'2', (string) $v, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
@@ -217,9 +223,13 @@ class SkillController extends Controller
 
         $now = now();
         $insert = [];
+        $fixed = FixedTermWeek::enabled();
         foreach ($rows as $row) {
             if (($row['status'] ?? null) !== 'valid' || empty($row['payload'])) {
                 continue;
+            }
+            if (array_key_exists('semester_id', $row['payload']) === $fixed) {
+                return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
             }
             $insert[] = array_merge($row['payload'], ['created_at' => $now, 'updated_at' => $now]);
         }
@@ -278,19 +288,34 @@ class SkillController extends Controller
 
     private function validateSkill(Request $request, ?\App\Modules\QuestionBankCore\Models\Skill $existing = null): array
     {
-        $schoolId = $this->scopedSchoolId();
-        $termIds = $this->termsInScope($schoolId)->pluck('id')->all();
+        $fixed = FixedTermWeek::enabled();
+        $termField = $fixed ? 'term_number' : 'semester_id';
+        $weekField = $fixed ? 'week_number' : 'week_id';
+        if ($fixed) {
+            $termIds = array_keys(FixedTermWeek::terms());
+            if ($existing?->term_number !== null) {
+                $termIds[] = $existing->term_number;
+            }
+        } else {
+            $termIds = $this->termsInScope($this->scopedSchoolId())->pluck('id')->all();
+        }
 
         $data = $request->validate([
             'name'        => ['required', 'string', 'max:255'],
             'subject_id'  => ['nullable', 'integer', 'exists:subjects,id'],
             'grade_level' => ['nullable', 'integer', 'min:1', 'max:12'],
-            'semester_id' => ['nullable', 'integer', Rule::in($termIds)],
-            'week_id'     => ['nullable', 'integer', Rule::exists('study_weeks', 'id')->where('academic_term_id', (int) $request->input('semester_id'))],
+            $termField    => ['nullable', 'integer', Rule::in($termIds)],
+            $weekField    => $fixed
+                ? ['nullable', 'integer', 'between:1,19']
+                : ['nullable', 'integer', Rule::exists('study_weeks', 'id')->where('academic_term_id', (int) $request->input('semester_id'))],
             'status'      => ['required', 'in:active,inactive'],
         ], [
             'semester_id.in'  => 'الفصل الدراسي خارج نطاقك.',
             'week_id.exists'  => 'الأسبوع المختار لا يتبع الفصل الدراسي المختار.',
+            'term_number.integer' => 'الفصل الدراسي المختار غير صالح.',
+            'term_number.in' => 'الفصل الدراسي المختار غير صالح.',
+            'week_number.integer' => 'الأسبوع الدراسي يجب أن يكون رقمًا من 1 إلى 19.',
+            'week_number.between' => 'الأسبوع الدراسي يجب أن يكون رقمًا من 1 إلى 19.',
         ]);
 
         // The grade must be one of the chosen subject's linked grades (an unchanged legacy value is tolerated on edit).
@@ -303,8 +328,11 @@ class SkillController extends Controller
         }
 
         // A cleared select must be written as NULL (the repository update keeps whatever is passed).
-        foreach (['subject_id', 'grade_level', 'semester_id', 'week_id'] as $k) {
+        foreach (['subject_id', 'grade_level', $termField, $weekField] as $k) {
             $data[$k] = $data[$k] ?? null;
+        }
+        if ($fixed) {
+            $data['semester_id'] = $data['week_id'] = null;
         }
 
         return $data;
@@ -312,12 +340,14 @@ class SkillController extends Controller
 
     private function formData(?int $schoolId, \App\Modules\QuestionBankCore\Models\Skill $skill): array
     {
+        $fixed = FixedTermWeek::enabled();
+
         return [
             'skill'     => $skill,
             'subjects'  => $this->scope->subjectsForSchool($schoolId),
-            'semesters' => $this->termsInScope($schoolId),
+            'semesters' => $fixed ? FixedTermWeek::terms() : $this->termsInScope($schoolId),
             'grades'    => __('question_banks.grades'),
-            'weeks'     => $this->weeksFor((int) old('semester_id', $skill->semester_id) ?: null, $schoolId),
+            'weeks'     => $fixed ? FixedTermWeek::weeks() : $this->weeksFor((int) old('semester_id', $skill->semester_id) ?: null, $schoolId),
             'subjectGrades' => $this->scope->subjectsForSchool($schoolId)->mapWithKeys(fn ($s) => [$s->id => $this->gradesFor($s)]),
         ];
     }

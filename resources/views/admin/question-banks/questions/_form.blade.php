@@ -87,7 +87,7 @@
             <input type="number" step="0.25" min="0" max="9999" name="points" class="form-control"
                    value="{{ old('points', $question->points ?? 1) }}" required>
         </div>
-        @if(! $bank->semester_id)
+        @if(! \App\Support\FixedTermWeek::enabled() && ! $bank->semester_id)
             <div class="col-md-8 col-12">
                 <div class="alert alert-warning mb-0">حدّد الفصل الدراسي للبنك أولًا لاختيار الأسبوع والمهارة.
                     <a href="{{ route('admin.question-banks.edit', $bank->id) }}">تعديل البنك</a></div>
@@ -95,18 +95,18 @@
         @else
             <div class="col-lg-3 col-md-4 col-12">
                 <label class="form-label" for="q-week">@lang('questions.filters.week')</label>
-                <select name="week_id" id="q-week" class="custom-select @error('week_id') is-invalid @enderror">
+                <select name="{{ $weekField }}" id="q-week" class="custom-select @error($weekField) is-invalid @enderror">
                     <option value="">لا شيء</option>
                     @foreach($weeks as $w)
-                        <option value="{{ $w->id }}" @selected((string) old('week_id', $question->week_id) === (string) $w->id)>{{ $w->name }}</option>
+                        <option value="{{ $w->id }}" @selected((string) old($weekField, $question->{$weekField}) === (string) $w->id)>{{ $w->name }}</option>
                     @endforeach
                 </select>
-                @error('week_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                @error($weekField)<div class="invalid-feedback">{{ $message }}</div>@enderror
             </div>
             @include('admin.question-banks.questions._skill_select', [
                 'weekId' => 'q-week',
                 'skillId' => 'q-skill',
-                'selectedWeek' => old('week_id', $question->week_id),
+                'selectedWeek' => old($weekField, $question->{$weekField}),
                 'selectedSkill' => old('skill_id', $question->skill_id),
                 'columnClass' => 'col-lg-3 col-md-4 col-12',
                 'selectClass' => $errors->has('skill_id') ? 'is-invalid' : '',

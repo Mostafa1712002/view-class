@@ -4,6 +4,7 @@ namespace App\Modules\QuestionBankCore\Repositories;
 
 use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBankCore\Repositories\Contracts\SkillRepository;
+use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -30,13 +31,17 @@ class EloquentSkillRepository implements SkillRepository
 
     public function paginateForAdmin(?int $schoolId, array $filters, int $perPage = 20): \Illuminate\Contracts\Pagination\LengthAwarePaginator
     {
+        $fixed = FixedTermWeek::enabled();
+        $termField = $fixed ? 'term_number' : 'semester_id';
+        $weekField = $fixed ? 'week_number' : 'week_id';
+
         return $this->scopedQuery($schoolId)
-            ->with(['subject:id,name', 'semester:id,name', 'week:id,name', 'lesson:id,name_ar'])
+            ->with($fixed ? ['subject:id,name', 'lesson:id,name_ar'] : ['subject:id,name', 'semester:id,name', 'week:id,name', 'lesson:id,name_ar'])
             ->when($filters['q'] ?? null, fn (Builder $q, $term) => $q->where('name', 'like', "%{$term}%"))
             ->when($filters['subject_id'] ?? null, fn (Builder $q, $v) => $q->where('subject_id', $v))
             ->when($filters['grade_level'] ?? null, fn (Builder $q, $v) => $q->where('grade_level', $v))
-            ->when($filters['semester_id'] ?? null, fn (Builder $q, $v) => $q->where('semester_id', $v))
-            ->when($filters['week_id'] ?? null, fn (Builder $q, $v) => $q->where('week_id', $v))
+            ->when($filters[$termField] ?? null, fn (Builder $q, $v) => $q->where($termField, $v))
+            ->when($filters[$weekField] ?? null, fn (Builder $q, $v) => $q->where($weekField, $v))
             ->when($filters['skill_type'] ?? null, fn (Builder $q, $v) => $q->where('skill_type', $v))
             ->when(($filters['status'] ?? null), fn (Builder $q, $v) => $q->where('status', $v))
             ->orderByDesc('id')

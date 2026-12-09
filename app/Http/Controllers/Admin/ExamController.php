@@ -16,14 +16,22 @@ use App\Models\AcademicYear;
 use App\Models\AcademicTerm;
 use App\Models\Section;
 use App\Models\User;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ExamController extends Controller
 {
     use HasSchoolScope, ResolvesTeacherStudents;
+
+    private const FIXED_TERM_MESSAGES = [
+        'term_number.required' => 'اختر الفصل الدراسي.',
+        'term_number.integer' => 'اختر الفصل الدراسي من القائمة.',
+        'term_number.in' => 'اختر الفصل الدراسي من القائمة.',
+    ];
 
     /**
      * Route-name prefix for links/redirects — teacher.exams when reached under
@@ -206,7 +214,7 @@ class ExamController extends Controller
             Subject::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(),
             ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))->orderBy('name')->get(),
             // Terms of the school's academic years — same source as the question-bank term select.
-            AcademicTerm::with('academicYear:id,name')
+            FixedTermWeek::enabled() ? FixedTermWeek::terms() : AcademicTerm::with('academicYear:id,name')
                 ->forSchool($schoolId)
                 ->orderBy('academic_year_id', 'desc')->orderBy('sort_order')->get(),
         ];
@@ -222,8 +230,24 @@ class ExamController extends Controller
         return [
             'subject_id' => ['required', Rule::exists('subjects', 'id')->where('school_id', $schoolId)],
             'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all())],
-            'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id'))],
+            ...(! FixedTermWeek::enabled() ? [
+                'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id'))],
+            ] : []),
         ];
+    }
+
+    private function termRules(?Exam $exam = null): array
+    {
+        if (! FixedTermWeek::enabled()) {
+            return ['semester_id' => 'required|exists:academic_terms,id'];
+        }
+
+        $terms = array_keys(FixedTermWeek::terms());
+        if ($exam?->term_number === 3) {
+            $terms[] = 3;
+        }
+
+        return ['term_number' => ['required', 'integer', Rule::in($terms)]];
     }
 
     /** A super-admin may open an exam of another school than the header one — keep that exam's own school. */
@@ -252,12 +276,13 @@ class ExamController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $request->validate($this->schoolRules($this->scopedSchoolId()) + [
+        $schoolId = $this->scopedSchoolId();
+        $validated = $request->validate($this->schoolRules($schoolId) + [
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
             'grade_level' => 'required|integer|min:1|max:12',
-            'semester_id' => 'required|exists:academic_terms,id',
+            ...$this->termRules(),
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
             'total_marks' => 'required|numeric|min:1',
@@ -273,10 +298,20 @@ class ExamController extends Controller
             'target_mode' => 'nullable|in:class,students',
             'student_ids' => 'nullable|array',
             'student_ids.*' => 'integer',
-        ]);
+        ], self::FIXED_TERM_MESSAGES);
         $studentIds = $this->resolveTargetStudents($request, (int) $validated['class_id']);
         unset($validated['target_mode'], $validated['student_ids']);
-        $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
+        if (FixedTermWeek::enabled()) {
+            $schoolId ??= ClassRoom::find($validated['class_id'])?->section?->school_id;
+            $year = $schoolId === null ? null : AcademicYear::currentForSchool($schoolId);
+            if ($year === null) {
+                throw ValidationException::withMessages(['term_number' => 'لا يوجد عام دراسي حالي لهذه المدرسة.']);
+            }
+            $validated['academic_year_id'] = $year->id;
+            $validated['semester_id'] = null;
+        } else {
+            $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
+        }
 
         $validated['teacher_id'] = Auth::id();
         $validated['shuffle_questions'] = $request->boolean('shuffle_questions');
@@ -339,7 +374,7 @@ class ExamController extends Controller
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
             'grade_level' => 'required|integer|min:1|max:12',
-            'semester_id' => 'required|exists:academic_terms,id',
+            ...$this->termRules($exam),
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
             'total_marks' => 'required|numeric|min:1',
@@ -355,10 +390,14 @@ class ExamController extends Controller
             'target_mode' => 'nullable|in:class,students',
             'student_ids' => 'nullable|array',
             'student_ids.*' => 'integer',
-        ]);
+        ], self::FIXED_TERM_MESSAGES);
         $studentIds = $this->resolveTargetStudents($request, (int) $validated['class_id']);
         unset($validated['target_mode'], $validated['student_ids']);
-        $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
+        if (FixedTermWeek::enabled()) {
+            $validated['semester_id'] = null;
+        } else {
+            $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
+        }
 
         $validated['shuffle_questions'] = $request->boolean('shuffle_questions');
         $validated['shuffle_answers'] = $request->boolean('shuffle_answers');

@@ -5,6 +5,7 @@
 @php
     $valid = collect($rows)->where('status','valid')->count();
     $invalid = count($rows) - $valid;
+    $fixed = \App\Support\FixedTermWeek::enabled();
 @endphp
 <div class="content-header row"><div class="content-header-left col-12 mb-2">
     <h2 class="content-header-title mb-0">معاينة استيراد المهارات</h2>
@@ -42,8 +43,13 @@
                         <td>{{ $r['raw']['skill_name'] ?? '' }}</td>
                         <td>{{ $r['raw']['subject'] ?? '' }}</td>
                         <td>{{ $r['raw']['grade'] ?? '' }}</td>
-                        <td>{{ $r['raw']['semester'] ?? '' }}</td>
-                        <td>{{ $r['raw']['week'] ?? '' }}</td>
+                        @if($fixed && $r['status'] === 'valid')
+                            <td>{{ \App\Support\FixedTermWeek::termLabel($r['payload']['term_number']) }}</td>
+                            <td>{{ \App\Support\FixedTermWeek::weekLabel($r['payload']['week_number']) }}</td>
+                        @else
+                            <td>{{ $r['raw']['semester'] ?? '' }}</td>
+                            <td>{{ $r['raw']['week'] ?? '' }}</td>
+                        @endif
                         <td>{{ $r['raw']['status'] ?? '' }}</td>
                         <td class="text-danger">{{ implode(' / ', $r['errors'] ?? []) }}</td>
                     </tr>
