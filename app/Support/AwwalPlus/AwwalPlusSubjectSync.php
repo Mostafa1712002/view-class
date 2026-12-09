@@ -58,7 +58,9 @@ final class AwwalPlusSubjectSync
             } elseif (isset($previous['skills'])) {
                 $summary['skills'] = $previous['skills'];
             }
-            if (! isset($counts['questions']) && isset($previous['questions'])) {
+            if (isset($counts['questions'])) {
+                $summary['questions']['time'] = $summary['time'];
+            } elseif (isset($previous['questions'])) {
                 $summary['questions'] = $previous['questions'];
             }
             Cache::forever(self::LAST_RUN_KEY, $summary);

@@ -59,7 +59,30 @@ final class AwwalPlusQuestionSync
 
     public function syncLocal(int $id): array
     {
-        return Arr::except($this->syncCopy($id), 'counts');
+        $result = Arr::except($this->syncCopy($id), 'counts');
+        // The after-commit hook runs before the redirect. Keep its warnings on this request.
+        if (($result['status'] === 'failed' || ($result['reason'] ?? null) === 'kept_in_plus') && request()->route() !== null) {
+            $results = request()->attributes->get(self::class, []);
+            $results[$id] = $result;
+            request()->attributes->set(self::class, $results);
+        }
+
+        return $result;
+    }
+
+    public static function localWarning(?int $id = null): ?string
+    {
+        $results = request()->attributes->get(self::class, []);
+        $messages = [];
+        foreach ($id === null ? $results : Arr::only($results, [$id]) as $result) {
+            if ($result['status'] === 'failed') {
+                $messages[] = $result['message'];
+            } elseif (($result['reason'] ?? null) === 'kept_in_plus') {
+                $messages[] = __('question_banks.awwal_plus_sync.kept_warning', ['reason' => $result['detail']]);
+            }
+        }
+
+        return $messages === [] ? null : implode(' ', array_unique($messages));
     }
 
     private function syncCopy(int $id, ?array $conflict = null): array
@@ -90,7 +113,7 @@ final class AwwalPlusQuestionSync
                     return ['status' => 'local_only', 'reason' => 'copy_changed'];
                 }
                 $link = $links->get($local->external_id);
-                $reason = $this->ineligibleReason($local);
+                $reason = self::localOnlyReason($local);
                 if ($reason === null) {
                     return $this->push($local, $links, $conflict);
                 }
@@ -135,15 +158,15 @@ final class AwwalPlusQuestionSync
         return $banks->where('external_platform', self::PLATFORM)->whereNotNull('external_id');
     }
 
-    private function ineligibleReason(BankQuestion $copy): ?string
+    public static function localOnlyReason(BankQuestion $copy): ?string
     {
         return match (true) {
-            $copy->bank?->external_platform !== self::PLATFORM || $copy->bank->external_id === null => 'not_keyed',
+            ! $copy->bank?->isKeyedToAwwalPlus() => 'not_keyed',
             $copy->trashed() => 'deleted',
             $copy->status !== BankQuestion::STATUS_APPROVED => 'not_approved',
             ! in_array($copy->type, ['mcq', 'true_false'], true) => 'unsupported_type',
             $copy->passage_id !== null => 'passage',
-            $copy->answers()->whereNotNull('answer_image')->exists() => 'answer_image',
+            $copy->has_answer_images ?? $copy->answers()->whereNotNull('answer_image')->exists() => 'answer_image',
             default => null,
         };
     }
@@ -344,7 +367,8 @@ final class AwwalPlusQuestionSync
             (clone $copies)->whereKey($copy->id)->toBase()->update(['sync_status' => 'deleted_here', 'sync_error' => null]);
         }
         if (in_array($link?->status, ['kept_in_plus', 'deleted_here', 'deleted_in_plus'], true)) {
-            return ['status' => 'local_only', 'reason' => $link->status];
+            return ['status' => 'local_only', 'reason' => $link->status]
+                + ($link->status === 'kept_in_plus' ? ['detail' => $link->reason] : []);
         }
         // A locking read also sees sibling saves committed while this transaction waited for the link.
         $sibling = (clone $copies)->whereNull('deleted_at')->where('status', BankQuestion::STATUS_APPROVED)
@@ -379,7 +403,9 @@ final class AwwalPlusQuestionSync
         ]], ['plus_id'], ['status', 'reason', 'updated_at']);
         $copies->where('sync_status', 'deleted_here')->toBase()->update(['sync_error' => $error]);
 
-        return $error === null ? ['status' => 'local_only', 'reason' => $status] : ['status' => 'failed', 'message' => $error];
+        return $error === null
+            ? ['status' => 'local_only', 'reason' => $status] + ($usage === [] ? [] : ['detail' => $reason])
+            : ['status' => 'failed', 'message' => $error];
     }
 
     private function deleteUnusedQuestion(Connection $plus, int $id): array
@@ -548,7 +574,7 @@ final class AwwalPlusQuestionSync
         $local = $failed->sortByDesc(fn (BankQuestion $copy) => $copy->getRawOriginal('updated_at'))->first();
         $localTime = CarbonImmutable::parse($local->getRawOriginal('updated_at'), config('app.timezone'));
         $plusTime = $row->updated_at === null ? null : CarbonImmutable::parse($row->updated_at, 'UTC');
-        $localWins = ($plusTime === null || $localTime->gt($plusTime)) && $this->ineligibleReason($local) === null;
+        $localWins = ($plusTime === null || $localTime->gt($plusTime)) && self::localOnlyReason($local) === null;
         if ($localWins) {
             $pushes[$local->id] = ['plus_id' => $row->id, 'hash' => $hash, 'updated_at' => $row->updated_at];
         }

@@ -254,6 +254,31 @@ final class AwwalPlusQuestionPushTest extends TestCase
         $this->assertDatabaseEmpty('questions', 'awwal_plus');
     }
 
+    public function test_plus_text_edit_refreshes_both_grade_copies_without_archiving_them(): void
+    {
+        $subject = $this->readySubject();
+        // Keep the copy IDs distinct from the target bank IDs.
+        $ungraded = $this->bank($subject, grade: null);
+        for ($i = 0; $i < 3; $i++) {
+            $this->local($ungraded, ['type' => 'essay']);
+        }
+        $id = $this->question($subject->external_id, ['updated_at' => '2026-12-09 09:00:00'], [11, 12]);
+        $this->import();
+        $copies = BankQuestion::with('bank')->where('external_id', $id)->orderBy('id')->get();
+        $this->assertSame([1, 7], $copies->pluck('bank.grade_level')->sort()->values()->all());
+
+        $this->plus()->table('questions')->where('id', $id)->update([
+            'question_text' => '["النص المحدّث"]',
+            'updated_at' => '2026-12-09 10:00:00',
+        ]);
+        $this->pullQuestions();
+
+        foreach ($copies as $copy) {
+            $copy->refresh();
+            $this->assertSame(['approved', 'linked', 'النص المحدّث'], [$copy->status, $copy->sync_status, $copy->body_ar]);
+        }
+    }
+
     public function test_pull_refreshes_creates_moves_restores_and_archives_copies_without_echoing(): void
     {
         $subject = $this->readySubject();

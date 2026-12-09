@@ -422,8 +422,48 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
     private function reviewDestinationQuery(): Builder
     {
         return QuestionBank::query()->where('is_owner_bank', true)->where('is_library', false)
+            ->when(config('awwal_plus.sync'), fn (Builder $bank) => $bank
+                ->where('external_platform', QuestionBank::SOURCE_AWWAL_PLUS)->whereNotNull('external_id'))
             ->where(fn (Builder $bank) => $bank->whereNull('category_type')
                 ->orWhere('category_type', '!=', QuestionBank::CATEGORY_SPECIAL_PROGRAM));
+    }
+
+    public function awwalPlusQuestionCounts(): array
+    {
+        $counts = ['status' => [], 'reason' => [], 'issue' => []];
+        DB::table('awwal_plus_questions')->select('id', 'status', 'reason', 'issues')
+            ->eachById(function ($link) use (&$counts) {
+                $counts['status'][$link->status] = ($counts['status'][$link->status] ?? 0) + 1;
+                if ($link->status === 'excluded' && $link->reason !== null) {
+                    $counts['reason'][$link->reason] = ($counts['reason'][$link->reason] ?? 0) + 1;
+                }
+                foreach (array_unique(json_decode($link->issues ?? '[]', true) ?? []) as $issue) {
+                    $counts['issue'][$issue] = ($counts['issue'][$issue] ?? 0) + 1;
+                }
+            });
+
+        return $counts;
+    }
+
+    public function paginateAwwalPlusQuestions(array $filters): LengthAwarePaginator
+    {
+        $links = DB::table('awwal_plus_questions')
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['reason'] ?? null, fn ($query, $reason) => $query->where('status', 'excluded')->where('reason', $reason))
+            ->when($filters['issue'] ?? null, fn ($query, $issue) => $query->whereJsonContains('issues', $issue))
+            ->orderBy('plus_id')->paginate(50, ['plus_id', 'status', 'reason', 'issues', 'synced_at'])
+            ->withQueryString();
+        $copies = BankQuestion::withTrashed()->with('bank:id,name_ar,name_en')
+            ->where('external_platform', QuestionBank::SOURCE_AWWAL_PLUS)
+            ->whereIn('external_id', $links->pluck('plus_id')->map(fn ($id) => (string) $id))
+            ->get(['id', 'question_bank_id', 'external_id'])->groupBy('external_id');
+
+        return $links->through(function ($link) use ($copies) {
+            $link->issues = json_decode($link->issues ?? '[]', true) ?? [];
+            $link->copies = $copies->get($link->plus_id, collect());
+
+            return $link;
+        });
     }
 
     public function settingsSchools(): Collection

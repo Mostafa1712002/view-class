@@ -304,9 +304,10 @@ class QuestionBankController extends Controller
 
         $data = $this->validateBank($request, $bank);
         $termField = $this->termField();
+        $locked = config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus();
 
         // «الأول بلس» owner tier: super-admin only; persisted as a public bank flagged is_owner_bank.
-        $wantsOwner = ($data['visibility'] === 'owner');
+        $wantsOwner = ($data['visibility'] ?? null) === 'owner';
         if ($wantsOwner) {
             if (! (auth()->user()?->isSuperAdmin() ?? false)) {
                 abort(403, __('question_banks.error_general_forbidden'));
@@ -316,28 +317,33 @@ class QuestionBankController extends Controller
         }
 
         // Only super-admin or school-admin can update/change a general bank.
-        $becomingPublic = $data['visibility'] === 'public';
+        $becomingPublic = ($data['visibility'] ?? $bank->visibility) === 'public';
         if ($becomingPublic && ! $this->canManageGeneralBanks()) {
             abort(403, __('question_banks.error_general_forbidden'));
         }
 
         $subjectIds = ! empty($data['subject_id']) ? [(int) $data['subject_id']] : null;
         $memberRoles = $this->memberRolesFromRequest($data);
-        $schoolIds = $becomingPublic ? ($data['school_ids'] ?? []) : [];
+        $schoolIds = $locked && $bank->is_owner_bank ? null : ($becomingPublic ? ($data['school_ids'] ?? []) : []);
 
-        $this->banks->update($bank, [
+        $payload = [
             'name_ar' => $data['name_ar'],
             'name_en' => $data['name_en'] ?? null,
             'description' => $data['description'] ?? null,
-            'visibility' => $data['visibility'],
             'status' => $data['status'],
-            'grade_level' => $data['grade_level'] ?? null,
-            $termField => $data[$termField] ?? null,
-            'is_owner_bank' => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
-        ], $subjectIds, $memberRoles, $schoolIds);
+        ];
+        if (! $locked) {
+            $payload += [
+                'visibility' => $data['visibility'],
+                'grade_level' => $data['grade_level'] ?? null,
+                $termField => $data[$termField] ?? null,
+                'is_owner_bank' => (auth()->user()?->isSuperAdmin() ?? false) && (bool) ($data['is_owner_bank'] ?? false),
+            ];
+        }
+        $this->banks->update($bank, $payload, $subjectIds, $memberRoles, $schoolIds);
 
         // The repository drops nulls, so clearing the term needs an explicit write.
-        if (! FixedTermWeek::enabled() && empty($data['semester_id'])) {
+        if (! $locked && ! FixedTermWeek::enabled() && empty($data['semester_id'])) {
             $bank->forceFill(['semester_id' => null])->save();
         }
 
@@ -519,6 +525,11 @@ class QuestionBankController extends Controller
                 ->where('is_owner_bank', false)->findOrFail($id);
         abort_unless((new AwwalPlusAccess)->canDeleteBank($user, $bank), 403, __('common.unauthorized'));
 
+        if (config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus()) {
+            return redirect()->route('admin.question-banks.index', ['tab' => 'owner'])
+                ->with('error', __('question_banks.awwal_plus_sync.bank_delete_forbidden'));
+        }
+
         $this->banks->delete($bank);
 
         return redirect()
@@ -554,16 +565,17 @@ class QuestionBankController extends Controller
 
     private function validateBank(Request $request, ?QuestionBank $bank = null): array
     {
+        $locked = config('awwal_plus.sync') && $bank?->isKeyedToAwwalPlus();
         $data = $request->validate([
             'name_ar'                 => ['nullable', 'string', 'max:255'],
             'name_en'                 => ['nullable', 'string', 'max:255'],
             'description'             => ['nullable', 'string', 'max:1000'],
-            'visibility'              => ['required', 'in:public,private,owner'],
-            'is_owner_bank'           => ['nullable', 'boolean'],
+            'visibility'              => $locked ? ['exclude'] : ['required', 'in:public,private,owner'],
+            'is_owner_bank'           => $locked ? ['exclude'] : ['nullable', 'boolean'],
             'status'                  => ['required', 'in:active,inactive,under_review,archived'],
-            'grade_level'             => ['required', 'integer', 'min:1', 'max:12'],
-            $this->termField()         => ['required', 'integer', $this->termRule($bank)],
-            'subject_id'              => ['required', 'integer', 'exists:subjects,id'],
+            'grade_level'             => $locked ? ['exclude'] : ['required', 'integer', 'min:1', 'max:12'],
+            $this->termField()         => $locked ? ['exclude'] : ['required', 'integer', $this->termRule($bank)],
+            'subject_id'              => $locked ? ['exclude'] : ['required', 'integer', 'exists:subjects,id'],
             'viewer_ids'              => ['nullable', 'array'],
             'viewer_ids.*'            => ['integer', Rule::in($this->memberCandidateIds())],
             'editor_ids'              => ['nullable', 'array'],

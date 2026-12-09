@@ -7,6 +7,7 @@ use App\Models\BankQuestion;
 use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
+use App\Support\AwwalPlus\AwwalPlusQuestionSync;
 use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -98,6 +99,11 @@ final class AwwalPlusReviewController extends Controller
             $messages[] = __('question_banks.awwal_plus_review.skipped_passages', ['passage' => $result['passages']]);
         }
 
-        return back()->with('success', implode(' ', $messages));
+        $response = back()->with('success', implode(' ', $messages));
+        if (config('awwal_plus.sync') && ($warning = AwwalPlusQuestionSync::localWarning())) {
+            $response->with('warning', $warning);
+        }
+
+        return $response;
     }
 }

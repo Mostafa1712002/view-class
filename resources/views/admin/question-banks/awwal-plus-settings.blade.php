@@ -18,6 +18,10 @@
 
 <div class="content-body">
 
+    @if(config('awwal_plus.sync'))
+        <a class="btn btn-outline-primary mb-3" href="{{ route('admin.question-banks.awwal-plus-sync') }}">@lang('question_banks.awwal_plus_sync.title')</a>
+    @endif
+
     <div class="card mb-3">
         <div class="card-body">
             <h4 class="card-title">@lang('question_banks.awwal_plus_settings.schools')</h4>

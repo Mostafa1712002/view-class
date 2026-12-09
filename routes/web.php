@@ -534,6 +534,8 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::get('question-banks/awwal-plus-settings', [\App\Modules\QuestionBanks\Controllers\AwwalPlusSettingsController::class, 'index'])->name('question-banks.awwal-plus-settings');
     Route::put('question-banks/awwal-plus-settings/schools', [\App\Modules\QuestionBanks\Controllers\AwwalPlusSettingsController::class, 'schools'])->name('question-banks.awwal-plus-settings.schools');
     Route::put('question-banks/awwal-plus-settings/reviewers', [\App\Modules\QuestionBanks\Controllers\AwwalPlusSettingsController::class, 'reviewers'])->name('question-banks.awwal-plus-settings.reviewers');
+    Route::get('question-banks/awwal-plus-sync', [\App\Modules\QuestionBanks\Controllers\AwwalPlusQuestionSyncController::class, 'index'])->name('question-banks.awwal-plus-sync');
+    Route::post('question-banks/awwal-plus-sync/sync', [\App\Modules\QuestionBanks\Controllers\AwwalPlusQuestionSyncController::class, 'run'])->name('question-banks.awwal-plus-sync.run');
 
     // Question Banks — write routes (create/edit/delete/approve/promote/import) — admin-only
     Route::get('question-banks/batch/create', [\App\Modules\QuestionBanks\Controllers\QuestionBankController::class, 'createBatch'])->name('question-banks.batch.create');

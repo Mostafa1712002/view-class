@@ -119,6 +119,9 @@
 
 <div class="content-body">
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+    @if($showPlusStatus && session('warning'))
+        <div class="alert alert-warning" role="alert">{{ session('warning') }}</div>
+    @endif
 
     {{-- ══ Bank Header Card ══ --}}
     <div class="bank-header-card mb-3">
@@ -358,6 +361,9 @@
                         <th scope="col">@lang('questions.columns.type')</th>
                         <th scope="col">@lang('questions.columns.content_type')</th>
                         <th scope="col">@lang('questions.columns.status')</th>
+                        @if($showPlusStatus)
+                            <th scope="col">@lang('question_banks.awwal_plus_sync.column')</th>
+                        @endif
                         <th scope="col">@lang('questions.columns.creator')</th>
                         <th scope="col">@lang('questions.columns.created_at')</th>
                         <th scope="col">@lang('questions.columns.actions')</th>
@@ -408,6 +414,24 @@
                             <td><span class="badge badge-type">@lang('questions.types.'.$q->type)</span></td>
                             <td><span class="badge badge-ctype">@lang('questions.content_type.'.$ctype)</span></td>
                             <td><span class="badge badge-status-{{ $q->status }}">@lang('questions.status.'.$q->status)</span></td>
+                            @if($showPlusStatus)
+                                @php
+                                    $plusBadge = match ($q->sync_status) {
+                                        'linked', 'failed', 'deleted_in_plus', 'moved', 'deleted_here' => $q->sync_status,
+                                        default => $q->status === \App\Models\BankQuestion::STATUS_ARCHIVED ? 'archived' : match (\App\Support\AwwalPlus\AwwalPlusQuestionSync::localOnlyReason($q)) {
+                                            'unsupported_type', 'passage', 'answer_image' => 'unsupported_type',
+                                            'not_approved' => 'not_approved',
+                                            default => 'pending',
+                                        },
+                                    };
+                                    $plusColor = match ($plusBadge) {
+                                        'linked' => 'success',
+                                        'failed' => 'danger',
+                                        default => 'secondary',
+                                    };
+                                @endphp
+                                <td><span class="badge badge-{{ $plusColor }}" @if($plusBadge === 'failed') title="{{ $q->sync_error }}" @endif>@lang('question_banks.awwal_plus_sync.badges.'.$plusBadge)</span></td>
+                            @endif
 
                             {{-- Creator --}}
                             <td>
@@ -450,7 +474,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="13" class="q-empty">
+                        <tr><td colspan="{{ $showPlusStatus ? 14 : 13 }}" class="q-empty">
                             <div class="icon"><x-svg-icon name="question-circle-fill" :size="48" class="ic-eval" /></div>
                             <div>@lang('questions.empty')</div>
                         </td></tr>

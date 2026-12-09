@@ -87,6 +87,11 @@ class QuestionBank extends Model
     public const CATEGORY_SPEED_READING = 'speed_reading';
     public const CATEGORY_SPECIAL_PROGRAM = 'special_program';
 
+    public function isKeyedToAwwalPlus(): bool
+    {
+        return $this->external_platform === self::SOURCE_AWWAL_PLUS && $this->external_id !== null;
+    }
+
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);

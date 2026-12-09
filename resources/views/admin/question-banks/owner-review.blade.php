@@ -32,6 +32,10 @@
 
 <div class="content-body">
 
+    @if(config('awwal_plus.sync') && session('warning'))
+        <div class="alert alert-warning" role="alert">{{ session('warning') }}</div>
+    @endif
+
     <div class="card mb-3">
         <div class="card-body">
             <p class="text-muted">@lang('question_banks.owner_review_hint')</p>

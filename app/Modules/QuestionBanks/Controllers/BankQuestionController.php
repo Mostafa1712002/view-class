@@ -11,6 +11,7 @@ use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\AwwalPlus\AwwalPlusQuestionSync;
 use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,8 +34,16 @@ class BankQuestionController extends Controller
         $bank = $this->resolveBank($bankId);
         abort_unless((new AwwalPlusAccess)->canUseBank(auth()->user(), $bank, $this->activeSchoolId()), 403, __('question_banks.access_not_granted'));
 
-        $query = $bank->questions()
+        $showPlusStatus = config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus();
+        $relation = $bank->questions();
+        if ($showPlusStatus) {
+            $relation->chaperone('bank');
+        }
+        $query = $relation
             ->with(['skill', 'creator'])
+            ->when($showPlusStatus, fn ($query) => $query->withExists([
+                'answers as has_answer_images' => fn ($answers) => $answers->whereNotNull('answer_image'),
+            ]))
             ->when(! FixedTermWeek::enabled(), fn ($query) => $query->with('week'))
             ->latest();
 
@@ -142,7 +151,7 @@ class BankQuestionController extends Controller
         $canWrite = $access->canWriteBank($user, $bank, $schoolId);
         $canModify = fn (BankQuestion $question) => $access->canModifyQuestion($user, $question, $bank, $schoolId);
 
-        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'weekField', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify'));
+        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'weekField', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify', 'showPlusStatus'));
     }
 
     public function create(Request $request, int $bankId): View
@@ -176,7 +185,7 @@ class BankQuestionController extends Controller
         }
 
         $weekField = QuestionBankClassification::weekField();
-        $bank->questions()->create([
+        $question = $bank->questions()->create([
             $weekField => $data[$weekField] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
@@ -193,9 +202,7 @@ class BankQuestionController extends Controller
             'created_by' => auth()->id(),
         ]);
 
-        return redirect()
-            ->route('admin.question-banks.questions.index', $bank->id)
-            ->with('success', __('questions.flash.created'));
+        return $this->questionRedirect($bank, $question, 'success', 'questions.flash.created');
     }
 
     public function edit(int $bankId, int $questionId): View
@@ -273,9 +280,7 @@ class BankQuestionController extends Controller
             'status' => $data['status'] ?? 'approved',
         ]);
 
-        return redirect()
-            ->route('admin.question-banks.questions.index', $bank->id)
-            ->with('success', __('questions.flash.updated'));
+        return $this->questionRedirect($bank, $question, 'success', 'questions.flash.updated');
     }
 
     public function destroy(int $bankId, int $questionId): RedirectResponse
@@ -292,16 +297,24 @@ class BankQuestionController extends Controller
         if ($isUsed) {
             $question->update(['status' => BankQuestion::STATUS_ARCHIVED]);
 
-            return redirect()
-                ->route('admin.question-banks.questions.index', $bank->id)
-                ->with('error', __('exam_bank.guard_used_delete_archived'));
+            return $this->questionRedirect($bank, $question, 'error', 'exam_bank.guard_used_delete_archived');
         }
 
         $question->delete();
 
-        return redirect()
+        return $this->questionRedirect($bank, $question, 'success', 'questions.flash.deleted');
+    }
+
+    private function questionRedirect(QuestionBank $bank, BankQuestion $question, string $flash, string $message): RedirectResponse
+    {
+        $response = redirect()
             ->route('admin.question-banks.questions.index', $bank->id)
-            ->with('success', __('questions.flash.deleted'));
+            ->with($flash, __($message));
+        if (config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus() && ($warning = AwwalPlusQuestionSync::localWarning($question->id))) {
+            $response->with('warning', $warning);
+        }
+
+        return $response;
     }
 
     /**

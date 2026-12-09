@@ -257,6 +257,9 @@
         </a>
         @endif
         @if($isSuperAdmin)
+        @if(config('awwal_plus.sync') && $activeTab === 'owner')
+        <a class="btn-ghost" href="{{ route('admin.question-banks.awwal-plus-sync') }}">@lang('question_banks.awwal_plus_sync.title')</a>
+        @endif
         <a class="btn-ghost" href="{{ route('admin.question-banks.awwal-plus-settings') }}">
             <x-svg-icon name="gear" :size="16" /> @lang('question_banks.awwal_plus_settings.title')
         </a>
@@ -529,7 +532,7 @@
                                     <x-svg-icon name="pencil-square" :size="16" class="ic-gold" />
                                 </a>
                                 @endif
-                                @if($canDelete)
+                                @if($canDelete && ! (config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus()))
                                     <form action="{{ route('admin.question-banks.destroy', $bank->id) }}" method="POST"
                                           onsubmit="return confirm('@lang('question_banks.confirm_delete')');">
                                         @csrf @method('DELETE')

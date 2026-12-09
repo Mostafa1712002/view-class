@@ -1,17 +1,25 @@
 @csrf
+@php
+    $plusLocked = config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus();
+@endphp
 
 <div class="qb-form-section">
     <h3 class="qb-form-section__title">@lang('question_banks.form.section_basic')</h3>
+    @if($plusLocked)
+        <p class="small text-muted mb-2">@lang('question_banks.awwal_plus_sync.bank_locked')</p>
+    @endif
     <div class="row">
         <div class="col-md-6 mb-3">
             <label class="form-label">@lang('question_banks.subject_for_bank') <span class="text-danger">*</span></label>
             @php
-                $selectedSubjectId = old('subject_id', $bank->exists ? optional($bank->subjects->first())->id : null);
+                $storedSubjectId = $bank->exists ? $bank->subjects->first()?->id : null;
+                $selectedSubjectId = $plusLocked ? ($bank->subject_id ?? $storedSubjectId) : old('subject_id', $storedSubjectId);
+                $subjectOptions = $plusLocked ? $bank->subjects : $subjects;
             @endphp
             <select name="subject_id" id="qb-subject-select"
-                    class="form-control @error('subject_id') is-invalid @enderror" required>
+                    class="form-control @error('subject_id') is-invalid @enderror" required @disabled($plusLocked)>
                 <option value="">— @lang('question_banks.subject_for_bank') —</option>
-                @foreach($subjects as $subject)
+                @foreach($subjectOptions as $subject)
                     <option value="{{ $subject->id }}" data-grades="{{ implode(',', (array) $subject->grade_levels) }}"
                             data-name="{{ $subject->name }}"
                             @selected($selectedSubjectId == $subject->id)>
@@ -29,10 +37,12 @@
                value="{{ old('name_en', $bank->name_en) }}">
         @php
             $canManageGeneral = auth()->user()?->isSuperAdmin() || auth()->user()?->isSchoolAdmin();
+            $storedVisibility = $bank->is_owner_bank ? 'owner' : ($bank->visibility ?? 'private');
+            $selectedVisibility = $plusLocked ? $storedVisibility : old('visibility', $storedVisibility);
         @endphp
         <div class="col-md-4 mb-3">
             <label class="form-label">@lang('question_banks.form.visibility') <span class="text-danger">*</span></label>
-            <select name="visibility" class="form-control @error('visibility') is-invalid @enderror" required>
+            <select name="visibility" class="form-control @error('visibility') is-invalid @enderror" required @disabled($plusLocked)>
                 @foreach($visibilities as $k => $label)
                     @if($k === 'owner' && ! (auth()->user()?->isSuperAdmin()))
                         @continue
@@ -41,7 +51,7 @@
                         {{-- Non-admin: show but disable public option --}}
                         <option value="{{ $k }}" disabled>{{ $label }}</option>
                     @else
-                        <option value="{{ $k }}" @selected(old('visibility', ($bank->is_owner_bank ?? false) ? 'owner' : ($bank->visibility ?? 'private')) === $k)>{{ $label }}</option>
+                        <option value="{{ $k }}" @selected($selectedVisibility === $k)>{{ $label }}</option>
                     @endif
                 @endforeach
             </select>
@@ -103,17 +113,17 @@
     <div class="row">
         <div class="col-md-6 mb-3">
             <label class="form-label">@lang('question_banks.form.grade_level') <span class="text-danger">*</span></label>
-            <select name="grade_level" data-grade-source="subject_id" class="form-control @error('grade_level') is-invalid @enderror" required>
+            <select name="grade_level" @unless($plusLocked) data-grade-source="subject_id" @endunless class="form-control @error('grade_level') is-invalid @enderror" required @disabled($plusLocked)>
                 <option value="">—</option>
                 @foreach($grades as $g => $label)
-                    <option value="{{ $g }}" @selected((string)old('grade_level', $bank->grade_level) === (string)$g)>{{ $label }}</option>
+                    <option value="{{ $g }}" @selected((string) ($plusLocked ? $bank->grade_level : old('grade_level', $bank->grade_level)) === (string) $g)>{{ $label }}</option>
                 @endforeach
             </select>
             @error('grade_level')<div class="invalid-feedback">{{ $message }}</div>@enderror
         </div>
         <div class="col-md-6 mb-3">
             <label class="form-label">@lang('question_banks.batch_term') <span class="text-danger">*</span></label>
-            @include('admin.question-banks._term-select', ['selected' => old('semester_id', $bank->semester_id)])
+            @include('admin.question-banks._term-select', ['selected' => $plusLocked ? $bank->semester_id : old('semester_id', $bank->semester_id)])
         </div>
     </div>
 </div>

@@ -57,6 +57,10 @@
     @csrf
     @if($isEdit) @method('PUT') @endif
 
+    @if(config('awwal_plus.sync') && $bank->is_owner_bank)
+        <p class="small text-muted mb-2">{{ __('question_banks.awwal_plus_sync.'.($bank->isKeyedToAwwalPlus() ? 'keyed_note' : 'unlinked_note')) }}</p>
+    @endif
+
     <div class="section-title">
         <i class="la la-info-circle"></i> @lang('questions.form.sections.info')
     </div>
