@@ -29,6 +29,7 @@ Who this is for: the system admin and the people who run the platform. Part 1 us
   - Everyone else sees them read-only, in «الأول» and in «الأول بلس».
 - **Questions:**
   - «الأول بلس» questions live in owner banks, one bank per subject + grade + term.
+  - A bank's name is just its subject's name; grade and term show in their own columns (and as a small second line in the exam bank picker). Banks are matched by their key, never by name, and renaming a subject renames its banks.
   - Only approved multiple-choice and true/false questions are sent to «الأول بلس». Other types stay in «الأول», and the screen says so.
 - **Deleting:**
   - A delete in «الأول» removes the item from «الأول بلس» only if nothing there uses it. Otherwise it is kept there and the reason is shown.
@@ -228,5 +229,6 @@ All steps on the Tarweig box (198.244.189.4), backups in `/root/backups/`:
 | Subjects + skills | `{rawani,alawal_prod}-pre-plus-link-20261209_115015` | 43 ready subjects, 3,907 skills (rawani had 0 skills → nothing merged); 1,957 school subjects and the 44 old banks untouched; test subject both directions, removed |
 | Questions | `{rawani,alawal_prod}-pre-plus-questions-20261209_115110` | 25,826 linked + 2,199 excluded = 28,025; 25,952 copies in 148 banks; 11 s, 69 MB; image missing 23 (4,451 copies carry an image, +133 MB on the public disk); re-run 2.7 s, 0 changes; test question both directions, removed |
 | Ops | — | health: all 6 lines «سليم», no dashboard banner; schedule lists sync (5 min) and health (15 min) |
+| Bank names = subject (1a17c3cd, migration 2026_12_10_300000) | `{rawani,viewclass}-pre-plus-bank-names-20261209_1217*.sql.gz` (question_banks only) | 148 rawani + 146 demo keyed banks renamed; `id/external_id/subject/grade/term` checksum identical before/after; next sync added 0 banks |
 
 Checks were run with CLI kernel render scripts as `www`; they leave `sessions` rows with user agent `Symfony` from 127.0.0.1, deleted after each check.
