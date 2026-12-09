@@ -47,7 +47,13 @@
         <div class="breadcrumb-wrapper">
             <ol class="breadcrumb">
                 <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-                <li class="breadcrumb-item"><a href="{{ route('admin.subjects.index') }}">@lang('sprint4.subjects.plural')</a></li>
+                <li class="breadcrumb-item">
+                    @if($subject->school_id === null)
+                        <a href="{{ route('admin.subjects.ready.index') }}">@lang('sprint4.subjects.ready_title')</a>
+                    @else
+                        <a href="{{ route('admin.subjects.index') }}">@lang('sprint4.subjects.plural')</a>
+                    @endif
+                </li>
                 <li class="breadcrumb-item active">@lang('sprint4.subjects.lesson_tree')</li>
             </ol>
         </div>
@@ -65,7 +71,7 @@
                     {{ $subject->units->sum(fn($u) => $u->lessons->count()) }} درس
                 </div>
             </div>
-            <a href="{{ route('admin.subjects.edit', $subject->id) }}" class="btn btn-soft">
+            <a href="{{ route($subject->school_id === null ? 'admin.subjects.ready.edit' : 'admin.subjects.edit', $subject->id) }}" class="btn btn-soft">
                 <i class="la la-pen"></i> @lang('sprint4.subjects.edit')
             </a>
         </div>

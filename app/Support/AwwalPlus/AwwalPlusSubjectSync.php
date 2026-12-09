@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 final class AwwalPlusSubjectSync
@@ -216,6 +217,66 @@ final class AwwalPlusSubjectSync
                 'sync_error' => $this->shortError($exception),
             ]);
 
+            return false;
+        }
+    }
+
+    public function updateInPlus(Subject $subject, string $name, ?array $grades): bool
+    {
+        if (! config('awwal_plus.sync') || $subject->school_id !== null || $subject->trashed()
+            || $subject->external_platform !== self::PLATFORM || $subject->external_id === null) {
+            return false;
+        }
+
+        if ($grades !== null) {
+            $grades = array_values(array_unique(array_map('strval', $grades)));
+            sort($grades, SORT_NUMERIC);
+        }
+
+        try {
+            $plus = $this->plus();
+            $plus->transaction(function () use ($plus, $subject, $name, $grades) {
+                $id = $subject->external_id;
+                $remote = $plus->table('subjects')->where('id', $id);
+                $current = $remote->lockForUpdate()->first(['name']);
+                if ($current === null) {
+                    throw new RuntimeException('المادة المرتبطة غير موجودة في الأول بلس.');
+                }
+
+                $now = now('UTC');
+                if ($current->name !== $name) {
+                    $remote->update(['name' => $name, 'updated_at' => $now]);
+                }
+                if (empty($grades)) {
+                    return;
+                }
+
+                $grades = array_map('intval', $grades);
+                $classroomGrades = $this->classroomGrades($plus);
+                $classroomRows = $plus->table('classroom_subject')->where('subject_id', $id);
+                $existing = $classroomRows->pluck('classroom_id')->all();
+                $existingGrades = array_filter(array_intersect_key($classroomGrades, array_flip($existing)), fn ($grade) => $grade !== null);
+                $newGrades = array_diff($grades, $existingGrades);
+                $newClassrooms = array_keys(array_filter($classroomGrades, fn ($grade) => in_array($grade, $newGrades, true)));
+                $removed = array_filter($existing, fn ($classroomId) => isset($classroomGrades[$classroomId])
+                    && ! in_array($classroomGrades[$classroomId], $grades, true));
+                if ($removed !== []) {
+                    $classroomRows->whereIntegerInRaw('classroom_id', $removed)->delete();
+                }
+
+                foreach (array_chunk($newClassrooms, 200) as $chunk) {
+                    $plus->table('classroom_subject')->insert(array_map(fn ($classroomId) => [
+                        'subject_id' => $id, 'classroom_id' => $classroomId, 'created_at' => $now, 'updated_at' => $now,
+                    ], $chunk));
+                }
+            });
+
+            $updated = clone $subject;
+            $updated->fill(['name' => $name, 'grade_levels' => $grades]);
+            $this->saveStatus($updated, 'linked');
+
+            return true;
+        } catch (Throwable) {
             return false;
         }
     }

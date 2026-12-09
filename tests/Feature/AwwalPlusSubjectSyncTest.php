@@ -130,6 +130,86 @@ class AwwalPlusSubjectSyncTest extends TestCase
         $this->assertSame(0, $this->sync()->pull()['updated']);
     }
 
+    public function test_edit_writes_through_to_plus_and_the_next_manual_pull_keeps_the_changes(): void
+    {
+        $id = $this->plusSubject('العلوم', 'regular', [12, 13, 15]);
+        $this->sync()->pull();
+        $subject = Subject::where('external_id', $id)->firstOrFail();
+        $readyUrl = route('admin.subjects.ready.index');
+
+        $this->actingAs($this->createSuperAdmin())->withSession(['locale' => 'ar'])
+            ->put(route('admin.subjects.ready.update', $subject), [
+                'name' => 'العلوم العامة', 'grade_levels' => ['12', '1'], 'name_en' => 'General Science',
+            ])
+            ->assertRedirect($readyUrl)
+            ->assertSessionMissing('warning');
+
+        $this->assertDatabaseHas('subjects', ['id' => $id, 'name' => 'العلوم العامة'], 'awwal_plus');
+        $this->assertSame([11, 13, 14, 15], $this->plus()->table('classroom_subject')
+            ->where('subject_id', $id)->orderBy('classroom_id')->pluck('classroom_id')->all());
+        $this->assertSame('العلوم العامة', $subject->refresh()->name);
+        $this->assertSame(['1', '12'], $subject->grade_levels);
+        $this->assertSame('General Science', $subject->name_en);
+
+        $this->post(route('admin.subjects.ready.sync'))->assertRedirect($readyUrl)
+            ->assertSessionHas('success', 'تمت المزامنة: أُضيفت 0، وحُدّثت 0، وحُذفت 0، وأُرسلت 0.');
+        $this->assertSame('العلوم العامة', $subject->refresh()->name);
+        $this->assertSame(['1', '12'], $subject->grade_levels);
+    }
+
+    public function test_an_empty_grade_selection_leaves_plus_classroom_links_intact(): void
+    {
+        $id = $this->plusSubject('العلوم', 'regular', [11, 15]);
+        $this->sync()->pull();
+        $subject = Subject::where('external_id', $id)->firstOrFail();
+
+        $this->actingAs($this->createSuperAdmin())->put(route('admin.subjects.ready.update', $subject), [
+            'name' => 'العلوم العامة', 'grade_levels' => [],
+        ])->assertRedirect(route('admin.subjects.ready.index'))->assertSessionMissing('warning');
+
+        $this->assertSame([], $subject->refresh()->grade_levels);
+        $this->assertDatabaseHas('subjects', ['id' => $id, 'name' => 'العلوم العامة'], 'awwal_plus');
+        $this->assertSame([11, 15], $this->plus()->table('classroom_subject')
+            ->where('subject_id', $id)->orderBy('classroom_id')->pluck('classroom_id')->all());
+    }
+
+    public function test_failed_plus_edit_rolls_back_the_remote_write_and_only_saves_local_fields(): void
+    {
+        $id = $this->plusSubject('العلوم', 'regular', [11]);
+        $this->sync()->pull();
+        $subject = Subject::where('external_id', $id)->firstOrFail();
+        $schema = $this->plus()->getSchemaBuilder();
+        $schema->rename('classroom_subject', 'unavailable_classroom_subject');
+
+        $this->actingAs($this->createSuperAdmin())->withSession(['locale' => 'ar'])
+            ->put(route('admin.subjects.ready.update', $subject), [
+                'name' => 'العلوم العامة', 'grade_levels' => ['7'], 'name_en' => 'General Science',
+            ])
+            ->assertRedirect(route('admin.subjects.ready.index'))
+            ->assertSessionHas('warning', 'لم يُحفظ تغيير الاسم والصفوف لتعذّر الوصول إلى الأول بلس، وحُفظت بقية البيانات. حاول مرة أخرى لاحقًا.');
+
+        $this->assertSame('العلوم', $subject->refresh()->name);
+        $this->assertSame(['1'], $subject->grade_levels);
+        $this->assertSame('General Science', $subject->name_en);
+        $this->assertSame('linked', $subject->sync_status);
+        $this->assertNull($subject->sync_error);
+        $this->assertDatabaseHas('subjects', ['id' => $id, 'name' => 'العلوم'], 'awwal_plus');
+        $this->assertDatabaseHas('unavailable_classroom_subject', ['subject_id' => $id, 'classroom_id' => 11], 'awwal_plus');
+    }
+
+    public function test_edit_pushes_an_unlinked_ready_subject_after_saving_its_changes(): void
+    {
+        $subject = Subject::factory()->create(['school_id' => null, 'name' => 'العلوم']);
+
+        $this->actingAs($this->createSuperAdmin())->put(route('admin.subjects.ready.update', $subject), [
+            'name' => 'العلوم العامة', 'grade_levels' => ['7'],
+        ])->assertRedirect(route('admin.subjects.ready.index'))->assertSessionMissing('warning');
+
+        $this->assertSame('linked', $subject->refresh()->sync_status);
+        $this->assertDatabaseHas('subjects', ['id' => $subject->external_id, 'name' => 'العلوم العامة'], 'awwal_plus');
+        $this->assertDatabaseHas('classroom_subject', ['subject_id' => $subject->external_id, 'classroom_id' => 12], 'awwal_plus');
+    }
+
     public function test_pull_archives_deleted_and_newly_special_subjects_without_changing_school_copies(): void
     {
         $deletedId = $this->plusSubject('العلوم', 'regular', [11]);

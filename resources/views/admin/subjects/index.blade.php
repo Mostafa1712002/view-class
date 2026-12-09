@@ -75,12 +75,6 @@
     body.theme-light .src-chip.src-manual { background: #eef2ff; color: #4338ca; }
     body.theme-light .src-chip.src-viewclass { background: #fdf3d8; color: var(--gold-500); }
     body.theme-light .src-chip.src-excel { background: #ecfdf5; color: #047857; }
-    body.theme-light .status-pill {
-        display: inline-flex; align-items: center; gap: .35rem;
-        padding: .15rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 600;
-    }
-    body.theme-light .status-pill.on { background: #ecfdf5; color: #047857; }
-    body.theme-light .status-pill.off { background: #fef2f2; color: #b91c1c; }
     body.theme-light .row-actions .btn-icon {
         width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
         border-radius: 8px; border: 1px solid #e5e7eb; background: #fff; color: #475569;
@@ -115,7 +109,7 @@
 
     {{-- KPI tiles --}}
     <div class="row subjects-kpis mb-3">
-        <div class="col-md-3 col-6 mb-2">
+        <div class="col-md-6 col-6 mb-2">
             <div class="card h-100">
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
@@ -126,29 +120,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-md-3 col-6 mb-2">
-            <div class="card h-100">
-                <div class="d-flex align-items-center justify-content-between">
-                    <div>
-                        <div class="label">@lang('sprint4.subjects.card_active')</div>
-                        <div class="value">{{ $stats['active'] ?? 0 }}</div>
-                    </div>
-                    <span class="icon"><x-svg-icon name="check-circle-fill" :size="22" class="ic-success" /></span>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 col-6 mb-2">
-            <div class="card h-100">
-                <div class="d-flex align-items-center justify-content-between">
-                    <div>
-                        <div class="label">@lang('sprint4.subjects.card_core')</div>
-                        <div class="value">{{ $stats['core'] ?? 0 }}</div>
-                    </div>
-                    <span class="icon"><x-svg-icon name="star-fill" :size="22" class="ic-warn" /></span>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 col-6 mb-2">
+        <div class="col-md-6 col-6 mb-2">
             <div class="card h-100">
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
@@ -225,7 +197,6 @@
                         <th>@lang('sprint4.subjects.columns.credit_hours')</th>
                         <th>@lang('sprint4.subjects.columns.certificate_order')</th>
                         <th>@lang('sprint4.subjects.columns.source')</th>
-                        <th>@lang('sprint4.subjects.columns.is_active')</th>
                         <th class="text-end" style="width: 80px;">@lang('sprint4.subjects.columns.actions')</th>
                     </tr>
                 </thead>
@@ -256,20 +227,19 @@
                                     @lang('sprint4.subjects.sources.' . $subject->source)
                                 </span>
                             </td>
-                            <td>
-                                @if($subject->is_active)
-                                    <span class="status-pill on"><x-svg-icon name="check-circle-fill" :size="14" class="ic-success" /> @lang('sprint4.subjects.columns.is_active')</span>
-                                @else
-                                    <span class="status-pill off"><x-svg-icon name="x-circle-fill" :size="14" class="ic-muted" /> —</span>
-                                @endif
-                            </td>
                             <td class="text-end row-actions">
                                 <div class="dropdown">
                                     <button type="button" class="btn-icon dropdown-toggle" data-toggle="dropdown" data-bs-toggle="dropdown" aria-expanded="false">
                                         <x-svg-icon name="three-dots-vertical" :size="16" class="ic-muted" />
                                     </button>
                                     <div class="dropdown-menu dropdown-menu-end">
-                                        <a class="dropdown-item" href="{{ route('admin.subjects.edit', $subject->id) }}"><x-svg-icon name="pencil-square" :size="15" class="ic-gold" /> @lang('sprint4.subjects.edit')</a>
+                                        <button type="button" class="dropdown-item" data-toggle="modal" data-bs-toggle="modal" data-target="#subjectEditModal" data-bs-target="#subjectEditModal"
+                                            data-action="{{ route('admin.subjects.update', $subject->id) }}" data-subject-id="{{ $subject->id }}"
+                                            data-name="{{ $subject->name }}" data-name-en="{{ $subject->name_en }}" data-section="{{ $subject->section }}"
+                                            data-certificate-order="{{ $subject->certificate_order }}" data-total-hours="{{ $subject->total_hours }}"
+                                            data-credit-hours="{{ $subject->credit_hours }}" data-credit-value="{{ $subject->credit_value }}">
+                                            <x-svg-icon name="pencil-square" :size="15" class="ic-gold" /> @lang('sprint4.subjects.edit')
+                                        </button>
                                         <a class="dropdown-item" href="{{ route('admin.subjects.lesson-tree', $subject->id) }}"><x-svg-icon name="diagram-2-fill" :size="15" class="ic-info" /> @lang('sprint4.subjects.lesson_tree') ({{ $subject->units_count }})</a>
                                         <a class="dropdown-item" href="{{ route('admin.subjects.domains', $subject->id) }}"><x-svg-icon name="list-ul" :size="15" class="ic-navy" /> @lang('sprint4.subjects.standards')</a>
                                         <div class="dropdown-divider"></div>
@@ -283,13 +253,13 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9">
+                            <td colspan="8">
                                 <div class="empty-state">
                                     <span class="icon-wrap"><x-svg-icon name="journal-bookmark-fill" :size="28" class="ic-muted" /></span>
                                     <h5 class="mb-1">@lang('common.no_results')</h5>
-                                    <p class="text-muted mb-3">ابدأ بإضافة مادة جديدة من زر "إضافة مادة" أعلى الجدول.</p>
-                                    <a href="{{ route('admin.subjects.create') }}" class="btn add-subject-btn">
-                                        <x-svg-icon name="plus-lg" :size="16" /> @lang('sprint4.subjects.add_manual')
+                                    <p class="text-muted mb-3">@lang('sprint4.subjects.empty_hint')</p>
+                                    <a href="{{ route('admin.subjects.templates.index') }}" class="btn add-subject-btn">
+                                        <x-svg-icon name="plus-lg" :size="16" /> @lang('sprint4.subjects.add_template')
                                     </a>
                                 </div>
                             </td>
@@ -333,6 +303,65 @@
     </div>
 </div>
 
+@php
+    $reopenEdit = $errors->any() && old('_modal') && old('_subject_id');
+    $editValues = $reopenEdit ? array_filter(request()->old(), 'is_scalar') : [];
+    $editSection = $editValues['section'] ?? '';
+@endphp
+<div class="modal fade" id="subjectEditModal" tabindex="-1" role="dialog" aria-labelledby="subjectEditTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <form method="POST" @if($reopenEdit) action="{{ route('admin.subjects.update', old('_subject_id')) }}" @endif>
+                @csrf
+                @method('PUT')
+                <input type="hidden" name="_modal" value="1">
+                <input type="hidden" name="_subject_id" value="{{ $editValues['_subject_id'] ?? '' }}">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="subjectEditTitle">@lang('sprint4.subjects.edit_title')</h5>
+                    <button type="button" class="close" data-dismiss="modal" data-bs-dismiss="modal" aria-label="@lang('common.close')"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body">
+                    @if($reopenEdit)
+                        <div id="subjectEditErrors">@include('components.alerts')</div>
+                    @endif
+                    <div class="form-group mb-2">
+                        <label for="subject-edit-name" class="form-label fw-semibold">@lang('sprint4.subjects.form.name')</label>
+                        <input id="subject-edit-name" type="text" name="name" class="form-control" value="{{ $editValues['name'] ?? '' }}" maxlength="255" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="subject-edit-name-en" class="form-label fw-semibold">@lang('sprint4.subjects.form.name_en')</label>
+                        <input id="subject-edit-name-en" type="text" name="name_en" class="form-control" value="{{ $editValues['name_en'] ?? '' }}" maxlength="255">
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="subject-edit-section" class="form-label fw-semibold">@lang('sprint4.subjects.form.section')</label>
+                        <select id="subject-edit-section" name="section" class="form-control">
+                            <option value="">@lang('sprint4.subjects.form.no_track')</option>
+                            @foreach($tracks as $track)
+                                <option value="{{ $track->name }}" @selected($track->name === $editSection)>{{ $track->name }}</option>
+                            @endforeach
+                            @if($editSection !== '' && ! $tracks->containsStrict('name', $editSection))
+                                <option value="{{ $editSection }}" data-current-track selected>{{ $editSection }}</option>
+                            @endif
+                        </select>
+                    </div>
+                    @foreach(['certificate_order' => 'certificate_order', 'total_hours' => 'total_hours', 'credit_hours' => 'weekly_lessons', 'credit_value' => 'credit_value'] as $field => $label)
+                        <div class="form-group mb-2">
+                            <label for="subject-edit-{{ $field }}" class="form-label fw-semibold">@lang('sprint4.subjects.form.' . $label)</label>
+                            <input id="subject-edit-{{ $field }}" type="number" name="{{ $field }}" class="form-control" min="0"
+                                max="{{ $field === 'certificate_order' ? 9999 : 50 }}" value="{{ $editValues[$field] ?? '' }}">
+                        </div>
+                    @endforeach
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-soft" data-dismiss="modal" data-bs-dismiss="modal">@lang('common.cancel')</button>
+                    <button type="submit" class="btn add-subject-btn">@lang('sprint4.subjects.form.save')</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var all = document.getElementById('js-check-all');
@@ -341,6 +370,38 @@ document.addEventListener('DOMContentLoaded', function () {
             document.querySelectorAll('.js-row').forEach(function (cb) { cb.checked = all.checked; });
         });
     }
+
+    const modal = document.getElementById('subjectEditModal');
+    const form = modal.querySelector('form');
+    const section = form.elements.section;
+    document.querySelectorAll('[data-target="#subjectEditModal"]').forEach(function (trigger) {
+        trigger.addEventListener('click', function () {
+            document.getElementById('subjectEditErrors')?.remove();
+            form.action = trigger.dataset.action;
+            form.elements._subject_id.value = trigger.dataset.subjectId;
+
+            section.querySelector('[data-current-track]')?.remove();
+            const track = trigger.dataset.section;
+            if (track && !Array.from(section.options).some(option => option.value === track)) {
+                const option = new Option(track, track);
+                option.setAttribute('data-current-track', '');
+                section.add(option);
+            }
+
+            form.querySelectorAll('.form-control').forEach(function (field) {
+                field.value = trigger.getAttribute('data-' + field.name.replace(/_/g, '-'));
+            });
+        });
+    });
+
+    @if($reopenEdit)
+        if (window.bootstrap?.Modal?.getOrCreateInstance) {
+            window.bootstrap.Modal.getOrCreateInstance(modal).show();
+        } else {
+            window.jQuery(modal).modal('show');
+        }
+    @endif
 });
 </script>
+@endpush
 @endsection

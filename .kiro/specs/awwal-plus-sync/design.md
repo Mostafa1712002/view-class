@@ -49,7 +49,7 @@ Special rule (shared with the mapping report): type in nafis/tahsili/qiyas/ql/qq
   6. Return counts; store last run summary in cache for the page.
 - **Push** (`push(Subject)`): Plus transaction. Adopt the Plus regular subject with the same exact name if it is not linked to another ready subject, else insert. Add missing `classroom_subject` rows for the subject's grades (never remove in push). Save link. Any Throwable → `failed` + message; the local row stays.
 - **Delete** (`deleteInPlus(Subject)`): after local soft delete. Usage in Plus (questions, skills, qiyas_exam_subjects, student_program_questions) > 0 → `kept_in_plus` + reason. Else delete classroom_subject rows and the subject. Connection error → `pending_delete`.
-- Conflicts: the ready page has no edit, so Plus is the only editor of name/grades after creation. Full compare each run (classroom_subject changes don't touch subjects.updated_at, ~60 rows).
+- The ready page supports editing. For linked subjects, name and grade edits are written to Plus first and saved locally only after Plus accepts them. The five-minute pull then reads the accepted changes. Classroom links follow the skills rule: add every classroom for newly selected grades, remove links for deselected mapped grades, and leave unmapped links intact. An empty grade list leaves the classroom links intact. Each pull still compares the full set because classroom_subject changes do not touch subjects.updated_at.
 
 ## UI (flag on only)
 

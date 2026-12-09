@@ -32,7 +32,13 @@
         <div class="breadcrumb-wrapper">
             <ol class="breadcrumb">
                 <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('common.home')</a></li>
-                <li class="breadcrumb-item"><a href="{{ route('admin.subjects.index') }}">@lang('sprint4.subjects.plural')</a></li>
+                <li class="breadcrumb-item">
+                    @if($subject->school_id === null)
+                        <a href="{{ route('admin.subjects.ready.index') }}">@lang('sprint4.subjects.ready_title')</a>
+                    @else
+                        <a href="{{ route('admin.subjects.index') }}">@lang('sprint4.subjects.plural')</a>
+                    @endif
+                </li>
                 <li class="breadcrumb-item active">@lang('domains.management')</li>
             </ol>
         </div>

@@ -21,7 +21,10 @@
 
 <div class="content-body">
     <form action="{{ $formAction ?? route('admin.subjects.store') }}" method="POST">
-        @include('admin.subjects._form')
+        @isset($formMethod)
+            @method($formMethod)
+        @endisset
+        @include('admin.subjects._form', ['isReady' => $isReady ?? false])
     </form>
 </div>
 @endsection

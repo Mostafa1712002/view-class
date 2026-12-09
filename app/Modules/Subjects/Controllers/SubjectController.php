@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\SubjectLesson;
+use App\Models\SubjectTrack;
 use App\Models\SubjectUnit;
 use App\Modules\Promotion\Support\StandardGrades;
+use App\Modules\Subjects\Actions\CopyTemplateContentAction;
 use App\Modules\Subjects\Actions\ImportSubjectsFromExcelAction;
 use App\Modules\Subjects\Repositories\Contracts\SubjectRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
@@ -16,6 +18,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -30,6 +34,9 @@ class SubjectController extends Controller
     {
         $schoolId = $this->scopedSchoolId();
         $subjects = $this->subjects->paginate($schoolId, $request->get('q'));
+        $tracks = SubjectTrack::query()->forSchool($schoolId)
+            ->where('is_active', true)
+            ->orderBy('sort_order')->orderBy('name')->get();
         $templatesCount = $this->subjects->platformTemplates() instanceof \Illuminate\Support\Collection
             ? $this->subjects->platformTemplates()->count()
             : count((array) $this->subjects->platformTemplates());
@@ -41,12 +48,10 @@ class SubjectController extends Controller
 
         $stats = [
             'total' => $scoped()->count(),
-            'active' => $scoped()->where('is_active', true)->count(),
-            'core' => $scoped()->where('is_core', true)->count(),
             'templates' => $templatesCount,
         ];
 
-        return view('admin.subjects.index', compact('subjects', 'templatesCount', 'stats'));
+        return view('admin.subjects.index', compact('subjects', 'stats', 'tracks'));
     }
 
     public function create(): View
@@ -62,6 +67,7 @@ class SubjectController extends Controller
         $data = $this->validateSubject($request);
         $data['school_id'] = $this->activeSchoolId();
         $data['source'] = 'manual';
+        $data['is_active'] = true;
 
         $this->subjects->create($data);
 
@@ -92,11 +98,40 @@ class SubjectController extends Controller
         $subject = $this->subjects->findScoped($id, $schoolId);
         abort_if(! $subject, 404);
 
-        $data = $this->validateSubject($request, $subject);
+        $isModal = $request->boolean('_modal');
+        $indexUrl = route('admin.subjects.index');
+        if ($isModal) {
+            $request->merge(['_subject_id' => $id]);
+            $previousUrl = url()->previous();
+            if (explode('?', $previousUrl, 2)[0] === $indexUrl) {
+                $indexUrl = $previousUrl;
+            }
+        }
+
+        try {
+            $data = $this->validateSubject($request, $subject);
+        } catch (ValidationException $exception) {
+            if ($isModal) {
+                $exception->redirectTo($indexUrl);
+            }
+
+            throw $exception;
+        }
+
+        if ($isModal) {
+            if (array_key_exists('certificate_order', $data) && $data['certificate_order'] === null) {
+                $data['certificate_order'] = 0;
+            }
+
+            // Set explicit clears on the model before the repository filters nulls.
+            $nullable = Arr::only($data, ['name_en', 'section', 'total_hours', 'credit_hours', 'credit_value']);
+            $subject->fill(array_filter($nullable, static fn ($value) => $value === null));
+        }
+
+        $data['is_active'] = true;
         $this->subjects->update($subject, $data);
 
-        return redirect()
-            ->route('admin.subjects.index')
+        return redirect()->to($indexUrl)
             ->with('success', __('sprint4.subjects.flash.updated'));
     }
 
@@ -115,18 +150,14 @@ class SubjectController extends Controller
 
     public function lessonTree(int $id): View
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         return view('admin.subjects.lesson-tree', compact('subject'));
     }
 
     public function storeUnit(Request $request, int $id): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $data = $request->validate([
             'name_ar' => ['required', 'string', 'max:255'],
@@ -143,9 +174,7 @@ class SubjectController extends Controller
 
     public function destroyUnit(int $id, int $unitId): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $unit = $subject->units()->whereKey($unitId)->firstOrFail();
         $unit->delete();
@@ -157,9 +186,7 @@ class SubjectController extends Controller
 
     public function storeLesson(Request $request, int $id, int $unitId): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $unit = $subject->units()->whereKey($unitId)->firstOrFail();
 
@@ -178,9 +205,7 @@ class SubjectController extends Controller
 
     public function destroyLesson(int $id, int $unitId, int $lessonId): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $unit = $subject->units()->whereKey($unitId)->firstOrFail();
         $lesson = $unit->lessons()->whereKey($lessonId)->firstOrFail();
@@ -193,9 +218,7 @@ class SubjectController extends Controller
 
     public function domains(int $id): View
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $domains = $subject->domains()->get();
 
@@ -204,9 +227,7 @@ class SubjectController extends Controller
 
     public function storeDomain(Request $request, int $id): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -221,9 +242,7 @@ class SubjectController extends Controller
 
     public function updateDomain(Request $request, int $id, int $domainId): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $domain = $subject->domains()->whereKey($domainId)->firstOrFail();
         $data = $request->validate([
@@ -238,9 +257,7 @@ class SubjectController extends Controller
 
     public function destroyDomain(int $id, int $domainId): RedirectResponse
     {
-        $schoolId = $this->activeSchoolId();
-        $subject = $this->subjects->findScoped($id, $schoolId);
-        abort_if(! $subject, 404);
+        $subject = $this->findSubjectForContent($id);
 
         $domain = $subject->domains()->whereKey($domainId)->firstOrFail();
         $domain->delete();
@@ -250,14 +267,36 @@ class SubjectController extends Controller
             ->with('success', __('domains.flash.deleted'));
     }
 
-    public function readyIndex(): View
+    private function findSubjectForContent(int $id): Subject
+    {
+        $subject = $this->subjects->findScoped($id, $this->activeSchoolId());
+        $isSuperAdmin = auth()->user()?->isSuperAdmin();
+        if ($subject === null && $isSuperAdmin) {
+            $subject = Subject::query()->with('units.lessons')->whereNull('school_id')->find($id);
+        }
+        abort_if($subject === null || ($subject->school_id === null && ! $isSuperAdmin), 404);
+
+        return $subject;
+    }
+
+    public function readyIndex(Request $request): View
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
 
         $syncEnabled = (bool) config('awwal_plus.sync');
+        $gradeOptions = StandardGrades::options();
+        $grade = $request->integer('grade');
+        $subjects = collect($this->subjects->platformTemplates());
+        if (isset($gradeOptions[$grade])) {
+            $subjects = $subjects->filter(fn (Subject $subject) => in_array(
+                $grade, array_map('intval', $subject->grade_levels ?? []), true
+            ));
+        }
 
         return view('admin.subjects.ready', [
-            'subjects' => $this->subjects->platformTemplates(),
+            'subjects' => $subjects,
+            'gradeOptions' => $gradeOptions,
+            'grade' => $grade,
             'syncEnabled' => $syncEnabled,
             'lastSync' => $syncEnabled ? Cache::get(AwwalPlusSubjectSync::LAST_RUN_KEY) : null,
         ]);
@@ -271,6 +310,7 @@ class SubjectController extends Controller
             'subject' => new Subject,
             'gradeOptions' => StandardGrades::options(),
             'formAction' => route('admin.subjects.ready.store'),
+            'isReady' => true,
             'pageTitle' => __('sprint4.subjects.ready_create'),
         ]);
     }
@@ -282,6 +322,7 @@ class SubjectController extends Controller
         $data = $this->withoutNulls($this->validateSubject($request));
         $data['school_id'] = null;
         $data['source'] = 'viewclass';
+        $data['is_active'] = true;
 
         $subject = Subject::create($data);
 
@@ -290,6 +331,61 @@ class SubjectController extends Controller
             ->with('success', __('sprint4.subjects.flash.ready_created'));
 
         if (config('awwal_plus.sync') && ! $sync->push($subject)) {
+            $response->with('warning', __('sprint4.subjects.plus.push_failed'));
+        }
+
+        return $response;
+    }
+
+    public function readyEdit(int $id): View
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+
+        $subject = Subject::query()->whereNull('school_id')->findOrFail($id);
+
+        return view('admin.subjects.create', [
+            'subject' => $subject,
+            'gradeOptions' => StandardGrades::options(),
+            'formAction' => route('admin.subjects.ready.update', $subject),
+            'formMethod' => 'PUT',
+            'isReady' => true,
+            'pageTitle' => __('sprint4.subjects.ready_edit'),
+        ]);
+    }
+
+    public function readyUpdate(Request $request, int $id, AwwalPlusSubjectSync $sync): RedirectResponse
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+
+        $syncEnabled = (bool) config('awwal_plus.sync');
+        $response = redirect()->route('admin.subjects.ready.index')
+            ->with('success', __('sprint4.subjects.flash.updated'));
+
+        $subject = DB::transaction(function () use ($request, $id, $sync, $syncEnabled, $response) {
+            // Use the same lock order as the pull: local subject, then Plus.
+            $subject = Subject::query()->whereNull('school_id')->lockForUpdate()->findOrFail($id);
+            $data = $this->validateSubject($request, $subject);
+            $data['is_active'] = true;
+            if (array_key_exists('certificate_order', $data)) {
+                $data['certificate_order'] ??= 0;
+            }
+
+            if ($syncEnabled && $subject->external_platform === 'awwal_plus' && $subject->external_id !== null) {
+                $grades = array_key_exists('grade_levels', $data) ? $data['grade_levels'] : $subject->grade_levels;
+                if ($data['name'] !== $subject->name || $grades !== $subject->grade_levels) {
+                    if (! $sync->updateInPlus($subject, $data['name'], $grades)) {
+                        $response->with('warning', __('sprint4.subjects.plus.update_failed'));
+                    }
+                    unset($data['name'], $data['grade_levels']);
+                }
+            }
+
+            $subject->update($data);
+
+            return $subject;
+        });
+
+        if ($syncEnabled && $subject->external_id === null && ! $sync->push($subject)) {
             $response->with('warning', __('sprint4.subjects.plus.push_failed'));
         }
 
@@ -377,7 +473,7 @@ class SubjectController extends Controller
         ]);
     }
 
-    public function templatesAttach(Request $request): RedirectResponse
+    public function templatesAttach(Request $request, CopyTemplateContentAction $copyContent): RedirectResponse
     {
         $schoolId = $this->activeSchoolId();
         $ids = array_map('intval', (array) $request->input('template_ids', []));
@@ -390,42 +486,49 @@ class SubjectController extends Controller
         }
 
         // Load only true platform templates (school_id NULL).
-        $templates = Subject::query()->whereNull('school_id')->whereIn('id', $ids)->get();
-
-        // Skip templates already added to this school to keep the operation idempotent.
-        $existing = Subject::query()
-            ->where('school_id', $schoolId)
-            ->whereIn('template_subject_id', $templates->pluck('id'))
-            ->pluck('template_subject_id')
-            ->all();
+        $templateIds = Subject::query()->whereNull('school_id')->whereIn('id', $ids)->pluck('id');
 
         $gradeOptions = $this->gradeLevelOptions($schoolId);
         $count = 0;
-        foreach ($templates as $template) {
-            if (in_array($template->id, $existing, true)) {
-                continue;
-            }
-            $levels = $this->templateGradeLevels($template, $gradeOptions);
-            if ($template->grade_levels && ! $levels) {
-                continue;
-            }
+        foreach ($templateIds as $templateId) {
+            $count += DB::transaction(function () use ($schoolId, $templateId, $gradeOptions, $copyContent) {
+                $template = Subject::query()->whereNull('school_id')->lockForUpdate()->find($templateId);
+                if ($template === null) {
+                    return 0;
+                }
 
-            $this->subjects->create([
-                'school_id' => $schoolId,
-                'name' => $template->name,
-                'name_en' => $template->name_en,
-                'code' => $template->code,
-                'description' => $template->description,
-                'is_core' => (bool) $template->is_core,
-                'is_active' => true,
-                'grade_levels' => $levels,
-                'section' => $template->section,
-                'credit_hours' => $template->credit_hours,
-                'certificate_order' => $template->certificate_order,
-                'source' => 'viewclass',
-                'template_subject_id' => $template->id,
-            ]);
-            $count++;
+                $copy = Subject::query()->where('school_id', $schoolId)
+                    ->where('template_subject_id', $template->id)->lockForUpdate()->first();
+                if ($copy !== null) {
+                    $copyContent->execute($template, $copy);
+
+                    return 0;
+                }
+
+                $levels = $this->templateGradeLevels($template, $gradeOptions);
+                if ($template->grade_levels && ! $levels) {
+                    return 0;
+                }
+
+                $copy = $this->subjects->create([
+                    'school_id' => $schoolId,
+                    'name' => $template->name,
+                    'name_en' => $template->name_en,
+                    'code' => $template->code,
+                    'description' => $template->description,
+                    'is_core' => (bool) $template->is_core,
+                    'is_active' => true,
+                    'grade_levels' => $levels,
+                    'section' => $template->section,
+                    'credit_hours' => $template->credit_hours,
+                    'certificate_order' => $template->certificate_order,
+                    'source' => 'viewclass',
+                    'template_subject_id' => $template->id,
+                ]);
+                $copyContent->execute($template, $copy);
+
+                return 1;
+            });
         }
 
         return redirect()
@@ -574,8 +677,6 @@ class SubjectController extends Controller
             'description' => ['nullable', 'string'],
             'section' => ['nullable', 'string', 'max:120'],
             'icon' => ['nullable', 'string', 'max:60'],
-            'is_core' => ['nullable', 'boolean'],
-            'is_active' => ['nullable', 'boolean'],
             'grade_levels' => ['nullable', 'array'],
             'grade_levels.*' => ['integer', 'min:1', 'max:12'],
             'credit_hours' => ['nullable', 'integer', 'min:0', 'max:50'],

@@ -49,10 +49,6 @@
                 <label class="form-label fw-semibold">@lang('sprint4.subjects.form.code')</label>
                 <input type="text" name="code" class="form-control" value="{{ old('code', $subject->code) }}" placeholder="MATH101">
             </div>
-            <div class="col-12 mb-1">
-                <label class="form-label fw-semibold">@lang('sprint4.subjects.form.description')</label>
-                <textarea name="description" class="form-control" rows="2">{{ old('description', $subject->description) }}</textarea>
-            </div>
         </div>
     </div>
 </div>
@@ -92,6 +88,7 @@
 </div>
 
 {{-- 3. Subject settings --------------------------------------------------- --}}
+@unless($isReady ?? false)
 <div class="card mb-3">
     <div class="card-header">
         <h5 class="card-title mb-0"><i class="la la-sliders-h" style="color: var(--gold-400);"></i> @lang('sprint4.subjects.sections.settings')</h5>
@@ -110,23 +107,10 @@
                 <label class="form-label fw-semibold">@lang('sprint4.subjects.form.credit_value')</label>
                 <input type="number" name="credit_value" min="0" max="50" class="form-control" value="{{ old('credit_value', $subject->credit_value) }}" placeholder="0">
             </div>
-            <div class="col-md-6 mb-3 d-flex align-items-end">
-                <div class="form-check form-switch">
-                    <input type="hidden" name="is_core" value="0">
-                    <input type="checkbox" name="is_core" value="1" id="is_core" class="form-check-input" {{ old('is_core', $subject->is_core ?? false) ? 'checked' : '' }}>
-                    <label for="is_core" class="form-check-label fw-semibold">@lang('sprint4.subjects.form.is_core')</label>
-                </div>
-            </div>
-            <div class="col-md-6 mb-3 d-flex align-items-end">
-                <div class="form-check form-switch">
-                    <input type="hidden" name="is_active" value="0">
-                    <input type="checkbox" name="is_active" value="1" id="is_active" class="form-check-input" {{ old('is_active', $subject->is_active ?? true) ? 'checked' : '' }}>
-                    <label for="is_active" class="form-check-label fw-semibold">@lang('sprint4.subjects.form.is_active')</label>
-                </div>
-            </div>
         </div>
     </div>
 </div>
+@endunless
 
 {{-- 4. Appearance — icon picker ------------------------------------------- --}}
 <div class="card mb-3">
@@ -205,12 +189,6 @@
         border-radius: 10px; padding: .55rem 1.25rem; font-weight: 500;
     }
     body.theme-light .btn-soft:hover { background: #f8fafc; color: #0f172a; }
-    body.theme-light .form-switch .form-check-input {
-        width: 2.4rem; height: 1.3rem; cursor: pointer;
-    }
-    body.theme-light .form-switch .form-check-input:checked {
-        background-color: var(--gold-400); border-color: var(--gold-400);
-    }
 </style>
 @endpush
 

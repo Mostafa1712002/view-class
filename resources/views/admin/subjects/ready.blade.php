@@ -37,28 +37,37 @@
                 </small>
             @endif
         </div>
+        <form action="{{ route('admin.subjects.ready.index') }}" method="GET" class="px-2 pb-2">
+            <label for="ready-grade">@lang('sprint4.subjects.ready_grade_filter')</label>
+            <select id="ready-grade" name="grade" class="form-control d-inline-block" style="max-width: 260px;" onchange="this.form.submit()">
+                <option value="">@lang('sprint4.subjects.ready_all_grades')</option>
+                @foreach($gradeOptions as $level => $label)
+                    <option value="{{ $level }}" @selected($level === $grade)>{{ $label }}</option>
+                @endforeach
+            </select>
+        </form>
         <div class="table-responsive">
-            @php($gradeLabels = \App\Modules\Promotion\Support\StandardGrades::options())
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
-                        <th scope="col">@lang('common.name')</th>
-                        <th scope="col">@lang('sprint4.subjects.ready_name_en')</th>
-                        <th scope="col">@lang('sprint4.subjects.columns.code')</th>
+                        <th scope="col">@lang('sprint4.subjects.columns.name')</th>
                         <th scope="col">@lang('sprint4.subjects.ready_grades')</th>
                         @if($syncEnabled)
                             <th scope="col">@lang('sprint4.subjects.plus.title')</th>
                         @endif
-                        <th scope="col">@lang('sprint4.subjects.delete')</th>
+                        <th scope="col">@lang('sprint4.subjects.columns.actions')</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($subjects as $subject)
                         <tr>
-                            <td>{{ $subject->name }}</td>
-                            <td>{{ $subject->name_en }}</td>
-                            <td>{{ $subject->code }}</td>
-                            <td>{{ collect($subject->grade_levels)->map(fn ($level) => $gradeLabels[$level] ?? $level)->implode('، ') }}</td>
+                            <td>
+                                {{ $subject->name }}
+                                @if($subject->name_en)
+                                    <small class="d-block text-muted">{{ $subject->name_en }}</small>
+                                @endif
+                            </td>
+                            <td>{{ collect($subject->grade_levels)->map(fn ($level) => \App\Modules\Promotion\Support\StandardGrades::label((int) $level) ?? $level)->implode('، ') }}</td>
                             @if($syncEnabled)
                                 <td>
                                     @if($subject->sync_status === 'failed')
@@ -72,16 +81,27 @@
                                 </td>
                             @endif
                             <td>
-                                <form action="{{ route('admin.subjects.ready.destroy', $subject->id) }}" method="POST" onsubmit="return confirm('هل أنت متأكد؟')">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-outline-danger btn-sm">@lang('sprint4.subjects.delete')</button>
-                                </form>
+                                <div class="dropdown position-static">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ __('sprint4.subjects.columns.actions') }}">
+                                        <x-svg-icon name="three-dots-vertical" :size="16" />
+                                    </button>
+                                    <div class="dropdown-menu dropdown-menu-right">
+                                        <a class="dropdown-item" href="{{ route('admin.subjects.ready.edit', $subject->id) }}"><x-svg-icon name="pencil-square" :size="15" class="ic-gold" /> @lang('sprint4.subjects.edit')</a>
+                                        <a class="dropdown-item" href="{{ route('admin.subjects.lesson-tree', $subject->id) }}"><x-svg-icon name="diagram-2-fill" :size="15" class="ic-info" /> @lang('sprint4.subjects.ready_lesson_tree')</a>
+                                        <a class="dropdown-item" href="{{ route('admin.subjects.domains', $subject->id) }}"><x-svg-icon name="list-ul" :size="15" class="ic-navy" /> @lang('sprint4.subjects.standards')</a>
+                                        <div class="dropdown-divider"></div>
+                                        <form action="{{ route('admin.subjects.ready.destroy', $subject->id) }}" method="POST" onsubmit="return confirm('هل أنت متأكد؟')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="dropdown-item text-danger"><x-svg-icon name="trash3-fill" :size="15" class="ic-danger" /> @lang('sprint4.subjects.delete')</button>
+                                        </form>
+                                    </div>
+                                </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $syncEnabled ? 6 : 5 }}" class="text-center text-muted">@lang('sprint4.subjects.ready_empty')</td>
+                            <td colspan="{{ $syncEnabled ? 4 : 3 }}" class="text-center text-muted">@lang('sprint4.subjects.ready_empty')</td>
                         </tr>
                     @endforelse
                 </tbody>
