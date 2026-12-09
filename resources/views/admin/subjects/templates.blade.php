@@ -128,7 +128,7 @@
                                 @if($level === 0)
                                     عام
                                 @else
-                                    الصف {{ $level }}
+                                    {{ $gradeLabels[$level] ?? $level }}
                                 @endif
                             </span>
                             <div class="section-meta">@lang('sprint4.subjects.add_template_section_label')</div>

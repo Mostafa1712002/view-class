@@ -78,12 +78,12 @@
                 <label class="form-label fw-semibold">@lang('sprint4.subjects.form.grade_levels') <span class="text-danger">*</span></label>
                 <div class="d-flex flex-wrap gap-2">
                     @php $selected = old('grade_levels', $subject->grade_levels ?? []); @endphp
-                    @for($i = 1; $i <= 12; $i++)
+                    @foreach($gradeOptions ?? \App\Modules\Promotion\Support\StandardGrades::options() as $level => $label)
                         <label class="grade-pick">
-                            <input type="checkbox" name="grade_levels[]" value="{{ $i }}" {{ in_array($i, $selected) ? 'checked' : '' }}>
-                            <span>{{ $i }}</span>
+                            <input type="checkbox" name="grade_levels[]" value="{{ $level }}" {{ in_array($level, $selected) ? 'checked' : '' }}>
+                            <span>{{ $label }}</span>
                         </label>
-                    @endfor
+                    @endforeach
                 </div>
                 <small class="text-muted">اختر صفًا واحدًا على الأقل لربط المادة به.</small>
             </div>
@@ -165,7 +165,7 @@
     body.theme-light .grade-pick input { display: none; }
     body.theme-light .grade-pick span {
         display: inline-flex; align-items: center; justify-content: center;
-        min-width: 44px; height: 38px; padding: 0 .75rem;
+        min-width: 44px; height: 38px; padding: 0 .75rem; white-space: nowrap;
         border: 1px solid #e5e7eb; background: #fff; border-radius: 10px;
         font-weight: 600; color: #475569; transition: all .15s ease;
     }

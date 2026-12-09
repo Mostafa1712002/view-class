@@ -3,9 +3,11 @@
 namespace App\Modules\Subjects\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\School;
 use App\Models\Subject;
 use App\Models\SubjectLesson;
 use App\Models\SubjectUnit;
+use App\Modules\Promotion\Support\StandardGrades;
 use App\Modules\Subjects\Actions\ImportSubjectsFromExcelAction;
 use App\Modules\Subjects\Repositories\Contracts\SubjectRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
@@ -50,8 +52,9 @@ class SubjectController extends Controller
     public function create(): View
     {
         $subject = new Subject;
+        $gradeOptions = $this->gradeLevelOptions($this->activeSchoolId());
 
-        return view('admin.subjects.create', compact('subject'));
+        return view('admin.subjects.create', compact('subject', 'gradeOptions'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -73,7 +76,14 @@ class SubjectController extends Controller
         $subject = $this->subjects->findScoped($id, $schoolId);
         abort_if(! $subject, 404);
 
-        return view('admin.subjects.edit', compact('subject'));
+        $gradeOptions = $this->gradeLevelOptions($schoolId);
+        foreach ($subject->grade_levels ?? [] as $level) {
+            $ordinal = (int) $level;
+            $gradeOptions[$ordinal] ??= StandardGrades::label($ordinal) ?? (string) $level;
+        }
+        ksort($gradeOptions);
+
+        return view('admin.subjects.edit', compact('subject', 'gradeOptions'));
     }
 
     public function update(Request $request, int $id): RedirectResponse
@@ -259,6 +269,7 @@ class SubjectController extends Controller
 
         return view('admin.subjects.create', [
             'subject' => new Subject,
+            'gradeOptions' => StandardGrades::options(),
             'formAction' => route('admin.subjects.ready.store'),
             'pageTitle' => __('sprint4.subjects.ready_create'),
         ]);
@@ -331,17 +342,23 @@ class SubjectController extends Controller
     public function templatesIndex(): View
     {
         $schoolId = $this->activeSchoolId();
-        $templates = collect($this->subjects->platformTemplates());
+        $gradeLabels = $this->gradeLevelOptions($schoolId);
 
-        // Group templates by the first grade level they target so the UI can show one section per grade.
         $byGrade = [];
-        foreach ($templates as $template) {
-            $levels = is_array($template->grade_levels) && count($template->grade_levels) > 0
-                ? $template->grade_levels
-                : [0]; // 0 = ungraded bucket
-            foreach ($levels as $level) {
-                $byGrade[(int) $level][] = $template;
+        $total = 0;
+        foreach ($this->subjects->platformTemplates() as $template) {
+            $levels = array_unique(array_map('intval', $this->templateGradeLevels($template, $gradeLabels) ?? []));
+            if (! $template->grade_levels) {
+                $levels = [0];
             }
+            if (! $levels) {
+                continue;
+            }
+
+            foreach ($levels as $level) {
+                $byGrade[$level][] = $template;
+            }
+            $total++;
         }
         ksort($byGrade);
 
@@ -354,8 +371,9 @@ class SubjectController extends Controller
 
         return view('admin.subjects.templates', [
             'byGrade' => $byGrade,
+            'gradeLabels' => $gradeLabels,
             'alreadyAdded' => $alreadyAdded,
-            'total' => $templates->count(),
+            'total' => $total,
         ]);
     }
 
@@ -381,11 +399,17 @@ class SubjectController extends Controller
             ->pluck('template_subject_id')
             ->all();
 
+        $gradeOptions = $this->gradeLevelOptions($schoolId);
         $count = 0;
         foreach ($templates as $template) {
             if (in_array($template->id, $existing, true)) {
                 continue;
             }
+            $levels = $this->templateGradeLevels($template, $gradeOptions);
+            if ($template->grade_levels && ! $levels) {
+                continue;
+            }
+
             $this->subjects->create([
                 'school_id' => $schoolId,
                 'name' => $template->name,
@@ -394,7 +418,7 @@ class SubjectController extends Controller
                 'description' => $template->description,
                 'is_core' => (bool) $template->is_core,
                 'is_active' => true,
-                'grade_levels' => $template->grade_levels,
+                'grade_levels' => $levels,
                 'section' => $template->section,
                 'credit_hours' => $template->credit_hours,
                 'certificate_order' => $template->certificate_order,
@@ -485,7 +509,7 @@ class SubjectController extends Controller
         // Build grade-level dropdown options. ViewClass uses level 1-12 stored as
         // JSON-stringified ints in subjects.grade_levels (e.g. ["1","2"]). Show the
         // human label that matches Saudi naming conventions.
-        $gradeOptions = $this->gradeLevelOptions();
+        $gradeOptions = $this->gradeLevelOptions($schoolId);
 
         $selectedLevel = (int) $request->query('grade_level', 0);
         $subjects = [];
@@ -519,13 +543,23 @@ class SubjectController extends Controller
     }
 
     /**
-     * Grade levels 1..12 with Saudi-style labels (الأول الابتدائي … الثالث الثانوي).
+     * Grade levels for the school's stage, with Saudi-style labels.
      *
      * @return array<int,string>
      */
-    private function gradeLevelOptions(): array
+    private function gradeLevelOptions(?int $schoolId): array
     {
-        return \App\Modules\Promotion\Support\StandardGrades::options();
+        return StandardGrades::optionsForStage(School::find($schoolId)?->stage);
+    }
+
+    private function templateGradeLevels(Subject $template, array $gradeOptions): ?array
+    {
+        $levels = $template->grade_levels;
+        if ($levels && $gradeOptions !== StandardGrades::options()) {
+            $levels = array_filter($levels, fn ($level) => isset($gradeOptions[(int) $level]));
+        }
+
+        return $levels === null ? null : array_values($levels);
     }
 
     private function validateSubject(Request $request, ?Subject $subject = null): array

@@ -243,7 +243,7 @@
                             </td>
                             <td>
                                 @forelse($subject->grade_levels ?? [] as $level)
-                                    <span class="grade-chip">{{ $level }}</span>
+                                    <span class="grade-chip">{{ \App\Modules\Promotion\Support\StandardGrades::label((int) $level) ?? $level }}</span>
                                 @empty
                                     <span class="text-muted">—</span>
                                 @endforelse

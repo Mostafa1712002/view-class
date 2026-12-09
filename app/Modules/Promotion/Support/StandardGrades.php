@@ -74,6 +74,15 @@ final class StandardGrades
         return array_map(fn ($g) => $g['label'], self::GRADES);
     }
 
+    /** @return array<int,string> */
+    public static function optionsForStage(?string $stage): array
+    {
+        $options = self::options();
+
+        return array_filter($options, fn (int $ordinal) => self::level($ordinal) === $stage, ARRAY_FILTER_USE_KEY)
+            ?: $options;
+    }
+
     /**
      * True when the value matches a standard grade — full name or short label,
      * whitespace/case-insensitive. Used to flag non-standard import rows.
