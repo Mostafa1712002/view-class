@@ -522,8 +522,8 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $result = ['copied' => 0, 'duplicates' => 0, 'passages' => 0];
             $cleared = array_fill_keys([
                 'passage_id', 'lesson_id', 'unit_id', 'week_id', 'skill_id', 'standard_id', 'domain_id',
-                'class_id', 'semester_id', 'subject_id', 'import_batch_id', 'imported_by', 'external_platform',
-                'external_id', 'sync_status', 'last_synced_at', 'reviewed_by', 'reviewed_at', 'rejected_reason',
+                'class_id', 'semester_id', 'subject_id', 'import_batch_id', 'imported_by',
+                'reviewed_by', 'reviewed_at', 'rejected_reason',
                 'archived_at',
             ], null);
 
@@ -538,7 +538,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
                     continue;
                 }
 
-                $copy = $question->replicate(['term_number', 'week_number']);
+                $copy = $question->replicateWithoutExternalLink(['term_number', 'week_number']);
                 $copy->fill($cleared + [
                     'question_bank_id' => $destination->id,
                     'copied_from_question_id' => $question->id,

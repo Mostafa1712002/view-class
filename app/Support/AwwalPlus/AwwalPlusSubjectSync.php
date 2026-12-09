@@ -46,6 +46,10 @@ final class AwwalPlusSubjectSync
             if ($withSkills && config('awwal_plus.sync') && Schema::hasColumn('skills', 'external_platform')) {
                 $counts['skills'] = app(AwwalPlusSkillSync::class)->pullSkills();
             }
+            if ($withSkills && config('awwal_plus.sync') && Cache::has(AwwalPlusQuestionSync::IMPORTED_AT_KEY)
+                && Schema::hasTable('awwal_plus_questions')) {
+                $counts['questions'] = app(AwwalPlusQuestionSync::class)->pull();
+            }
 
             $summary = ['time' => now()->toDateTimeString()] + $counts;
             $previous = Cache::get(self::LAST_RUN_KEY, []);
@@ -54,7 +58,7 @@ final class AwwalPlusSubjectSync
             } elseif (isset($previous['skills'])) {
                 $summary['skills'] = $previous['skills'];
             }
-            if (isset($previous['questions'])) {
+            if (! isset($counts['questions']) && isset($previous['questions'])) {
                 $summary['questions'] = $previous['questions'];
             }
             Cache::forever(self::LAST_RUN_KEY, $summary);

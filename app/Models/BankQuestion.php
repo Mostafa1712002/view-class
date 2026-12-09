@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Support\AwwalPlus\AwwalPlusQuestionSync;
 use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class BankQuestion extends Model
 {
@@ -78,6 +81,7 @@ class BankQuestion extends Model
         'external_platform',
         'external_id',
         'sync_status',
+        'sync_error',
         'last_synced_at',
         'metadata',
     ];
@@ -94,6 +98,51 @@ class BankQuestion extends Model
         'last_synced_at' => 'datetime',
         'archived_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        $sync = function (BankQuestion $question): void {
+            if (! config('awwal_plus.sync') || AwwalPlusQuestionSync::isMuted()) {
+                return;
+            }
+
+            $id = $question->id;
+            $callback = static function () use ($id): void {
+                try {
+                    app(AwwalPlusQuestionSync::class)->syncLocal($id);
+                } catch (Throwable $exception) {
+                    AwwalPlusQuestionSync::recordFailure($id, $exception);
+                }
+            };
+            try {
+                if (DB::transactionLevel() === 0) {
+                    $callback();
+                } else {
+                    DB::afterCommit($callback);
+                }
+            } catch (Throwable $exception) {
+                AwwalPlusQuestionSync::recordFailure($id, $exception);
+            }
+        };
+
+        static::saved($sync);
+        static::deleted($sync);
+        static::restored($sync);
+    }
+
+    public function replicateWithoutExternalLink(array $except): static
+    {
+        $copy = $this->replicate(array_merge($except, [
+            'external_platform', 'external_id', 'sync_status', 'sync_error', 'last_synced_at',
+        ]));
+        $metadata = $copy->metadata;
+        if (array_key_exists('plus_attachment', $metadata ?? [])) {
+            unset($metadata['plus_attachment']);
+            $copy->metadata = $metadata ?: null;
+        }
+
+        return $copy;
+    }
 
     public function bank(): BelongsTo
     {

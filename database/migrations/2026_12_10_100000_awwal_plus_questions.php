@@ -32,6 +32,10 @@ return new class extends Migration
             Schema::table('bank_questions', fn (Blueprint $table) => $table->unique(self::COPY_COLUMNS, self::COPY_INDEX));
         }
 
+        if (! Schema::hasColumn('bank_questions', 'sync_error')) {
+            Schema::table('bank_questions', fn (Blueprint $table) => $table->text('sync_error')->nullable());
+        }
+
         if (! Schema::hasTable('awwal_plus_questions')) {
             Schema::create('awwal_plus_questions', function (Blueprint $table) {
                 $table->id();
@@ -54,6 +58,9 @@ return new class extends Migration
         Schema::dropIfExists('awwal_plus_questions');
         if (Schema::hasIndex('bank_questions', self::COPY_INDEX)) {
             Schema::table('bank_questions', fn (Blueprint $table) => $table->dropUnique(self::COPY_INDEX));
+        }
+        if (Schema::hasColumn('bank_questions', 'sync_error')) {
+            Schema::table('bank_questions', fn (Blueprint $table) => $table->dropColumn('sync_error'));
         }
     }
 };

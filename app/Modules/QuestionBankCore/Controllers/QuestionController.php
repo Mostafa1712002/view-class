@@ -198,7 +198,7 @@ class QuestionController extends Controller
         abort_if(! $question, 404);
         $this->authorizeBankWrite($question->bank);
 
-        $copy = $question->replicate(['created_at', 'updated_at', 'archived_at', 'copied_from_question_id']);
+        $copy = $question->replicateWithoutExternalLink(['created_at', 'updated_at', 'archived_at', 'copied_from_question_id']);
         $copy->status = BankQuestion::STATUS_DRAFT;
         $copy->question_code = null; // codes are unique per bank
         $copy->body_ar = ($question->body_ar ?? '') . ' — نسخة';

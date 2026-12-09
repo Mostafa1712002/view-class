@@ -12,8 +12,6 @@ final class AwwalPlusImportQuestions extends Command
 {
     private const LANG = 'sprint4.questions.plus.';
 
-    private const IMPORTED_AT_KEY = 'awwal-plus-questions:imported-at';
-
     protected $signature = 'awwal-plus:import-questions {--chunk=500}';
 
     protected $description = 'استيراد أسئلة الأول بلس إلى بنوك الأسئلة';
@@ -51,15 +49,15 @@ final class AwwalPlusImportQuestions extends Command
         }
 
         try {
-            $counts = $questions->import($chunk, function (int $processed, int $lastId, float $seconds, float $memory): void {
+            $counts = AwwalPlusQuestionSync::muted(fn () => $questions->import($chunk, function (int $processed, int $lastId, float $seconds, float $memory): void {
                 $this->line(__(self::LANG.'progress', [
                     'processed' => $processed, 'id' => $lastId, 'seconds' => round($seconds, 2), 'memory' => $memory,
                 ]));
-            });
+            }));
             $summary = Cache::get(AwwalPlusSubjectSync::LAST_RUN_KEY, []);
             $summary['questions'] = $counts;
             Cache::forever(AwwalPlusSubjectSync::LAST_RUN_KEY, $summary);
-            Cache::forever(self::IMPORTED_AT_KEY, now()->toDateTimeString());
+            Cache::forever(AwwalPlusQuestionSync::IMPORTED_AT_KEY, now()->toDateTimeString());
         } catch (Throwable $exception) {
             $this->error(__(self::LANG.'error', ['error' => $subjects->shortError($exception)]));
 

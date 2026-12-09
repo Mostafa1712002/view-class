@@ -314,7 +314,7 @@ class BankQuestionController extends Controller
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
 
         $except = ['created_at', 'updated_at', 'copied_from_question_id'];
-        $copy = $question->replicate(array_merge($except, FixedTermWeek::enabled()
+        $copy = $question->replicateWithoutExternalLink(array_merge($except, FixedTermWeek::enabled()
             ? ['semester_id', 'week_id']
             : ['term_number', 'week_number']));
         $copy->status = 'draft';
