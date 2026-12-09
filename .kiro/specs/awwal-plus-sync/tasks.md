@@ -28,7 +28,7 @@ Phases 0–1: done (45266806), see study §8.
 
 | Phase | Status |
 |---|---|
-| 2 | Done (f6bb926a + d1a0e5fc, live viewclass ↔ alawol) |
+| 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
 | 3 | Not started |
 | 4 | Not started |
 | 5 | Not started |
@@ -39,3 +39,5 @@ Phases 0–1: done (45266806), see study §8.
 - Demo Plus has no `qiyas_exam_subjects`; the delete check skips missing usage tables (d1a0e5fc).
 - Backups: `/root/backups/{alawol,viewclass}-pre-plus-subjects-20261209_082712.sql.gz`, `.env` copy `viewclass-env-pre-plus-subjects-20261209_082712`.
 - Production pair later needs: grants on `alawal_prod` (incl. `qiyas_exam_subjects`), the same env on rawani, and a current check that no ready subjects exist there yet.
+- Delete guard (94256447) checks every Plus table with `subject_id` (no FKs in Plus): teacher_section_subject alone held 1,556 rows for regular subjects with no questions/skills. `viewclass_plus` has SELECT on each existing one; a table it cannot see is skipped, so grant every new usage table on production.
+- Verified on live: cron tick 11:30 ran the sync, rename + new grade in Plus updated the ready subject, page shows the status column (43 linked).
