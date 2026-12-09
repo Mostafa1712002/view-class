@@ -26,7 +26,7 @@ return [
             'error' => 'Ready materials could not be synced with Al Awwal Plus.',
             'summary' => 'Sync complete: :added added, :updated updated, :deleted deleted, and :pushed sent.',
             'push_failed' => 'The material was saved in Al Awwal. Sending it to Al Awwal Plus failed and will be retried automatically.',
-            'kept' => 'The material was kept in Al Awwal Plus because it has linked questions (:questions), skills (:skills), Qiyas exam subjects (:qiyas_exam_subjects), or student program questions (:student_program_questions).',
+            'kept' => 'The material stays in Al Awwal Plus because it is used there: :usage',
             'pending_delete' => 'The material could not be deleted from Al Awwal Plus. Deletion will be retried automatically. (:error)',
         ],
         'add_manual' => 'Add Subject (manual)',

@@ -191,7 +191,12 @@ final class AwwalPlusSubjectSync
             return;
         }
 
-        $usageTables = ['questions', 'skills', 'qiyas_exam_subjects', 'student_program_questions'];
+        $usageTables = [
+            'questions', 'skills', 'teacher_section_subject', 'teachers', 'exams', 'teacher_exams',
+            'quizzes', 'diagnostic_exams', 'print_exams', 'parent_level_tests', 'student_trainings',
+            'solved_trainings', 'student_program_progress', 'student_program_questions',
+            'qiyas_exam_subjects', 'nafis_exam_subjects', 'tahsili_exam_subjects', 'islamic_exam_subjects',
+        ];
 
         try {
             $plus = $this->plus();
@@ -206,10 +211,13 @@ final class AwwalPlusSubjectSync
                 $schema = $plus->getSchemaBuilder();
                 foreach ($usageTables as $table) {
                     if ($schema->hasTable($table)) {
-                        $usage[$table] = $plus->table($table)->where('subject_id', $id)->count();
+                        $count = $plus->table($table)->where('subject_id', $id)->count();
+                        if ($count > 0) {
+                            $usage[] = "$table ($count)";
+                        }
                     }
                 }
-                if (array_sum($usage) > 0) {
+                if ($usage !== []) {
                     return $usage;
                 }
 
@@ -227,7 +235,9 @@ final class AwwalPlusSubjectSync
         }
 
         if ($usage !== []) {
-            $this->saveStatus($subject, 'kept_in_plus', __('sprint4.subjects.plus.kept', $usage + array_fill_keys($usageTables, 0), 'ar'));
+            $this->saveStatus($subject, 'kept_in_plus', __('sprint4.subjects.plus.kept', [
+                'usage' => implode('، ', $usage),
+            ], 'ar'));
         } else {
             $this->saveStatus($subject, 'linked');
         }

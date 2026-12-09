@@ -240,12 +240,31 @@ class AwwalPlusSubjectSyncTest extends TestCase
 
         $this->actingAs($this->createSuperAdmin())->delete(route('admin.subjects.ready.destroy', $subject))
             ->assertRedirect(route('admin.subjects.ready.index'))
-            ->assertSessionHas('warning', fn ($reason) => str_contains($reason, 'الأسئلة (2)'));
+            ->assertSessionHas('warning', 'بقيت المادة في الأول بلس لأنها مستخدمة هناك: questions (2)');
 
         $this->assertSoftDeleted($subject);
         $this->assertSame('kept_in_plus', $subject->refresh()->sync_status);
         $this->assertDatabaseHas('subjects', ['id' => $id], 'awwal_plus');
         $this->assertDatabaseHas('classroom_subject', ['subject_id' => $id], 'awwal_plus');
+    }
+
+    public function test_delete_keeps_a_plus_subject_used_only_by_teacher_assignments(): void
+    {
+        $this->plus()->getSchemaBuilder()->create('teacher_section_subject', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('subject_id');
+        });
+        $id = $this->plusSubject('العلوم', 'regular', [11]);
+        $this->sync()->pull();
+        $subject = Subject::where('external_id', $id)->firstOrFail();
+        $this->plus()->table('teacher_section_subject')->insert(['subject_id' => $id]);
+
+        $this->actingAs($this->createSuperAdmin())->delete(route('admin.subjects.ready.destroy', $subject))
+            ->assertRedirect(route('admin.subjects.ready.index'))
+            ->assertSessionHas('warning', 'بقيت المادة في الأول بلس لأنها مستخدمة هناك: teacher_section_subject (1)');
+
+        $this->assertSame('kept_in_plus', $subject->refresh()->sync_status);
+        $this->assertDatabaseHas('subjects', ['id' => $id], 'awwal_plus');
     }
 
     public function test_delete_removes_an_unused_plus_subject_and_its_links(): void
