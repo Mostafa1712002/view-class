@@ -11,9 +11,9 @@ Phases 0–1: done (45266806), see study §8.
 - [x] 2.6 Ready page: status column, «مزامنة الآن», warnings on store/delete
 - [x] 2.7 Tests (sqlite, second in-memory Plus connection)
 - [x] 2.8 Local browser test both directions
-- [ ] 2.9 Backups (alawol + viewclass), MySQL user, `.env`, deploy viewclass only
-- [ ] 2.10 Live test both directions, remove test subjects
-- [ ] 2.11 Card comment, study + memory update
+- [x] 2.9 Backups (alawol + viewclass), MySQL user, `.env`, deploy viewclass only
+- [x] 2.10 Live test both directions, remove test subjects
+- [x] 2.11 Card comment, study + memory update
 
 ## Phase 3: skills
 - [ ] Platform skills, super-admin write, multi-week/multi-grade, link + pull/push, Plus read-only patch, migrate 15 test skills
@@ -28,7 +28,14 @@ Phases 0–1: done (45266806), see study §8.
 
 | Phase | Status |
 |---|---|
-| 2 | In progress |
+| 2 | Done (f6bb926a + d1a0e5fc, live viewclass ↔ alawol) |
 | 3 | Not started |
 | 4 | Not started |
 | 5 | Not started |
+
+## Phase 2 notes (2026-12-09)
+- Live viewclass `.env`: `AWWAL_PLUS_SYNC=true` + `AWWAL_PLUS_DB_*` → DB `alawol`, user `viewclass_plus` (table grants only; password generated on the box, only in `.env`). Rawaniedu: no flag, migration Pending.
+- First pull created the 43 regular Plus subjects as ready subjects (kept). Test subjects removed on both sides.
+- Demo Plus has no `qiyas_exam_subjects`; the delete check skips missing usage tables (d1a0e5fc).
+- Backups: `/root/backups/{alawol,viewclass}-pre-plus-subjects-20261209_082712.sql.gz`, `.env` copy `viewclass-env-pre-plus-subjects-20261209_082712`.
+- Production pair later needs: grants on `alawal_prod` (incl. `qiyas_exam_subjects`), the same env on rawani, and a current check that no ready subjects exist there yet.
