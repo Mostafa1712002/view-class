@@ -63,6 +63,20 @@ return [
             ]) : [],
         ],
 
+        'awwal_plus' => [
+            'driver' => 'mysql',
+            'host' => env('AWWAL_PLUS_DB_HOST', '127.0.0.1'),
+            'port' => env('AWWAL_PLUS_DB_PORT', '3306'),
+            'database' => env('AWWAL_PLUS_DB_DATABASE'),
+            'username' => env('AWWAL_PLUS_DB_USERNAME'),
+            'password' => env('AWWAL_PLUS_DB_PASSWORD'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'options' => [PDO::ATTR_TIMEOUT => 5],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

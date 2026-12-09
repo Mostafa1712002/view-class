@@ -505,6 +505,7 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::get('subjects/ready', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyIndex'])->name('subjects.ready.index');
     Route::get('subjects/ready/create', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyCreate'])->name('subjects.ready.create');
     Route::post('subjects/ready', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyStore'])->name('subjects.ready.store');
+    Route::post('subjects/ready/sync', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readySync'])->name('subjects.ready.sync');
     Route::delete('subjects/ready/{id}', [\App\Modules\Subjects\Controllers\SubjectController::class, 'readyDestroy'])->whereNumber('id')->name('subjects.ready.destroy');
 
     // === Bulk import from Excel/CSV (platform template) ===

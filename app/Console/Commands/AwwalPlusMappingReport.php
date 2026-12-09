@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Modules\SpecialPrograms\Actions\Import\AlAwwalLevelMap;
+use App\Support\AwwalPlus\PlusSubjectRules;
 use App\Support\FixedTermWeek;
 use Closure;
 use Illuminate\Console\Command;
@@ -212,11 +213,7 @@ class AwwalPlusMappingReport extends Command
 
     public static function normalizeName(string $name): string
     {
-        $name = strtr(preg_replace('/[\p{M}ـ]/u', '', $name), [
-            'أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ى' => 'ي', 'ة' => 'ه',
-        ]);
-
-        return trim(preg_replace('/\s+/u', ' ', $name));
+        return PlusSubjectRules::normalizeName($name);
     }
 
     private function subjects(PDO $plus, PDO $viewClass, array $classroomGrades): array
@@ -238,8 +235,7 @@ class AwwalPlusMappingReport extends Command
         $withoutGrade = 0;
         $matches = ['ready' => ['exact' => 0, 'none' => 0], 'school_names' => ['exact' => 0, 'none' => 0]];
         foreach ($this->rows($plus, 'SELECT id, name, type FROM subjects ORDER BY id') as $row) {
-            $type = strtolower(trim((string) $row['type']));
-            $special = in_array($type, ['nafis', 'tahsili', 'qiyas', 'ql', 'qq'], true) || str_starts_with($type, 'islamic');
+            $special = PlusSubjectRules::isSpecial($row['type']);
             $typeKey = $row['type'] === null ? '' : ':'.$row['type'];
             $types[$typeKey] ??= ['type' => $row['type'], 'special' => $special, 'count' => 0];
             $types[$typeKey]['count']++;

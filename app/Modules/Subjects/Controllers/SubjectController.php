@@ -9,10 +9,13 @@ use App\Models\SubjectUnit;
 use App\Modules\Subjects\Actions\ImportSubjectsFromExcelAction;
 use App\Modules\Subjects\Repositories\Contracts\SubjectRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\AwwalPlus\AwwalPlusSubjectSync;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class SubjectController extends Controller
 {
@@ -240,7 +243,13 @@ class SubjectController extends Controller
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
 
-        return view('admin.subjects.ready', ['subjects' => $this->subjects->platformTemplates()]);
+        $syncEnabled = (bool) config('awwal_plus.sync');
+
+        return view('admin.subjects.ready', [
+            'subjects' => $this->subjects->platformTemplates(),
+            'syncEnabled' => $syncEnabled,
+            'lastSync' => $syncEnabled ? Cache::get(AwwalPlusSubjectSync::LAST_RUN_KEY) : null,
+        ]);
     }
 
     public function readyCreate(): View
@@ -254,7 +263,7 @@ class SubjectController extends Controller
         ]);
     }
 
-    public function readyStore(Request $request): RedirectResponse
+    public function readyStore(Request $request, AwwalPlusSubjectSync $sync): RedirectResponse
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
 
@@ -262,22 +271,60 @@ class SubjectController extends Controller
         $data['school_id'] = null;
         $data['source'] = 'viewclass';
 
-        Subject::create($data);
+        $subject = Subject::create($data);
 
-        return redirect()
+        $response = redirect()
             ->route('admin.subjects.ready.index')
             ->with('success', __('sprint4.subjects.flash.ready_created'));
+
+        if (config('awwal_plus.sync') && ! $sync->push($subject)) {
+            $response->with('warning', __('sprint4.subjects.plus.push_failed'));
+        }
+
+        return $response;
     }
 
-    public function readyDestroy(int $id): RedirectResponse
+    public function readyDestroy(int $id, AwwalPlusSubjectSync $sync): RedirectResponse
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
 
-        Subject::query()->whereNull('school_id')->findOrFail($id)->delete();
+        $subject = Subject::query()->whereNull('school_id')->findOrFail($id);
+        $subject->delete();
 
-        return redirect()
+        $response = redirect()
             ->route('admin.subjects.ready.index')
             ->with('success', __('sprint4.subjects.flash.ready_deleted'));
+
+        if (config('awwal_plus.sync') && $subject->refresh()->external_id !== null) {
+            $sync->deleteInPlus($subject);
+            if (in_array($subject->sync_status, ['kept_in_plus', 'pending_delete'], true)) {
+                $response->with('warning', $subject->sync_error);
+            }
+        }
+
+        return $response;
+    }
+
+    public function readySync(AwwalPlusSubjectSync $sync): RedirectResponse
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+        abort_unless(config('awwal_plus.sync'), 404);
+
+        $response = redirect()->route('admin.subjects.ready.index');
+
+        try {
+            $counts = $sync->pull();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $response->with('error', __('sprint4.subjects.plus.error'));
+        }
+
+        if ($counts['busy'] ?? false) {
+            return $response->with('warning', __('sprint4.subjects.plus.busy'));
+        }
+
+        return $response->with('success', __('sprint4.subjects.plus.summary', $counts));
     }
 
     public function templatesIndex(): View
