@@ -21,7 +21,7 @@ interface QuestionBankRepository
      *
      * @return array{total:int, public:int, private:int, active:int}
      */
-    public function stats(?int $schoolId): array;
+    public function stats(?int $schoolId, array $filters = []): array;
 
     public function findScoped(int $id, ?int $schoolId): ?QuestionBank;
 

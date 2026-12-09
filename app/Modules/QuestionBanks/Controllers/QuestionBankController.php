@@ -35,7 +35,8 @@ class QuestionBankController extends Controller
         $filters = $this->extractFilters($request);
 
         $banks = $this->banks->paginate($schoolId, $filters);
-        $stats = $this->banks->stats($schoolId);
+        // Tab counts follow the same filters as the list; status is the explicit filter, not the tab's.
+        $stats = $this->banks->stats($schoolId, array_merge($filters, ['status' => $request->get('status')]));
 
         $visibleBanks = QuestionBank::query()
             ->where('is_library', false)

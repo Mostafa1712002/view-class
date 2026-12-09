@@ -36,21 +36,11 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             ]))
             ->withCount('questions');
 
-        $search = $filters['q'] ?? null;
-        if ($search !== null && $search !== '') {
-            $needle = '%' . $search . '%';
-            $query->where(function ($q) use ($needle) {
-                $q->where('name_ar', 'like', $needle)->orWhere('name_en', 'like', $needle);
-            });
-        }
+        $this->applyCommonFilters($query, $filters);
 
         // Owner («منصة الأول») tier is separated out: the owner tab shows only
         // owner banks; every other tab excludes them.
-        if (! empty($filters['is_owner_bank'])) {
-            $query->where('is_owner_bank', true);
-        } else {
-            $query->where('is_owner_bank', false);
-        }
+        $query->where('is_owner_bank', ! empty($filters['is_owner_bank']));
 
         if (! empty($filters['visibility'])) {
             // «الأول بلس» banks are stored as public + is_owner_bank; filter on the flag.
@@ -61,12 +51,26 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             }
         }
 
-        if (! empty($filters['status'])) {
-            $query->where('status', $filters['status']);
+        return $query->orderByDesc('created_at')->orderByDesc('id')->paginate($perPage)->withQueryString();
+    }
+
+    /**
+     * Filters shared by the list and the tab counts (everything except the tab's own condition).
+     */
+    private function applyCommonFilters(Builder $query, array $filters): Builder
+    {
+        $search = $filters['q'] ?? null;
+        if ($search !== null && $search !== '') {
+            $needle = '%' . $search . '%';
+            $query->where(function ($q) use ($needle) {
+                $q->where('name_ar', 'like', $needle)->orWhere('name_en', 'like', $needle);
+            });
         }
 
-        if (! empty($filters['source'])) {
-            $query->where('source', $filters['source']);
+        foreach (['status', 'source'] as $column) {
+            if (! empty($filters[$column])) {
+                $query->where($column, $filters[$column]);
+            }
         }
 
         if (! empty($filters['school_id'])) {
@@ -91,19 +95,32 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $query->where('created_by', (int) $filters['creator_id']);
         }
 
-        return $query->orderByDesc('created_at')->orderByDesc('id')->paginate($perPage)->withQueryString();
+        return $query;
     }
 
-    public function stats(?int $schoolId): array
+    public function stats(?int $schoolId, array $filters = []): array
     {
-        $base = fn () => $this->baseQuery($schoolId);
+        $po = QuestionBank::VISIBILITY_PUBLIC;
+        $pr = QuestionBank::VISIBILITY_PRIVATE;
+        $row = $this->applyCommonFilters($this->baseQuery($schoolId), $filters)
+            ->selectRaw('sum(is_owner_bank = 0) as total')
+            ->selectRaw('sum(is_owner_bank = 0 and visibility = ?) as public_count', [$po])
+            ->selectRaw('sum(is_owner_bank = 0 and visibility = ?) as private_count', [$pr])
+            ->selectRaw('sum(is_owner_bank = 1) as owner_count')
+            ->selectRaw('sum(status = ?) as active_count', [QuestionBank::STATUS_ACTIVE])
+            ->toBase()->first();
+
+        // The under-review tab replaces the status filter, so its count ignores it too.
+        $underReview = $this->applyCommonFilters($this->baseQuery($schoolId), array_merge($filters, ['status' => null]))
+            ->where('is_owner_bank', false)->where('status', 'under_review')->count();
 
         return [
-            'total' => (clone $base())->where('is_owner_bank', false)->count(),
-            'public' => (clone $base())->where('is_owner_bank', false)->where('visibility', QuestionBank::VISIBILITY_PUBLIC)->count(),
-            'private' => (clone $base())->where('is_owner_bank', false)->where('visibility', QuestionBank::VISIBILITY_PRIVATE)->count(),
-            'owner' => (clone $base())->where('is_owner_bank', true)->count(),
-            'active' => (clone $base())->where('status', QuestionBank::STATUS_ACTIVE)->count(),
+            'total' => (int) $row->total,
+            'public' => (int) $row->public_count,
+            'private' => (int) $row->private_count,
+            'owner' => (int) $row->owner_count,
+            'active' => (int) $row->active_count,
+            'under_review' => $underReview,
         ];
     }
 

@@ -9,6 +9,7 @@
     $publicCount = $stats['public'] ?? 0;
     $privateCount = $stats['private'] ?? 0;
     $ownerCount = $stats['owner'] ?? 0;
+    $underReviewCount = $stats['under_review'] ?? 0;
     $activeCount = $stats['active'] ?? 0;
 
     $hasAnyFilter = collect($filters)->filter(fn($v) => $v !== null && $v !== '')->isNotEmpty();
@@ -408,6 +409,7 @@
         <a href="{{ route('admin.question-banks.index', array_merge(request()->except('tab','page'), ['tab'=>'under_review'])) }}"
            class="qb-tab {{ $activeTab==='under_review' ? 'active' : '' }}">
             <x-svg-icon name="clock-history" :size="16" class="ic-warn" /> @lang('question_banks.tab_under_review')
+            <span class="badge">{{ $underReviewCount }}</span>
         </a>
     </div>
 
