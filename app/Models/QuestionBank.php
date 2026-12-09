@@ -99,7 +99,7 @@ class QuestionBank extends Model
 
     public function gradeLabel(): ?string
     {
-        return __('question_banks.grades')[$this->grade_level] ?? ($this->isKeyedToAwwalPlus() ? 'غير محدد الصف' : null);
+        return __('question_banks.grades')[$this->grade_level] ?? ($this->isKeyedToAwwalPlus() ? 'الصف غير محدد' : null);
     }
 
     public function termLabel(): ?string
