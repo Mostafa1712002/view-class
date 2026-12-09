@@ -237,6 +237,29 @@ class AwwalPlusSkillSyncTest extends TestCase
         $this->assertDatabaseHas('skill_weeks', ['id' => $weeks[8], 'week' => 8], 'awwal_plus');
     }
 
+    public function test_edit_keeps_partial_classroom_links_and_adds_all_classrooms_for_a_new_grade(): void
+    {
+        $subject = $this->readySubject();
+        $this->plus()->table('classrooms')->insert(['id' => 15, 'Grade_id' => 2, 'Name_Class' => 'الصف الأول']);
+        $id = $this->plusSkill($subject->external_id, [2, 8], [11], 'second');
+        $this->pull();
+        $skill = Skill::sole();
+        $classroomRows = $this->plus()->table('skill_classroom')->where('skill_id', $id)->orderBy('classroom_id');
+        $classrooms = $classroomRows->pluck('id', 'classroom_id')->all();
+
+        $renamed = $this->payload($subject, ['name' => 'اسم جديد', 'grade_levels' => [1]]);
+        $this->asSuperAdmin()->put(route(self::ROUTE.'update', $skill->id), $renamed)
+            ->assertSessionMissing('warning');
+        $this->assertDatabaseHas('skills', ['id' => $id, 'name' => 'اسم جديد'], 'awwal_plus');
+        $this->assertSame($classrooms, $classroomRows->pluck('id', 'classroom_id')->all());
+
+        $this->put(route(self::ROUTE.'update', $skill->id), array_replace($renamed, ['grade_levels' => [1, 7]]))
+            ->assertSessionMissing('warning');
+        $updatedClassrooms = $classroomRows->pluck('id', 'classroom_id')->all();
+        $this->assertSame([11, 12, 15], array_keys($updatedClassrooms));
+        $this->assertSame($classrooms[11], $updatedClassrooms[11]);
+    }
+
     public function test_failed_create_is_retried_after_subject_linking_without_changing_the_edit_timestamp(): void
     {
         $subject = Subject::factory()->create(['school_id' => null, 'grade_levels' => [1, 7]]);

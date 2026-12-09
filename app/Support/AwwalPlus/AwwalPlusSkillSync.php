@@ -281,13 +281,15 @@ final class AwwalPlusSkillSync
         $classroomRows = $plus->table('skill_classroom')->where('skill_id', $id);
         $existing = $classroomRows->pluck('classroom_id')->all();
         $grades = $skill->gradeLevels();
-        $wanted = array_keys(array_filter($classroomGrades, fn ($grade) => in_array($grade, $grades, true)));
+        $existingGrades = array_filter(array_intersect_key($classroomGrades, array_flip($existing)), fn ($grade) => $grade !== null);
+        $newGrades = array_diff($grades, $existingGrades);
+        $newClassrooms = array_keys(array_filter($classroomGrades, fn ($grade) => in_array($grade, $newGrades, true)));
         $removed = array_filter($existing, fn ($classroomId) => isset($classroomGrades[$classroomId])
             && ! in_array($classroomGrades[$classroomId], $grades, true));
         if ($removed !== []) {
             $classroomRows->whereIntegerInRaw('classroom_id', $removed)->delete();
         }
-        $this->insertPlusSelections($plus, 'skill_classroom', 'classroom_id', array_diff($wanted, $existing), $id, $now);
+        $this->insertPlusSelections($plus, 'skill_classroom', 'classroom_id', $newClassrooms, $id, $now);
 
         return $id;
     }
