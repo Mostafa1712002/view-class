@@ -48,10 +48,14 @@ final class AwwalPlusSubjectSync
             }
 
             $summary = ['time' => now()->toDateTimeString()] + $counts;
+            $previous = Cache::get(self::LAST_RUN_KEY, []);
             if (isset($counts['skills'])) {
                 $summary['skills']['time'] = $summary['time'];
-            } elseif ($lastSkills = Cache::get(self::LAST_RUN_KEY)['skills'] ?? null) {
-                $summary['skills'] = $lastSkills;
+            } elseif (isset($previous['skills'])) {
+                $summary['skills'] = $previous['skills'];
+            }
+            if (isset($previous['questions'])) {
+                $summary['questions'] = $previous['questions'];
             }
             Cache::forever(self::LAST_RUN_KEY, $summary);
 

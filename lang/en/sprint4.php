@@ -1,6 +1,33 @@
 <?php
 
 return [
+    'questions' => [
+        'plus' => [
+            'disabled' => 'Al Awwal Plus sync is disabled.',
+            'invalid_chunk' => 'The chunk size must be a positive integer.',
+            'unreadable_tables' => 'Unable to read these Al Awwal Plus tables: :tables',
+            'unreadable_path' => 'The Al Awwal Plus path is unset or unreadable. Images will be marked as missing.',
+            'busy' => 'Al Awwal Plus sync is already running.',
+            'progress' => 'Processed :processed questions, last ID :id, elapsed :seconds s, peak memory :memory MB.',
+            'error' => 'Could not import Al Awwal Plus questions. :error',
+            'image_write_failed' => 'Could not save the image to :path.',
+            'metric' => 'Metric',
+            'value' => 'Value',
+            'counts' => [
+                'plus_total' => 'Al Awwal Plus questions',
+                'imported' => 'Questions imported',
+                'copies_added' => 'Copies added',
+                'copies_updated' => 'Copies updated',
+                'skipped' => 'Questions skipped',
+                'skipped_unchanged' => 'Skipped as unchanged',
+                'excluded' => 'Questions excluded',
+                'issues' => 'Data issues',
+                'banks_added' => 'Banks added',
+                'seconds' => 'Elapsed seconds',
+                'peak_memory_mb' => 'Peak memory (MB)',
+            ],
+        ],
+    ],
     'skills' => [
         'plus' => [
             'error' => 'Skills could not be synced with Al Awwal Plus.',

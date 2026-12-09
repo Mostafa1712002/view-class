@@ -78,6 +78,7 @@ class QuestionBank extends Model
     public const SOURCE_IMPORT = 'import';
     public const SOURCE_ANA_QUDURAT = 'ana_qudurat';
     public const SOURCE_AL_AWWAL    = 'al_awwal';
+    public const SOURCE_AWWAL_PLUS = 'awwal_plus';
 
     public const CATEGORY_SCHOOL = 'school';
     public const CATEGORY_QUDURAT = 'qudurat';
