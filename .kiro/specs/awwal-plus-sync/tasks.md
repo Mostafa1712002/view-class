@@ -35,9 +35,9 @@ Phases 0–1: done (45266806), see study §8.
 - [x] 4.5 Delete rule (9) with loud usage check, conflict rule + log (10), data-issue report page (12)
 - [x] 4.6 UI: Plus status column, form note, warnings, keyed banks locked, owner review copies into keyed banks only, picker shows keyed banks
 - [x] 4.7 Tests (sqlite); local browser test both directions on a prod snapshot
-- [ ] 4.8 Backups, grants, `.env`, deploy viewclass; live import
-- [ ] 4.9 Live test both directions, remove test rows
-- [ ] 4.10 Card comment, study + memory update
+- [x] 4.8 Backups, grants, `.env`, deploy viewclass; live import
+- [x] 4.9 Live test both directions, remove test rows
+- [x] 4.10 Card comment, study + memory update
 
 ## Phase 5: operations
 - [ ] Sync run log page, failure alert, runbook
@@ -46,7 +46,7 @@ Phases 0–1: done (45266806), see study §8.
 |---|---|
 | 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
 | 3 | Done (e98720a1, 300da18a; live viewclass ↔ alawol; Plus patch on demo only) |
-| 4 | In progress (local done: bda61106, 4be1fc11, a49e743b) |
+| 4 | Done (49eb5cd4, a27e739c, 37eb0379, 1b2ffd69; live viewclass ↔ alawol) |
 | 5 | Not started |
 
 ## Phase 2 notes (2026-12-09)
@@ -75,3 +75,6 @@ Phases 0–1: done (45266806), see study §8.
 - Browser test (local): a question added in bank «لغتي - الثاني الابتدائي - الفصل الدراسي الأول» appeared in Plus with week, term and 6 classrooms; a Plus edit came back with «مزامنة الآن»; a local edit changed only the text in Plus; delete of an unused question removed it from Plus; a new Plus question landed in the grade 2 / term 2 bank; the exam picker listed the keyed banks and added 5 questions; an owner-review copy into a keyed bank created the Plus row.
 - `Eloquent\Collection::except()` filters by model key, not array key. Copies keyed by bank id need `toBase()->except()` (regression test added).
 - No Plus code change was needed for phase 4.
+- Live (demo pair): backups `/root/backups/{alawol,viewclass}-pre-plus-questions-20261209_103227.sql.gz` + `.env` copy. `viewclass_plus` got SELECT/INSERT/UPDATE/DELETE on questions and classroom_question, SELECT on the 13 usage tables. `.env`: `AWWAL_PLUS_PATH=/var/www/alawol.newaves-systems.com`, `AWWAL_PLUS_QUESTION_USAGE_TABLES=<13 tables>`. Created `uploads/questions` in the alawol web root (www-data).
+- Live import: 21,127 linked + 1,276 excluded (special program 1,206, passage 67, missing subject 3) = 22,403; 21,242 copies in 146 banks; 7.2 s, 81 MB RSS. Issues: image missing 3,373 (the demo has no image files), duplicate fingerprint 2,308, week outside skill weeks 1,240, missing skill 230, no correct answer 4, invalid text 1. Re-pull 0.36 s, 0 changes.
+- Live verified with a CLI script as www-data: create → Plus row with week, term and 6 classrooms; local edit → Plus text; Plus edit → local after sync; new Plus question → copy in the right bank; report page and bank list render 200 for the super admin; unused local delete → Plus row removed; Plus delete → copy archived. Test rows removed; totals back to 22,403 links / 21,242 copies.
