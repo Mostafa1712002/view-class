@@ -207,7 +207,7 @@ class QuestionBankController extends Controller
             'subject_ids'   => ['required', 'array', 'min:1'],
             'subject_ids.*' => ['integer', $subjectScope],
             'school_ids'    => ['nullable', 'array'],
-            'school_ids.*'  => ['integer', 'exists:schools,id'],
+            'school_ids.*'  => ['integer', Rule::in($this->schoolsForSharing()->pluck('id')->all())],
             'skip_existing' => ['nullable', 'boolean'],
         ], $this->requiredMessages());
 
@@ -581,7 +581,7 @@ class QuestionBankController extends Controller
             'editor_ids'              => ['nullable', 'array'],
             'editor_ids.*'            => ['integer', Rule::in($this->memberCandidateIds())],
             'school_ids'              => ['nullable', 'array'],
-            'school_ids.*'            => ['integer', 'exists:schools,id'],
+            'school_ids.*'            => ['integer', Rule::in($this->schoolsForSharing()->pluck('id')->all())],
         ], $this->requiredMessages());
 
         // One account cannot be both view-only and add/edit.
@@ -704,6 +704,15 @@ class QuestionBankController extends Controller
             } elseif ($user->school_id) {
                 $query->whereKey($user->school_id);
             }
+        }
+
+        // Never the creating school; only schools of the creator's stage.
+        // ponytail: schools.stage is a single column, so "shares a stage" = equal stage.
+        $creator = $this->activeSchoolId();
+        if ($creator !== null) {
+            $stage = \App\Models\School::query()->whereKey($creator)->value('stage');
+            $query->whereKeyNot($creator);
+            $stage !== null ? $query->where('stage', $stage) : $query->whereRaw('1 = 0');
         }
 
         return $query->orderBy('name')->get();
