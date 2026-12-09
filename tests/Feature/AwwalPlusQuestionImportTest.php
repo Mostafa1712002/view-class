@@ -52,6 +52,7 @@ final class AwwalPlusQuestionImportTest extends TestCase
             foreach ([1, 2] as $term) {
                 $bank = $banks["s{$subject->external_id}-g$grade-t$term"];
                 $this->assertSame([$grade, $term, $subject->id], [$bank->grade_level, $bank->term_number, $bank->subject_id]);
+                $this->assertSame($subject->name, $bank->name_ar);
                 $this->assertTrue($bank->is_owner_bank);
                 $this->assertFalse($bank->is_library);
                 $this->assertNull($bank->school_id);
@@ -74,7 +75,7 @@ final class AwwalPlusQuestionImportTest extends TestCase
         }
 
         $bank = $banks["s{$subject->external_id}-gx-tx"];
-        $this->assertSame('اللغة العربية - غير محدد الصف - غير محدد الفصل', $bank->name_ar);
+        $this->assertSame($subject->name, $bank->name_ar);
         $this->assertNull($bank->grade_level);
         $this->assertNull($bank->term_number);
         $copy = $bank->questions()->sole();
@@ -91,6 +92,38 @@ final class AwwalPlusQuestionImportTest extends TestCase
             'body_ar' => "السؤال\nالتكملة", 'type' => 'mcq', 'answer_data' => ['options' => ['أ', 'ب'], 'correct' => 1],
             'difficulty' => 3, 'week_number' => 4, 'skill_id' => $skill->id, 'question_image' => null, 'terms' => [1, 2], 'grades' => [1, 7],
         ], json_decode($link->baseline, true));
+    }
+
+    public function test_rename_migration_updates_only_keyed_plus_banks_and_is_idempotent(): void
+    {
+        $subject = $this->readySubject();
+        $subject->delete();
+        $identity = [
+            'subject_id' => $subject->id, 'external_id' => "s{$subject->external_id}-g1-t1",
+            'grade_level' => 1, 'term_number' => 1,
+        ];
+        $oldName = $subject->name.' - الأول الابتدائي - الفصل الدراسي الأول';
+        $keyed = QuestionBank::forceCreate($identity + [
+            'name_ar' => $oldName, 'external_platform' => 'awwal_plus', 'is_owner_bank' => true,
+        ]);
+        DB::table('question_banks')->where('id', $keyed->id)->update(['updated_at' => '2020-01-01 00:00:00']);
+        $unkeyed = QuestionBank::forceCreate([
+            'name_ar' => $oldName, 'subject_id' => $subject->id, 'external_platform' => 'awwal_plus',
+        ]);
+        $special = QuestionBank::forceCreate([
+            'name_ar' => $oldName, 'subject_id' => $subject->id, 'external_platform' => 'special_program',
+            'external_id' => '42', 'is_owner_bank' => true, 'category_type' => QuestionBank::CATEGORY_SPECIAL_PROGRAM,
+        ]);
+
+        config(['awwal_plus.sync' => false]);
+        $migration = require database_path('migrations/2026_12_10_300000_rename_awwal_plus_banks_to_subject_name.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('question_banks', $identity + ['id' => $keyed->id, 'name_ar' => $subject->name]);
+        $this->assertNotSame('2020-01-01 00:00:00', $keyed->fresh()->getRawOriginal('updated_at'));
+        $this->assertSame($oldName, $unkeyed->fresh()->name_ar);
+        $this->assertSame($oldName, $special->fresh()->name_ar);
+        $this->assertSame(0, AwwalPlusQuestionSync::renameBanksToSubject());
     }
 
     public function test_import_excludes_ineligible_questions_and_records_data_issues(): void

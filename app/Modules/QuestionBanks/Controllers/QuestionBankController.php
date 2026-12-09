@@ -476,7 +476,8 @@ class QuestionBankController extends Controller
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403);
 
-        $requests = QuestionBankAccessRequest::with(['bank:id,name_ar,name_en', 'school:id,name', 'requester:id,name,username'])
+        $requests = QuestionBankAccessRequest::with(['bank', 'school:id,name', 'requester:id,name,username'])
+            ->when(! FixedTermWeek::enabled(), fn ($query) => $query->with('bank.term:id,name'))
             ->orderByRaw("FIELD(status,'pending','approved','rejected')")
             ->orderByDesc('id')
             ->paginate(30);

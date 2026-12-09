@@ -149,10 +149,16 @@
                         </span>
                     </span>
                     {{-- Grade --}}
-                    @if($bank->grade_level)
+                    @if($gradeLabel = $bank->gradeLabel())
                     <span>
                         <x-svg-icon name="mortarboard-fill" :size="16" class="ic-info" />
-                        @lang('question_banks.grades.' . $bank->grade_level)
+                        {{ $gradeLabel }}
+                    </span>
+                    @endif
+                    @if($termLabel = $bank->termLabel())
+                    <span>
+                        <x-svg-icon name="calendar3" :size="16" class="ic-info" />
+                        {{ $termLabel }}
                     </span>
                     @endif
                     {{-- Total questions --}}
@@ -325,7 +331,7 @@
             <select id="qbPromoteDest" class="form-control" style="max-width:340px;">
                 <option value="">@lang('question_banks.promote_pick_dest')</option>
                 @foreach($promotionTargets as $t)
-                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }} - {{ $t->termLabel() ?? '—' }} - {{ $t->school?->name ?? '—' }}</option>
+                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }} - {{ implode(' · ', array_filter([$t->gradeLabel(), $t->termLabel()])) ?: '—' }} - {{ $t->school?->name ?? '—' }}</option>
                 @endforeach
             </select>
             <button type="button" class="btn btn-primary" onclick="qbPromoteSelected()">

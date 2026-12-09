@@ -62,7 +62,7 @@ class FixedTermWeekBanksTest extends TestCase
             $model->refresh();
             $this->assertSame(3, $model->term_number);
             $this->assertSame($term->id, $model->semester_id);
-            $this->assertSame('الفصل الدراسي الثالث', $model->termLabel());
+            $this->assertSame('الفصل الثالث', $model->termLabel());
         }
         foreach ([$question, $skill] as $model) {
             $this->assertSame(7, $model->week_number);
@@ -82,8 +82,8 @@ class FixedTermWeekBanksTest extends TestCase
 
         foreach (['create', 'batch.create'] as $name) {
             $this->get(route($route.$name))->assertOk()->assertSee('name="term_number"', false)
-                ->assertSee('الفصل الدراسي الأول')->assertSee('الفصل الدراسي الثاني')
-                ->assertDontSee('الفصل الدراسي الثالث');
+                ->assertSee('الفصل الأول')->assertSee('الفصل الثاني')
+                ->assertDontSee('الفصل الثالث');
         }
         $this->post(route($route.'store'), $base)->assertSessionHasErrors('term_number');
         $this->post(route($route.'store'), $base + ['term_number' => 3])->assertSessionHasErrors('term_number');
@@ -100,7 +100,7 @@ class FixedTermWeekBanksTest extends TestCase
 
         $legacy = $this->bank($school, ['name_ar' => 'بنك الفصل الثالث', 'term_number' => 3]);
         $this->get(route($route.'edit', $legacy))->assertOk()
-            ->assertSee('<option value="3" selected>الفصل الدراسي الثالث</option>', false);
+            ->assertSee('<option value="3" selected>الفصل الثالث</option>', false);
         $this->put(route($route.'update', $legacy), $base + ['term_number' => 3, 'name_ar' => $legacy->name_ar])
             ->assertSessionHasNoErrors();
         $this->put(route($route.'update', $bank), $base + ['term_number' => 3, 'name_ar' => $bank->name_ar])
@@ -108,7 +108,24 @@ class FixedTermWeekBanksTest extends TestCase
 
         $this->get(route($route.'index', ['term_number' => 1]))->assertOk()
             ->assertViewHas('banks', fn ($banks) => $banks->getCollection()->modelKeys() === [$bank->id]);
-        $this->get(route($route.'index'))->assertOk()->assertSee('الفصل الدراسي الثالث');
+        $this->get(route($route.'index'))->assertOk()->assertSee('الفصل الثالث');
+    }
+
+    public function test_owner_bank_tab_omits_school_and_creator_columns(): void
+    {
+        $school = School::factory()->create();
+        $admin = $this->createSuperAdmin();
+        $this->actingAs($admin)->withSession(['locale' => 'ar']);
+        $this->bank(null, ['name_ar' => 'بنك الأول', 'is_owner_bank' => true, 'visibility' => 'public']);
+        $this->bank($school, ['name_ar' => 'بنك عام', 'visibility' => 'public', 'created_by' => $admin->id]);
+
+        $owner = $this->get(route('admin.question-banks.index', ['tab' => 'owner']))->assertOk()->assertSee('بنك الأول');
+        $general = $this->get(route('admin.question-banks.index', ['tab' => 'general']))->assertOk()->assertSee('بنك عام');
+
+        foreach (['المدرسة المنشئة', 'منشئ المحتوى'] as $label) {
+            $owner->assertDontSee("<th>$label</th>", false)->assertDontSee("data-label=\"$label\"", false);
+            $general->assertSee("<th>$label</th>", false)->assertSee("data-label=\"$label\"", false);
+        }
     }
 
     public function test_fixed_question_weeks_validate_skills_and_filter_questions(): void
@@ -183,10 +200,10 @@ class FixedTermWeekBanksTest extends TestCase
         $route = 'admin.question-banks.owner-review';
 
         $this->actingAs($reviewer)->get(route($route, ['term' => 1]))->assertOk()
-            ->assertSee('<td>الفصل الدراسي الأول</td>', false)
+            ->assertSee('<td>الفصل الأول</td>', false)
             ->assertSee('سؤال يتبع فصل البنك')->assertDontSee('سؤال في فصل مختلف');
         $this->get(route($route, ['term' => 2]))->assertOk()
-            ->assertSee('<td>الفصل الدراسي الثاني</td>', false)
+            ->assertSee('<td>الفصل الثاني</td>', false)
             ->assertSee('سؤال في فصل مختلف')->assertDontSee('سؤال يتبع فصل البنك');
 
         $this->post(route($route.'.copy'), ['destination_bank_id' => $owner->id, 'question_ids' => [$first->id, $second->id]])

@@ -600,6 +600,7 @@ body.theme-light .breadcrumb-item + .breadcrumb-item::before {
    12. PAGINATION
    ───────────────────────────────────────────────────────────────────────── */
 .pagination {
+    flex-wrap: wrap;
     gap: var(--space-1);
 }
 .page-item .page-link {

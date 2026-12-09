@@ -135,7 +135,7 @@ class PlatformSkillsTest extends TestCase
         $skill->update(['term_number' => 3]);
         $ready->update(['grade_levels' => [3, 6]]);
         $this->get(route(self::ROUTE.'edit', $skill->id))->assertOk()
-            ->assertSee('الفصل الدراسي الثالث')->assertSee('<option value="5" selected>', false);
+            ->assertSee('الفصل الثالث')->assertSee('<option value="5" selected>', false);
         $this->put(route(self::ROUTE.'update', $skill->id), array_replace($data, [
             'term_number' => 3, 'weeks' => [4, 14], 'grade_levels' => [5, 6],
         ]))->assertSessionHasNoErrors();

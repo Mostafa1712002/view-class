@@ -11,12 +11,12 @@ final class FixedTermWeek
 
     public static function terms(): array
     {
-        return [1 => 'الفصل الدراسي الأول', 2 => 'الفصل الدراسي الثاني'];
+        return [1 => 'الفصل الأول', 2 => 'الفصل الثاني'];
     }
 
     public static function termLabel(?int $number): ?string
     {
-        return $number === 3 ? 'الفصل الدراسي الثالث' : (self::terms()[$number] ?? null);
+        return $number === 3 ? 'الفصل الثالث' : (self::terms()[$number] ?? null);
     }
 
     public static function weeks(): array

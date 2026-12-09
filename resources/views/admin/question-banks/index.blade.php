@@ -433,11 +433,15 @@
                 <thead>
                     <tr>
                         <th>@lang('question_banks.col_name')</th>
-                        <th>@lang('question_banks.col_creating_school')</th>
+                        @unless($activeTab === 'owner')
+                            <th>@lang('question_banks.col_creating_school')</th>
+                        @endunless
                         <th>@lang('question_banks.form.grade_level')</th>
                         <th>@lang('question_banks.col_term')</th>
                         <th>@lang('question_banks.col_questions')</th>
-                        <th>@lang('question_banks.col_creator')</th>
+                        @unless($activeTab === 'owner')
+                            <th>@lang('question_banks.col_creator')</th>
+                        @endunless
                         <th>@lang('question_banks.col_visibility')</th>
                         <th>@lang('question_banks.col_status')</th>
                         <th>@lang('question_banks.col_created_at')</th>
@@ -460,9 +464,11 @@
                                 <div class="qb-name-en">{{ $bank->name_en }}</div>
                             @endif
                         </td>
-                        <td data-label="@lang('question_banks.col_creating_school')">
-                            <span class="qb-secondary">{{ $bank->school?->name ?? '—' }}</span>
-                        </td>
+                        @unless($activeTab === 'owner')
+                            <td data-label="@lang('question_banks.col_creating_school')">
+                                <span class="qb-secondary">{{ $bank->school?->name ?? '—' }}</span>
+                            </td>
+                        @endunless
                         <td data-label="@lang('question_banks.form.grade_level')">
                             <span class="qb-secondary">{{ $grades[$bank->grade_level] ?? '—' }}</span>
                         </td>
@@ -472,9 +478,11 @@
                         <td data-label="@lang('question_banks.col_questions')">
                             <strong>{{ $bank->questions_count ?? '—' }}</strong>
                         </td>
-                        <td data-label="@lang('question_banks.col_creator')">
-                            <span class="qb-secondary">{{ $bank->creator?->name ?: '—' }}</span>
-                        </td>
+                        @unless($activeTab === 'owner')
+                            <td data-label="@lang('question_banks.col_creator')">
+                                <span class="qb-secondary">{{ $bank->creator?->name ?: '—' }}</span>
+                            </td>
+                        @endunless
                         <td data-label="@lang('question_banks.col_visibility')">
                             @if($bank->is_owner_bank)
                                 <span class="qb-scope-general">
@@ -546,7 +554,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="10">
+                        <td colspan="{{ $activeTab === 'owner' ? 8 : 10 }}">
                             <div class="qb-empty">
                                 <x-svg-icon name="database-fill" :size="48" class="ic-muted" />
                                 <div class="lbl">

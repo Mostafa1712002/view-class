@@ -36,7 +36,12 @@
                 @foreach($requests as $req)
                     <tr>
                         <td>{{ optional($req->school)->name ?? '—' }}</td>
-                        <td>{{ optional($req->bank)->name_ar ?? '—' }}</td>
+                        <td>
+                            {{ $req->bank?->name_ar ?? '—' }}
+                            @if($bankDetails = implode(' · ', array_filter([$req->bank?->gradeLabel(), $req->bank?->termLabel()])))
+                                <small class="text-muted d-block">{{ $bankDetails }}</small>
+                            @endif
+                        </td>
                         <td>{{ optional($req->requester)->name ?? optional($req->requester)->username }}<br>
                             <small class="text-muted">{{ $req->created_at?->format('Y-m-d H:i') }}</small></td>
                         <td>

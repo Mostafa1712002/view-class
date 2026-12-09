@@ -33,7 +33,8 @@ class AwwalPlusSubjectSyncTest extends TestCase
         foreach (['0001_01_01_000000_*', '2025_11_30_*', '2026_04_21_*', '2026_04_26_*', '2026_04_27_*',
             '2026_04_28_100001_*', '2026_05_17_100001_*', '2026_05_17_100002_*', '2026_05_18_120061_*',
             '2026_05_25_120000_su_*', '2026_06_14_300000_*', '2026_07_09_030000_*', '2026_07_11_*',
-            '2026_07_25_000100_*', '2026_12_09_200000_*'] as $pattern) {
+            '2026_07_25_000100_*', '2026_12_09_200000_*', '2026_04_28_110001_*',
+            '2026_05_18_120062_*', '2026_05_25_120002_qb_*', '2026_06_15_500004_qbcore_*'] as $pattern) {
             $paths = array_merge($paths, glob(database_path('migrations/'.$pattern.'.php')));
         }
         sort($paths);
@@ -121,12 +122,15 @@ class AwwalPlusSubjectSyncTest extends TestCase
         $this->sync()->pull();
         $subject = Subject::where('external_id', $id)->firstOrFail();
 
+        $bankId = $this->keyedBank($subject);
+
         $this->plus()->table('subjects')->where('id', $id)->update(['name' => 'العلوم العامة']);
         $this->plus()->table('classroom_subject')->where('subject_id', $id)->update(['classroom_id' => 12]);
 
         $this->assertSame(1, $this->sync()->pull()['updated']);
         $this->assertSame('العلوم العامة', $subject->refresh()->name);
         $this->assertSame(['7'], $subject->grade_levels);
+        $this->assertDatabaseHas('question_banks', ['id' => $bankId, 'name_ar' => 'العلوم العامة']);
         $this->assertSame(0, $this->sync()->pull()['updated']);
     }
 
@@ -135,6 +139,7 @@ class AwwalPlusSubjectSyncTest extends TestCase
         $id = $this->plusSubject('العلوم', 'regular', [12, 13, 15]);
         $this->sync()->pull();
         $subject = Subject::where('external_id', $id)->firstOrFail();
+        $bankId = $this->keyedBank($subject);
         $readyUrl = route('admin.subjects.ready.index');
 
         $this->actingAs($this->createSuperAdmin())->withSession(['locale' => 'ar'])
@@ -150,6 +155,7 @@ class AwwalPlusSubjectSyncTest extends TestCase
         $this->assertSame('العلوم العامة', $subject->refresh()->name);
         $this->assertSame(['1', '12'], $subject->grade_levels);
         $this->assertSame('General Science', $subject->name_en);
+        $this->assertDatabaseHas('question_banks', ['id' => $bankId, 'name_ar' => 'العلوم العامة']);
 
         $this->post(route('admin.subjects.ready.sync'))->assertRedirect($readyUrl)
             ->assertSessionHas('success', 'تمت المزامنة: أُضيفت 0، وحُدّثت 0، وحُذفت 0، وأُرسلت 0.');
@@ -439,6 +445,14 @@ class AwwalPlusSubjectSyncTest extends TestCase
         $this->delete(route('admin.subjects.ready.destroy', $subject))->assertSessionHas('success');
         $this->artisan('awwal-plus:sync')->assertSuccessful();
         $this->assertSame(0, $attempts);
+    }
+
+    private function keyedBank(Subject $subject): int
+    {
+        return DB::table('question_banks')->insertGetId([
+            'name_ar' => $subject->name, 'subject_id' => $subject->id,
+            'external_platform' => 'awwal_plus', 'external_id' => "s{$subject->external_id}-g1-t1",
+        ]);
     }
 
     private function plus(): Connection

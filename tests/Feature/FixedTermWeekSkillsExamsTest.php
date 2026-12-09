@@ -50,7 +50,7 @@ class FixedTermWeekSkillsExamsTest extends TestCase
 
         $this->get(route($routes.'create'))->assertOk()
             ->assertSee('name="term_number"', false)->assertSee('name="week_number"', false)
-            ->assertSee('الأسبوع 19')->assertDontSee('الفصل الدراسي الثالث')->assertDontSee('data-weeks-url', false);
+            ->assertSee('الأسبوع 19')->assertDontSee('الفصل الثالث')->assertDontSee('data-weeks-url', false);
         $this->post(route($routes.'store'), $payload + ['term_number' => 3, 'week_number' => 20])
             ->assertSessionHasErrors(['term_number', 'week_number']);
         $this->post(route($routes.'store'), $payload + ['week_number' => 19, 'semester_id' => 999, 'week_id' => 999])
@@ -67,14 +67,14 @@ class FixedTermWeekSkillsExamsTest extends TestCase
 
         $legacy = Skill::create(['name' => 'مهارة الفصل الثالث', 'subject_id' => $subject->id, 'school_id' => $school->id,
             'term_number' => 3, 'week_number' => 4, 'status' => 'active']);
-        $this->get(route($routes.'edit', $legacy->id))->assertOk()->assertSee('الفصل الدراسي الثالث');
+        $this->get(route($routes.'edit', $legacy->id))->assertOk()->assertSee('الفصل الثالث');
         $this->put(route($routes.'update', $legacy->id), array_replace($payload, ['name' => $legacy->name, 'term_number' => 3]))
             ->assertSessionHasNoErrors();
         $this->assertSame(3, $legacy->fresh()->term_number);
 
         $this->get(route($routes.'index', ['term_number' => 2, 'week_number' => 4]))->assertOk()
             ->assertViewHas('skills', fn ($skills) => $skills->getCollection()->modelKeys() === [$skill->id])
-            ->assertSee('<td>الفصل الدراسي الثاني</td>', false)->assertSee('<td>الأسبوع 4</td>', false);
+            ->assertSee('<td>الفصل الثاني</td>', false)->assertSee('<td>الأسبوع 4</td>', false);
         $this->get(route($routes.'index', ['term_number' => 2, 'week_number' => 19]))->assertOk()
             ->assertViewHas('skills', fn ($skills) => $skills->total() === 0);
     }
@@ -141,7 +141,7 @@ class FixedTermWeekSkillsExamsTest extends TestCase
             'type' => 'quiz', 'total_marks' => 10, 'attempts_allowed' => 1, 'max_exit_attempts' => 3];
 
         $this->get(route('admin.exams.create'))->assertOk()->assertSee('name="term_number"', false)
-            ->assertSee('الفصل الدراسي الأول')->assertSee('الفصل الدراسي الثاني')->assertDontSee('الفصل الدراسي الثالث');
+            ->assertSee('الفصل الأول')->assertSee('الفصل الثاني')->assertDontSee('الفصل الثالث');
         $this->post(route('admin.exams.store'), $payload)->assertSessionHasErrors('term_number');
         $this->post(route('admin.exams.store'), $payload + ['term_number' => 3])->assertSessionHasErrors('term_number');
         $this->post(route('admin.exams.store'), $payload + ['term_number' => 2, 'semester_id' => 999])->assertSessionHasNoErrors();
@@ -161,7 +161,7 @@ class FixedTermWeekSkillsExamsTest extends TestCase
 
         $exam->update(['term_number' => 3]);
         $this->get(route('admin.exams.edit', $exam))->assertOk()
-            ->assertSee('<option value="3" selected>الفصل الدراسي الثالث</option>', false);
+            ->assertSee('<option value="3" selected>الفصل الثالث</option>', false);
         $this->put($update, $payload + ['term_number' => 3])->assertSessionHasNoErrors();
         $this->assertSame(3, $exam->fresh()->term_number);
 
@@ -192,7 +192,7 @@ class FixedTermWeekSkillsExamsTest extends TestCase
         $this->question($unclassified, $admin, $approved + ['week_number' => 3]);
 
         $this->get(route('admin.exams.questions.bank-picker', $exam))->assertOk()
-            ->assertSee('بنك مطابق - الفصل الدراسي الأول')->assertSee('بنك عام')->assertDontSee('بنك فصل مختلف')
+            ->assertSee('بنك مطابق')->assertSee('<small class="text-muted d-block">الثالث الابتدائي · الفصل الأول</small>', false)->assertSee('بنك عام')->assertDontSee('بنك فصل مختلف')
             ->assertSee('الأسبوع 19')->assertViewHas('weekCounts', fn ($counts) => (int) $counts[$matched->id][3] === 1);
         $pick = route('admin.exams.questions.add-from-bank', $exam);
         $counts = ['count' => 10, 'easy' => 100, 'medium' => 0, 'hard' => 0];

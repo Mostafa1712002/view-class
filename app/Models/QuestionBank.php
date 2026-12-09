@@ -97,6 +97,11 @@ class QuestionBank extends Model
         return $this->belongsTo(School::class);
     }
 
+    public function gradeLabel(): ?string
+    {
+        return __('question_banks.grades')[$this->grade_level] ?? ($this->isKeyedToAwwalPlus() ? 'غير محدد الصف' : null);
+    }
+
     public function termLabel(): ?string
     {
         return FixedTermWeek::enabled()

@@ -142,7 +142,8 @@ class BankQuestionController extends Controller
                 ->where('id', '!=', $bank->id)
                 ->where(fn ($q) => $q->where('is_owner_bank', true)->orWhere('visibility', 'public'))
                 ->orderBy('name_ar')
-                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', FixedTermWeek::enabled() ? 'term_number' : 'semester_id', 'school_id']);
+                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', 'grade_level', 'external_platform', 'external_id',
+                    FixedTermWeek::enabled() ? 'term_number' : 'semester_id', 'school_id']);
         }
 
         $access = new AwwalPlusAccess;

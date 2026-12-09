@@ -86,7 +86,8 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
 
         $url = route('admin.exams.questions.bank-picker', $exam);
         $this->get($url)->assertOk()->assertSee('بنكي الخاص')->assertSee('بنك عام لمدرسة أخرى')->assertSee('بنك الأول القديم')
-            ->assertDontSee('بنك خاص لمدرسة أخرى')->assertDontSee('بنك صف آخر')->assertDontSee('بنك مادة أخرى')->assertSee('بنك عام لفصل آخر - الفصل الثاني')->assertSee($other->name);
+            ->assertDontSee('بنك خاص لمدرسة أخرى')->assertDontSee('بنك صف آخر')->assertDontSee('بنك مادة أخرى')->assertSee('بنك عام لفصل آخر')
+            ->assertSee('<small class="text-muted d-block">الثالث الابتدائي · الفصل الثاني</small>', false)->assertSee($other->name);
         $this->get($url.'?tier=owner')->assertSee('بنك الأول القديم')->assertDontSee('بنكي الخاص');
         $this->get($url.'?tier=public')->assertSee('بنك عام لمدرسة أخرى')->assertDontSee('بنكي الخاص');
         $this->get($url.'?q=الخاص')->assertSee('بنكي الخاص')->assertDontSee('بنك عام لمدرسة أخرى');

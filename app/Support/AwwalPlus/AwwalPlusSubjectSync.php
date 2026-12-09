@@ -273,7 +273,7 @@ final class AwwalPlusSubjectSync
 
             $updated = clone $subject;
             $updated->fill(['name' => $name, 'grade_levels' => $grades]);
-            $this->saveStatus($updated, 'linked');
+            DB::transaction(fn () => $this->saveStatus($updated, 'linked'));
 
             return true;
         } catch (Throwable) {
@@ -360,7 +360,13 @@ final class AwwalPlusSubjectSync
         if ($status !== 'pending_delete') {
             $subject->last_synced_at = now();
         }
+        $nameChanged = $subject->exists && $subject->isDirty('name');
         $subject->save();
+
+        if ($nameChanged && $subject->wasChanged('name') && $subject->external_platform === self::PLATFORM
+            && $subject->external_id !== null) {
+            AwwalPlusQuestionSync::renameBanksToSubject($subject->id);
+        }
     }
 
     public static function shortError(Throwable $exception): string

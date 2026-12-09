@@ -91,7 +91,7 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
             $query->where('created_by', (int) $filters['creator_id']);
         }
 
-        return $query->orderByDesc('created_at')->paginate($perPage)->withQueryString();
+        return $query->orderByDesc('created_at')->orderByDesc('id')->paginate($perPage)->withQueryString();
     }
 
     public function stats(?int $schoolId): array

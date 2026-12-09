@@ -207,7 +207,7 @@
                     </tbody>
                 </table>
             </div>
-            <div class="p-3">{{ $skills->links() }}</div>
+            <div class="p-3">{{ $skills->withQueryString()->links() }}</div>
         @endif
     </div></div>
 </div>

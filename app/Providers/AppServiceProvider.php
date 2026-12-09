@@ -18,6 +18,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        \Illuminate\Pagination\Paginator::useBootstrapFour();
+
         \Illuminate\Support\Facades\Gate::policy(\App\Modules\Counseling\Models\CounselingCase::class, \App\Modules\Counseling\Policies\CounselingCasePolicy::class);
 
         \Illuminate\Support\Facades\Gate::policy(\App\Modules\Gamification\Models\PointTransaction::class, \App\Modules\Gamification\Policies\PointsPolicy::class);

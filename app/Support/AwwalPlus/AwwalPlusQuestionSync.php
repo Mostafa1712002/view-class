@@ -6,7 +6,6 @@ use App\Models\BankQuestion;
 use App\Models\QuestionBank;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Models\Skill;
-use App\Support\FixedTermWeek;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Connection;
@@ -968,6 +967,30 @@ final class AwwalPlusQuestionSync
         return $grades ?: [null];
     }
 
+    public static function renameBanksToSubject(?int $subjectId = null): int
+    {
+        $banks = DB::table('question_banks')->where('question_banks.external_platform', self::PLATFORM)
+            ->whereNotNull('question_banks.external_id');
+        if ($subjectId !== null) {
+            $banks->where('question_banks.subject_id', $subjectId);
+        }
+
+        $changed = 0;
+        $now = now();
+        $linked = (clone $banks)->join('subjects', 'subjects.id', '=', 'question_banks.subject_id')
+            ->select('question_banks.id', 'question_banks.name_ar', 'subjects.name');
+
+        foreach ($linked->lazyById(500, 'question_banks.id', 'id') as $bank) {
+            if ($bank->name_ar !== $bank->name) {
+                $changed += (clone $banks)->where('id', $bank->id)->update([
+                    'name_ar' => $bank->name, 'updated_at' => $now,
+                ]);
+            }
+        }
+
+        return $changed;
+    }
+
     private function bankId(string $key, Subject $subject, ?int $grade, ?int $term, array &$counts): int
     {
         $banks = DB::table('question_banks');
@@ -977,19 +1000,16 @@ final class AwwalPlusQuestionSync
         }
 
         // Serialize creation for different questions targeting the same new bank.
-        $this->subjects->readySubjects()->whereKey($subject->id)->lockForUpdate()->first(['id']);
+        $name = $this->subjects->readySubjects()->whereKey($subject->id)->lockForUpdate()->first(['name'])?->name ?? $subject->name;
         $id = (clone $banks)->where('external_platform', self::PLATFORM)->where('external_id', $key)->lockForUpdate()->value('id');
         if ($id !== null) {
             return $id;
         }
 
-        $grades = __('question_banks.grades', [], 'ar');
-        $gradeLabel = $grades[$grade] ?? 'غير محدد الصف';
-        $termLabel = FixedTermWeek::termLabel($term) ?? 'غير محدد الفصل';
         $now = now();
         $id = $banks->insertGetId([
             'external_platform' => self::PLATFORM, 'external_id' => $key,
-            'school_id' => null, 'name_ar' => "$subject->name - $gradeLabel - $termLabel",
+            'school_id' => null, 'name_ar' => $name,
             'is_owner_bank' => true, 'is_library' => false, 'visibility' => QuestionBank::VISIBILITY_PUBLIC,
             'bank_type' => 'public', 'status' => QuestionBank::STATUS_ACTIVE, 'source' => QuestionBank::SOURCE_AWWAL_PLUS,
             'category_type' => null, 'subject_id' => $subject->id, 'grade_level' => $grade, 'term_number' => $term,
