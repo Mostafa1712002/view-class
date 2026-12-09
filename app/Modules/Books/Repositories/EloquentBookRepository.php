@@ -6,6 +6,7 @@ use App\Models\Book;
 use App\Models\ClassRoom;
 use App\Models\Section;
 use App\Modules\Books\Repositories\Contracts\BookRepository;
+use App\Support\FixedTermWeek;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -41,8 +42,9 @@ class EloquentBookRepository implements BookRepository
             $query->where('grade_level', $filters['grade_level']);
         }
 
-        if (!empty($filters['academic_term_id'])) {
-            $query->where('academic_term_id', $filters['academic_term_id']);
+        $termField = FixedTermWeek::enabled() ? 'term_number' : 'academic_term_id';
+        if (! empty($filters[$termField])) {
+            $query->where($termField, $filters[$termField]);
         }
 
         if (isset($filters['is_ministry']) && $filters['is_ministry'] !== '' && $filters['is_ministry'] !== null) {

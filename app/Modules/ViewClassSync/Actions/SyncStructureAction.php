@@ -14,6 +14,7 @@ use App\Modules\ViewClassSync\DTOs\SyncReport;
 use App\Modules\ViewClassSync\Repositories\Contracts\ViewClassSyncRepository;
 use App\Modules\ViewClassSync\Support\GradeMap;
 use App\Modules\ViewClassSync\Support\SnapshotReader;
+use App\Support\FixedTermWeek;
 
 /**
  * Company, schools, current year/term, grades (sections), classes, subjects, books.
@@ -96,6 +97,12 @@ final class SyncStructureAction
             }
 
             $termId = $this->repo->currentTermId($yearId);
+            $fixedTerm = [];
+            if (FixedTermWeek::enabled()) {
+                $term = $termId ? AcademicTerm::find($termId) : null;
+                $fixedTerm['term_number'] = FixedTermWeek::termNumberFromName($term?->name, $term?->sort_order);
+            }
+
             foreach ($src->books as $bookId => $b) {
                 if ($b['school'] !== $sid) {
                     continue;
@@ -111,7 +118,7 @@ final class SyncStructureAction
                     'grade_level' => ($g = GradeMap::resolve($b['grade'])) ? $g['grade_number'] : null,
                     'academic_term_id' => $termId, 'title' => mb_substr($b['title'], 0, 255),
                     'description' => $b['description'], 'source' => 'external_url', 'external_url' => $b['url'],
-                ], ['is_active' => true, 'is_ministry' => false]);
+                ] + $fixedTerm, ['is_active' => true, 'is_ministry' => false]);
                 $report->add($sid, 'book', $status);
             }
         }

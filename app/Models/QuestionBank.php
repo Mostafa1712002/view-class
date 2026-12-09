@@ -116,7 +116,8 @@ class QuestionBank extends Model
 
     /**
      * Schools a general (public) bank is explicitly shared with.
-     * Empty for a public bank = platform-wide (visible to every school).
+     * An empty selection shares a public bank with schools of the same stage.
+     * It is also visible when either school has no stage or the bank has no school.
      */
     public function sharedSchools(): BelongsToMany
     {
@@ -129,15 +130,26 @@ class QuestionBank extends Model
             return $query;
         }
 
-        return $query->where(function (Builder $visible) use ($schoolId, $includeOwner, $includeLibrary) {
+        $stage = School::withTrashed()->whereKey($schoolId)->value('stage');
+
+        return $query->where(function (Builder $visible) use ($schoolId, $stage, $includeOwner, $includeLibrary) {
             $visible->where('question_banks.school_id', $schoolId)
                 ->when($includeOwner, fn (Builder $banks) => $banks->orWhere('is_owner_bank', true))
                 ->when($includeLibrary, fn (Builder $banks) => $banks->orWhere('is_library', true))
-                ->orWhere(function (Builder $public) use ($schoolId) {
+                ->orWhere(function (Builder $public) use ($schoolId, $stage) {
                     $public->where('visibility', self::VISIBILITY_PUBLIC)
-                        ->where(fn (Builder $shares) => $shares
-                            ->whereDoesntHave('sharedSchools', fn (Builder $schools) => $schools->withTrashed())
-                            ->orWhereHas('sharedSchools', fn (Builder $schools) => $schools->whereKey($schoolId)));
+                        ->where(function (Builder $shares) use ($schoolId, $stage) {
+                            $shares->where(function (Builder $empty) use ($stage) {
+                                $empty->whereDoesntHave('sharedSchools', fn (Builder $schools) => $schools->withTrashed());
+
+                                if ($stage !== null) {
+                                    $empty->where(fn (Builder $creators) => $creators
+                                        ->whereNull('question_banks.school_id')
+                                        ->orWhereHas('school', fn (Builder $school) => $school->withTrashed()
+                                            ->where(fn (Builder $stages) => $stages->whereNull('stage')->orWhere('stage', $stage))));
+                                }
+                            })->orWhereHas('sharedSchools', fn (Builder $schools) => $schools->whereKey($schoolId));
+                        });
                 });
         });
     }

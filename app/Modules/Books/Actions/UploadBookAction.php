@@ -4,6 +4,7 @@ namespace App\Modules\Books\Actions;
 
 use App\Models\Book;
 use App\Modules\Books\Repositories\Contracts\BookRepository;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -17,11 +18,12 @@ class UploadBookAction
      */
     public function execute(array $data, ?int $schoolId, int $userId, ?UploadedFile $file = null, ?UploadedFile $cover = null): Book
     {
+        $termField = FixedTermWeek::enabled() ? 'term_number' : 'academic_term_id';
         $payload = [
             'school_id' => (bool) ($data['is_ministry'] ?? false) ? null : $schoolId,
             'subject_id' => $data['subject_id'],
             'grade_level' => $data['grade_level'] ?? null,
-            'academic_term_id' => $data['academic_term_id'] ?? null,
+            $termField => $data[$termField] ?? null,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'source' => $data['source'],
@@ -49,10 +51,11 @@ class UploadBookAction
      */
     public function update(Book $book, array $data, ?UploadedFile $file = null, ?UploadedFile $cover = null): Book
     {
+        $termField = FixedTermWeek::enabled() ? 'term_number' : 'academic_term_id';
         $payload = [
             'subject_id' => $data['subject_id'],
             'grade_level' => $data['grade_level'] ?? null,
-            'academic_term_id' => $data['academic_term_id'] ?? null,
+            $termField => $data[$termField] ?? null,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'source' => $data['source'],

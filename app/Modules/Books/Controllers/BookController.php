@@ -9,10 +9,12 @@ use App\Models\Subject;
 use App\Modules\Books\Actions\UploadBookAction;
 use App\Modules\Books\Repositories\Contracts\BookRepository;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class BookController extends Controller
@@ -137,11 +139,13 @@ class BookController extends Controller
 
     private function extractFilters(Request $request): array
     {
+        $termField = FixedTermWeek::enabled() ? 'term_number' : 'academic_term_id';
+
         return [
             'q' => trim((string) $request->get('q', '')),
             'subject_id' => $request->get('subject_id'),
             'grade_level' => $request->get('grade_level'),
-            'academic_term_id' => $request->get('academic_term_id'),
+            $termField => $request->get($termField),
             'is_ministry' => $request->get('is_ministry'),
             'is_active' => $request->get('is_active'),
         ];
@@ -158,7 +162,9 @@ class BookController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'subject_id' => ['required', 'integer', 'exists:subjects,id'],
             'grade_level' => ['nullable', 'integer', 'min:1', 'max:12'],
-            'academic_term_id' => ['nullable', 'integer', 'exists:academic_terms,id'],
+            ...(FixedTermWeek::enabled()
+                ? ['term_number' => ['nullable', 'integer', Rule::in(array_keys(FixedTermWeek::terms()))]]
+                : ['academic_term_id' => ['nullable', 'integer', 'exists:academic_terms,id']]),
             'source' => ['required', 'in:file,external_url'],
             'file' => array_merge(
                 ['nullable', 'file', 'mimes:pdf', 'max:20480'],
@@ -178,8 +184,12 @@ class BookController extends Controller
             ->orderBy('name')->get(['id', 'name', 'name_en', 'grade_levels']);
     }
 
-    private function termsList(): Collection
+    private function termsList(): Collection|array
     {
+        if (FixedTermWeek::enabled()) {
+            return FixedTermWeek::terms();
+        }
+
         return AcademicTerm::forActiveSchool()->select('id', 'name')->orderByDesc('is_current')->orderBy('sort_order')->get();
     }
 

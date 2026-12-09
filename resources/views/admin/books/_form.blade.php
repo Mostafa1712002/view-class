@@ -53,11 +53,17 @@
 
     <div class="col-md-4">
         <label class="form-label">@lang('books_admin.fields.term')</label>
-        <select name="academic_term_id" class="form-select">
+        <select name="{{ \App\Support\FixedTermWeek::enabled() ? 'term_number' : 'academic_term_id' }}" class="form-select">
             <option value="">@lang('books_admin.choose_term')</option>
+            @if(\App\Support\FixedTermWeek::enabled())
+                @foreach($terms as $number => $label)
+                    <option value="{{ $number }}" @selected((string)old('term_number', $book->term_number) === (string)$number)>{{ $label }}</option>
+                @endforeach
+            @else
             @foreach($terms as $t)
                 <option value="{{ $t->id }}" @selected((string)old('academic_term_id', $book->academic_term_id)===(string)$t->id)>{{ $t->name }}</option>
             @endforeach
+            @endif
         </select>
     </div>
 

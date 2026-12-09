@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopedToSchool;
+use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -21,6 +22,7 @@ class Book extends Model
         'subject_id',
         'grade_level',
         'academic_term_id',
+        'term_number',
         'title',
         'description',
         'source',
@@ -38,6 +40,7 @@ class Book extends Model
         'is_active' => 'boolean',
         'allow_download' => 'boolean',
         'grade_level' => 'integer',
+        'term_number' => 'integer',
     ];
 
     public function subject(): BelongsTo
@@ -53,6 +56,13 @@ class Book extends Model
     public function academicTerm(): BelongsTo
     {
         return $this->belongsTo(AcademicTerm::class);
+    }
+
+    public function termLabel(): ?string
+    {
+        return FixedTermWeek::enabled()
+            ? FixedTermWeek::termLabel($this->term_number)
+            : $this->academicTerm?->name;
     }
 
     public function creator(): BelongsTo

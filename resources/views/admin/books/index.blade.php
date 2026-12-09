@@ -64,11 +64,17 @@
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small">@lang('books_admin.filters.term')</label>
-                        <select name="academic_term_id" class="custom-select custom-select-sm">
+                        <select name="{{ \App\Support\FixedTermWeek::enabled() ? 'term_number' : 'academic_term_id' }}" class="custom-select custom-select-sm">
                             <option value="">@lang('books_admin.all')</option>
+                            @if(\App\Support\FixedTermWeek::enabled())
+                                @foreach($terms as $number => $label)
+                                    <option value="{{ $number }}" @selected((string)($filters['term_number'] ?? '') === (string)$number)>{{ $label }}</option>
+                                @endforeach
+                            @else
                             @foreach($terms as $t)
                                 <option value="{{ $t->id }}" @selected((string)($filters['academic_term_id'] ?? '')===(string)$t->id)>{{ $t->name }}</option>
                             @endforeach
+                            @endif
                         </select>
                     </div>
                     <div class="col-md-2">
@@ -114,7 +120,7 @@
                             </td>
                             <td>{{ optional($book->subject)->name ?? '—' }}</td>
                             <td>{{ $book->grade_level ? __('books_admin.grade_label', ['n' => $book->grade_level]) : '—' }}</td>
-                            <td>{{ optional($book->academicTerm)->name ?? '—' }}</td>
+                            <td>{{ $book->termLabel() ?? '—' }}</td>
                             <td>
                                 @if($book->source === \App\Models\Book::SOURCE_FILE)
                                     <i class="la la-file-pdf text-danger"></i> @lang('books_admin.source_file')

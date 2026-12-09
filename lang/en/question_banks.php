@@ -156,7 +156,7 @@ return [
         'is_owner_bank_hint' => 'A bank the platform owner keeps; schools can only copy from it with the owner\'s approval, and it is not shown to schools as a public bank.',
         'section_future' => 'Future link configuration',
         'sharing_hint' => 'Choose the schools that can see this general bank',
-        'sharing_empty_means_all' => 'If no school is selected, the bank is available to all schools on the platform.',
+        'sharing_empty_means_all' => 'If no school is selected, the bank is available to all schools of the same stage.',
         'exportable' => 'Exportable',
         'external_platform' => 'External platform name',
         'external_platform_hint' => 'e.g. Ana w al-Qudurat',
