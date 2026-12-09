@@ -23,9 +23,9 @@ Phases 0–1: done (45266806), see study §8.
 - [x] 3.5 Tests (sqlite, second in-memory Plus connection); flag-off tests unchanged
 - [x] 3.6 Plus: snapshot demo code into git, read-only patch for regular-subject skills
 - [x] 3.7 Local browser test both directions
-- [ ] 3.8 Backups, grants, `.env`, deploy viewclass + Plus demo
-- [ ] 3.9 Live test both directions + Plus screen, remove test skills
-- [ ] 3.10 Card comment, study + memory update
+- [x] 3.8 Backups, grants, `.env`, deploy viewclass + Plus demo
+- [x] 3.9 Live test both directions + Plus screen, remove test skills
+- [x] 3.10 Card comment, study + memory update
 
 ## Phase 4: banks and questions
 - [ ] Initial import into owner banks (decision 8) + images
@@ -38,7 +38,7 @@ Phases 0–1: done (45266806), see study §8.
 | Phase | Status |
 |---|---|
 | 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
-| 3 | In progress (code + local test done) |
+| 3 | Done (e98720a1, 300da18a; live viewclass ↔ alawol; Plus patch on demo only) |
 | 4 | Not started |
 | 5 | Not started |
 
@@ -50,3 +50,14 @@ Phases 0–1: done (45266806), see study §8.
 - Production pair later needs: grants on `alawal_prod` (incl. `qiyas_exam_subjects`), the same env on rawani, and a current check that no ready subjects exist there yet.
 - Delete guard (94256447) checks every Plus table with `subject_id` (no FKs in Plus): teacher_section_subject alone held 1,556 rows for regular subjects with no questions/skills. `viewclass_plus` has SELECT on each existing one; a table it cannot see is skipped, so grant every new usage table on production.
 - Verified on live: cron tick 11:30 ran the sync, rename + new grade in Plus updated the ready subject, page shows the status column (43 linked).
+
+## Phase 3 notes (2026-12-09)
+- Live viewclass `.env`: `AWWAL_PLUS_SKILL_USAGE_TABLES=questions,student_training_details,nafis_exam_skill_distribution` (the demo has no qiyas/islamic skill tables). `viewclass_plus` got SELECT/INSERT/UPDATE/DELETE on skills, skill_weeks, skill_classroom and SELECT on student_training_details, nafis_exam_skill_distribution.
+- Checked as `viewclass_plus`: a missing table and an ungranted table both give error 1142, so the app cannot tell them apart. That is why the usage list is explicit per environment and every listed table must be readable.
+- Migration: the 15 test skills (all already deleted by Farouk) became 9 global skills; duplicates merged; subjects re-pointed to the ready «الرياضيات»/«اللغة العربية» by name; questions 31–35 still point to skills 8, 9, 13.
+- First pull: 3,884 skills in 4.7 s. Data issues on the demo: 3 skills on missing subjects, 52 week rows and 40 classroom rows on missing skills, 231 questions on missing skills.
+- Plus read-only patch: branch `alawol-demo-snapshot-2026-12-09` in `~/www/alawal` (snapshot 21d202c + patch 8b06b7c). Push to GitHub MostafaElshafey97/Exams is refused (403 for Mostafa1712002), so the branch is local only. Copied the 7 files to the demo; originals in `/root/backups/alawol-code-pre-skills-ro-20261209_092342/`. alawal.online is untouched.
+- Scope note: only skills of regular subjects are read-only in Plus. Special-program skills (QL/QQ/nafis/islamic) stay editable there because they are not linked.
+- Backups: `/root/backups/{alawol,viewclass}-pre-plus-skills-20261209_092304.sql.gz`, `.env` copy `viewclass-env-pre-plus-skills-20261209_092304`.
+- Live verified with server-side render checks: the test skill was saved in «الأول» and appeared in Plus with weeks 3,4 and 12 classroom rows. A Plus rename plus a new week was pulled. A school admin sees a read-only list (create gets 403). The Plus page shows the notice, regular skills have no edit link, and edit redirects. Deleting the skill removed its Plus rows. Test rows were removed; Plus is back to 4,736 / 5,985 / 35,108.
+- Production pair later needs: the Plus patch on alawal.online (its code differs from the demo), the usage list with all six tables, and grants on `alawal_prod`.
