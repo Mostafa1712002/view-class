@@ -56,7 +56,8 @@ Phases 0–1: done (45266806), see study §8.
 | 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
 | 3 | Done (e98720a1, 300da18a; live viewclass ↔ alawol; Plus patch on demo only) |
 | 4 | Done (49eb5cd4, a27e739c, 37eb0379, 1b2ffd69; live viewclass ↔ alawol) |
-| 5 | Done (live viewclass ↔ alawol; rawani untouched) |
+| 5 | Done (live viewclass ↔ alawol) |
+| Production | Done 2026-12-09 (rawaniedu.com ↔ alawal.online; see notes below) |
 
 ## Phase 2 notes (2026-12-09)
 - Live viewclass `.env`: `AWWAL_PLUS_SYNC=true` + `AWWAL_PLUS_DB_*` → DB `alawol`, user `viewclass_plus` (table grants only; password generated on the box, only in `.env`). Rawaniedu: no flag, migration Pending.
@@ -87,3 +88,14 @@ Phases 0–1: done (45266806), see study §8.
 - Live (demo pair): backups `/root/backups/{alawol,viewclass}-pre-plus-questions-20261209_103227.sql.gz` + `.env` copy. `viewclass_plus` got SELECT/INSERT/UPDATE/DELETE on questions and classroom_question, SELECT on the 13 usage tables. `.env`: `AWWAL_PLUS_PATH=/var/www/alawol.newaves-systems.com`, `AWWAL_PLUS_QUESTION_USAGE_TABLES=<13 tables>`. Created `uploads/questions` in the alawol web root (www-data).
 - Live import: 21,127 linked + 1,276 excluded (special program 1,206, passage 67, missing subject 3) = 22,403; 21,242 copies in 146 banks; 7.2 s, 81 MB RSS. Issues: image missing 3,373 (the demo has no image files), duplicate fingerprint 2,308, week outside skill weeks 1,240, missing skill 230, no correct answer 4, invalid text 1. Re-pull 0.36 s, 0 changes.
 - Live verified with a CLI script as www-data: create → Plus row with week, term and 6 classrooms; local edit → Plus text; Plus edit → local after sync; new Plus question → copy in the right bank; report page and bank list render 200 for the super admin; unused local delete → Plus row removed; Plus delete → copy archived. Test rows removed; totals back to 22,403 links / 21,242 copies.
+
+## Production notes (2026-12-09): rawaniedu.com ↔ alawal.online
+- [x] P.1 Access: root SSH + MariaDB root (password; socket auth off). `viewclass_plus` on `localhost` + `127.0.0.1`, table grants on `alawal_prod` (S/I/U/D on 7, SELECT on 35). MariaDB listens on 127.0.0.1 only → no firewall change.
+- [x] P.2 Plus code: live tree snapshot a186579 (`live-snapshot-2026-12-09`) + read-only skills patch 65cf746 (`prod-skills-readonly-2026-12-09`, one blade conflict resolved by Codex), deployed by git checkout on the server; same branches in `~/www/alawal`.
+- [x] P.3 Images: `AWWAL_PLUS_PATH=/www/wwwroot/alawal.online` (stored paths are `uploads/questions/...` under the web root); 23 of 4,450 regular image files missing.
+- [x] P.4 rawani on main 87aae4ad, `FIXED_TERMS_WEEKS=true`: 0 rows backfilled, 31 school pages byte-identical before/after.
+- [x] P.5 Subjects: 43 linked; school subjects (1,957) untouched; test subject both directions, removed.
+- [x] P.6 Skills: rawani had 0 skills → 0 duplicates, nothing merged; 3,907 imported and linked; school admin sees a read-only list.
+- [x] P.7 Questions: 25,826 linked into 148 banks (11 s, 69 MB); re-run 2.7 s with 0 changes; test question both directions, removed.
+- [x] P.8 Ops: health all OK, no banner, schedule on.
+- Local rehearsal first on copies of both prod DBs (same counts as prod). Backups and details: runbook «Production rollout log».

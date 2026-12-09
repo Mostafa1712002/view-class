@@ -19,7 +19,7 @@ Who this is for: the system admin and the people who run the platform. Part 1 us
   - Changes made in «الأول بلس» are pulled into «الأول» every 5 minutes, or at once with «مزامنة الآن».
 - **Pairs:**
   - Test pair: viewclass.newaves-systems.com ↔ alawol.newaves-systems.com. This pair is live.
-  - Main pair: rawaniedu.com ↔ alawal.online. Not linked yet; see the production checklist below.
+  - Main pair: rawaniedu.com ↔ alawal.online. Linked and live since 2026-12-09; see "Production rollout log" below.
 
 ## Rules the link follows (قواعد الربط)
 
@@ -120,7 +120,7 @@ Missing images, missing skills and other data issues do **not** raise a dashboar
 
 ## Moving to production: rawaniedu.com ↔ alawal.online (الانتقال للإنتاج)
 
-This waits for a go-ahead. Items marked **(owner)** need the platform owner; the rest is developer work.
+Done on 2026-12-09 (see "Production rollout log" in Part 2). The checklist is kept for a re-run or another pair. Items marked **(owner)** need the platform owner; the rest is developer work.
 
 1. **(owner)** Go-ahead to link rawaniedu.com with alawal.online.
 2. **(owner)** Decision on fixed terms and weeks on rawaniedu.com. The link needs it on. The «الفصل الحالي لكل المدارس» card already lets the system admin switch the term for all schools.
@@ -148,7 +148,7 @@ This waits for a go-ahead. Items marked **(owner)** need the platform owner; the
 | `AWWAL_PLUS_SKILL_USAGE_TABLES` | Plus tables checked before deleting a skill there (comma list; every table must be readable) |
 | `AWWAL_PLUS_QUESTION_USAGE_TABLES` | same for questions |
 
-After a change: `php artisan config:clear` (as the web user).
+After a change: `php artisan config:clear` (as the web user). On rawaniedu.com the config is cached: use `php artisan config:cache` there, and run it before `migrate` (the gated migrations read the cached flag).
 
 Demo values: DB `alawol`, user `viewclass_plus`, path `/var/www/alawol.newaves-systems.com`.
 - Skill usage tables: questions, student_training_details, nafis_exam_skill_distribution.
@@ -156,6 +156,8 @@ Demo values: DB `alawol`, user `viewclass_plus`, path `/var/www/alawol.newaves-s
 
 ## Grants (Plus DB user, table-level only)
 
+- Create the user on both `localhost` and `127.0.0.1` (an app connecting to 127.0.0.1 can match either). No firewall change is needed when both apps share the DB server and MariaDB listens on 127.0.0.1 only.
+- DELETE is needed on the 7 written tables: safe deletes remove rows there, and the health check probes it.
 - SELECT, INSERT, UPDATE, DELETE: `subjects`, `classroom_subject`, `skills`, `skill_weeks`, `skill_classroom`, `questions`, `classroom_question`.
 - SELECT: `classrooms`, `grades`, every table in the two usage lists above.
 - SELECT on the subject usage tables when they exist (18): questions, skills, teacher_section_subject, teachers, exams, teacher_exams, quizzes, diagnostic_exams, print_exams, parent_level_tests, student_trainings, solved_trainings, student_program_progress, student_program_questions, qiyas_exam_subjects, nafis_exam_subjects, tahsili_exam_subjects, islamic_exam_subjects.
@@ -198,15 +200,33 @@ Demo backups so far are in `/root/backups/{alawol,viewclass}-pre-plus-*`.
 
 ## Rollback
 
-1. `AWWAL_PLUS_SYNC=false` + `config:clear`. This stops the schedule, pages and write-through.
+1. `AWWAL_PLUS_SYNC=false` + `config:clear` (`config:cache` on rawaniedu.com). This stops the schedule, pages and write-through.
 2. Restore the step's backups if data must go back.
 3. On the Plus side, restore the copied code files from their backup folder (demo: `/root/backups/alawol-code-pre-skills-ro-*`).
 
 ## Production specifics
 
-- rawaniedu.com: `/www/wwwroot/rawaniedu.com`, PHP `/www/server/php/84/bin/php`, user `www`, DB `rawani`, MariaDB 11.4. It does not have the phase 4 and 5 code yet (it is at 5eb561a4); with the flag off the gated migrations stay Pending.
-- alawal.online: `/www/wwwroot/alawal.online`, DB `alawal_prod`, same server.
-  - The live git tree is dirty (deployed by copy), so snapshot it into a new branch first.
-  - The read-only skills patch is commit 8b06b7c on branch `alawol-demo-snapshot-2026-12-09` in `~/www/alawal` (local only; GitHub push gives 403).
-  - Question images exist in both `uploads/questions` (6,749 files) and `public/uploads/questions` (885). `AWWAL_PLUS_PATH` must be the root under which the stored `question_image` paths resolve. Check a sample before the import, and make `uploads/questions` there writable by `www`.
+- rawaniedu.com: `/www/wwwroot/rawaniedu.com`, PHP `/www/server/php/84/bin/php`, user `www`, DB `rawani`, MariaDB 11.4 (listens on 127.0.0.1 only). Config is cached. Deploy = root `git pull --ff-only origin main` → `chown -R www:www .` → `config:cache` → `migrate --force` → `view:clear` + `view:cache`, all artisan as `sudo -u www HOME=/tmp`.
+- `.env` there: `PLATFORM_ACADEMIC_CALENDAR=true`, `FIXED_TERMS_WEEKS=true`, `AWWAL_PLUS_SYNC=true`, `AWWAL_PLUS_DB_*` → `127.0.0.1` / `alawal_prod` / `viewclass_plus` (password only in this `.env`), `AWWAL_PLUS_PATH=/www/wwwroot/alawal.online`. The usage-table lists use the config defaults (all six skill tables, all 13 question tables; every one exists in `alawal_prod`).
+- alawal.online: `/www/wwwroot/alawal.online` (the Laravel app is the web root; PHP 8.2), DB `alawal_prod`, same server. App timezone UTC, like the demo.
+  - Code is in git on the server: branch `live-snapshot-2026-12-09` (commit a186579 = the live tree as deployed by copy; `uploads/`, `public/uploads/`, `storage/` left out) and the checked-out branch `prod-skills-readonly-2026-12-09` (commit 65cf746 = the read-only skills patch ported onto it). Both branches are also in `~/www/alawal` (remote `tarweig-live`). GitHub MostafaElshafey97/Exams refuses our push (403), so they live only there.
+  - Git on that tree: run as root with `-c safe.directory=*` (the tree is owned by `www`), and add with `-c core.ignorecase=false`: the repo has `core.ignorecase=true` and paths that differ only in case (`app/services` vs `app/Services`), which a plain `git add -A` skips. Fetch/push from the workstation need `--upload-pack="git -c safe.directory=* upload-pack"` / `--receive-pack=…`.
+  - Deploy a Plus change: push the branch to `tarweig-live`, then on the server `git checkout` / `merge --ff-only` it, `chown www:www` the changed files, `php -l`, `sudo -u www /www/server/php/82/bin/php artisan view:clear`.
+  - Question images: every stored `question_image` starts with `uploads/questions/` and resolves under the web root, so `AWWAL_PLUS_PATH` is the web root. `uploads/questions` holds 9,444 files (writable by `www`); `public/uploads/questions` (886 files) is not used by stored paths.
 - The DB root login on that box needs its password (socket auth is off).
+
+## Production rollout log (2026-12-09)
+
+All steps on the Tarweig box (198.244.189.4), backups in `/root/backups/`:
+
+| Step | Backup taken before it | Result |
+|---|---|---|
+| Full backup | `rawani-`, `alawal_prod-pre-plus-prod-access-20261209_113136.sql.gz`, `alawal-code-pre-plus-prod-…tgz`, `alawal-uploads-questions-pre-plus-prod-…tgz` (9,444 files), both `.env` | — |
+| Plus code | above + the 7 files in `alawal-code-pre-skills-ro-prod-20261209_114452/` | snapshot a186579, patch 65cf746 live; regular skill edit redirects, QL skill edit 200 |
+| Grants | above | `viewclass_plus` @localhost + @127.0.0.1: S/I/U/D on 7 tables, SELECT on 35; `users`, DELETE on `teachers`, DROP and the `rawani` DB refused |
+| Fixed terms | `rawani-pre-plus-fixed-terms-20261209_114606` | main 87aae4ad deployed, migration 100000 ran, 0 rows backfilled; 31 school pages (attendance, reports, parent, student; schools 48/42/58/52) byte-identical before/after |
+| Subjects + skills | `{rawani,alawal_prod}-pre-plus-link-20261209_115015` | 43 ready subjects, 3,907 skills (rawani had 0 skills → nothing merged); 1,957 school subjects and the 44 old banks untouched; test subject both directions, removed |
+| Questions | `{rawani,alawal_prod}-pre-plus-questions-20261209_115110` | 25,826 linked + 2,199 excluded = 28,025; 25,952 copies in 148 banks; 11 s, 69 MB; image missing 23 (4,451 copies carry an image, +133 MB on the public disk); re-run 2.7 s, 0 changes; test question both directions, removed |
+| Ops | — | health: all 6 lines «سليم», no dashboard banner; schedule lists sync (5 min) and health (15 min) |
+
+Checks were run with CLI kernel render scripts as `www`; they leave `sessions` rows with user agent `Symfony` from 127.0.0.1, deleted after each check.
