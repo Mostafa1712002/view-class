@@ -75,8 +75,15 @@ class BankQuestionController extends Controller
         $weeks = $classification->weeks();
         $skills = $classification->skills($weeks);
         $weekField = QuestionBankClassification::weekField();
+        $platformSkills = (bool) config('awwal_plus.sync');
 
-        if ($request->filled('skill_id')) {
+        if ($platformSkills) {
+            $skills = $skills->unique('id')->values();
+            if ($request->filled('skill_id')) {
+                $skillId = filter_var($request->input('skill_id'), FILTER_VALIDATE_INT);
+                abort_unless($skillId && $skills->contains('id', $skillId), 422, __('questions.errors.skill_week_mismatch'));
+            }
+        } elseif ($request->filled('skill_id')) {
             $weekId = filter_var($request->input($weekField), FILTER_VALIDATE_INT);
             $skillId = filter_var($request->input('skill_id'), FILTER_VALIDATE_INT);
             $matchingSkills = $skills->where($weekField, $weekId);

@@ -57,6 +57,41 @@ Ready page: column «الأول بلس» (مربوطة / فشل الإرسال +
 
 ## Later phases
 
-- Phase 3 skills: skills.school_id NULL + pivots skill_weeks/skill_grades; external_id link; Plus read-only patch.
+- Phase 3 skills: see «Phase 3 design» below.
 - Phase 4 questions: owner banks per (Plus subject, grade or «غير محدد الصف», term); question link table (bank_question_id ↔ plus question id) since one Plus question → several copies; `updated_at` compare both sides, loser logged.
 - Phase 5: `awwal_plus_sync_runs` log table + page, failure alert, runbook in claudedocs.
+
+## Phase 3 design: skills (2026-12-09)
+
+Everything below is active only when `AWWAL_PLUS_SYNC` is on. With the flag off the old school-scoped, one-week/one-grade skills run unchanged (rawaniedu).
+
+### Data (migration `2026_12_09_300000_platform_skills_awwal_plus`, `shouldRun()` = flag)
+
+| change | meaning |
+|---|---|
+| `skills` + external_platform, external_id, sync_status, sync_error, last_synced_at | same link columns as subjects; unique (external_platform, external_id) |
+| table `skill_weeks` (skill_id, week_number 1–19) unique pair | many weeks per skill |
+| table `skill_grades` (skill_id, grade_level 1–12) unique pair | many grades per skill |
+| data step | every skill → `school_id` NULL; pivots filled from week_number / grade_level; skill subject re-pointed to the ready subject (template_subject_id, else same normalised name) when one exists; skills with the same normalised name + subject + term + trashed state are merged into the lowest id (weeks/grades unioned, `bank_questions.skill_id` + `passages.skill_id` re-pointed, the others hard-deleted) |
+
+The scalar `week_number` / `grade_level` columns stay and hold the lowest pivot value, so old readers keep a sane value.
+
+### Rules
+
+- Write (create / edit / delete / import / sync now): super admin only. Everyone else: read-only list, no buttons.
+- New skills: `school_id` NULL, subject = a ready subject (required), term 1/2 required (a stored 3 is kept on edit), at least one week and one grade (grades limited to the subject's grades).
+- Schools see every platform skill. Question/bank skill lookups match the bank subject id, its `template_subject_id`, and a ready subject with the same normalised name.
+- Multi-week readers (bank question skill select, question Excel import) get one item per week; a skill with no weeks shows for every week, as before.
+
+### Sync (`AwwalPlusSkillSync`, run by `awwal-plus:sync` after subjects, under the same lock)
+
+- Plus tables: `skills` (name, subject_id, term enum first/second/third), `skill_weeks` (week), `skill_classroom` (classroom → grade via `AlAwwalLevelMap`).
+- Pull: Plus skills on regular subjects (special-program subjects skipped). Full compare each run (Plus does not bump `updated_at` on pivot changes; the two apps also use different time zones, so `updated_at` is never compared across DBs). Linked + trashed here → skipped (no resurrection). Linked → update name/subject/term/weeks/grades if different, unless the local row has an unpushed edit (`failed`): then the local row wins, is pushed, and the Plus values it overwrote are logged. Unlinked → created (no adopt by name; names repeat). Linked and gone from Plus → archived (soft delete).
+- Data issues (imported as is, counted in the run summary shown on the skills page): Plus skills whose subject no longer exists (imported with no subject), week/classroom rows of missing skills (ignored), questions on missing skills, weeks outside 1–19 (ignored).
+- Push on save (write-through): needs a linked ready subject and a term. Insert or update the Plus row, then diff `skill_weeks` and `skill_classroom`: add rows for newly added weeks/grades, remove rows only for weeks/grades removed here; classrooms whose grade does not map are never touched. Plus timestamps are written in UTC. Failure → `failed` + message, the local row stays, retried every run.
+- Delete here: local soft delete (archive). Plus row deleted only when no listed usage table references it; else `kept_in_plus` + reason. Usage tables come from `AWWAL_PLUS_SKILL_USAGE_TABLES` (per environment). Every listed table is queried directly; any error (missing grant or table) refuses the delete and keeps `pending_delete` with the error, so a missing grant is loud, never a silent skip.
+- Volume: ~3.9k skills, ~6k week rows, ~35k classroom rows on the demo. Loaded in a few queries, written in chunks.
+
+### Plus side (alawal code, demo copy only)
+
+Skills of regular subjects are read-only in Plus: the skills page shows them without add/edit/delete, and `store` / `update` / `destroy` / `skills.import` refuse them server-side. Special-program skills (QL/QQ/nafis/islamic…) stay editable there because they are not linked. Question imports in Plus can still create a skill by name; the next pull brings it over.

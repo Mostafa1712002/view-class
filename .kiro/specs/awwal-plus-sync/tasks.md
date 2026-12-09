@@ -16,7 +16,16 @@ Phases 0–1: done (45266806), see study §8.
 - [x] 2.11 Card comment, study + memory update
 
 ## Phase 3: skills
-- [ ] Platform skills, super-admin write, multi-week/multi-grade, link + pull/push, Plus read-only patch, migrate 15 test skills
+- [x] 3.1 Migration: link columns, skill_weeks + skill_grades, global + merge + re-point the 15 test skills
+- [x] 3.2 Skills form/index/import: super-admin write only, ready subject, multi-week/multi-grade, read-only for others
+- [x] 3.3 Skill lookups in banks/questions/imports: template + same-name subject match, one item per week
+- [x] 3.4 Sync service: pull, push, delete with loud usage check, data-issue counts; command + «مزامنة الآن»
+- [x] 3.5 Tests (sqlite, second in-memory Plus connection); flag-off tests unchanged
+- [x] 3.6 Plus: snapshot demo code into git, read-only patch for regular-subject skills
+- [x] 3.7 Local browser test both directions
+- [ ] 3.8 Backups, grants, `.env`, deploy viewclass + Plus demo
+- [ ] 3.9 Live test both directions + Plus screen, remove test skills
+- [ ] 3.10 Card comment, study + memory update
 
 ## Phase 4: banks and questions
 - [ ] Initial import into owner banks (decision 8) + images
@@ -29,7 +38,7 @@ Phases 0–1: done (45266806), see study §8.
 | Phase | Status |
 |---|---|
 | 2 | Done (f6bb926a, d1a0e5fc, 94256447; live viewclass ↔ alawol) |
-| 3 | Not started |
+| 3 | In progress (code + local test done) |
 | 4 | Not started |
 | 5 | Not started |
 

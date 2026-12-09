@@ -5,7 +5,7 @@
 @php
     $valid = collect($rows)->where('status','valid')->count();
     $invalid = count($rows) - $valid;
-    $fixed = \App\Support\FixedTermWeek::enabled();
+    $fixed = config('awwal_plus.sync') || \App\Support\FixedTermWeek::enabled();
 @endphp
 <div class="content-header row"><div class="content-header-left col-12 mb-2">
     <h2 class="content-header-title mb-0">معاينة استيراد المهارات</h2>

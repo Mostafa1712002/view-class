@@ -5,20 +5,30 @@ namespace App\Modules\QuestionBankCore\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicTerm;
 use App\Models\ActivityLog;
+use App\Models\Subject;
 use App\Modules\QuestionBankCore\Actions\Import\ParseSkillsExcel;
+use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBankCore\Models\SkillImportBatch;
 use App\Modules\QuestionBankCore\Repositories\Contracts\SkillRepository;
 use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
+use App\Support\AwwalPlus\AwwalPlusSkillSync;
+use App\Support\AwwalPlus\AwwalPlusSubjectSync;
 use App\Support\FixedTermWeek;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 /**
  * #248 — Skills (المهارات) admin CRUD + Excel import. School-scoped via
@@ -34,14 +44,16 @@ class SkillController extends Controller
     public function __construct(
         private SkillRepository $skills,
         private QbScopeService $scope,
+        private AwwalPlusSkillSync $plusSync,
     ) {}
 
     public function index(Request $request): View
     {
         abort_unless(auth()->user()->canDo('skills.view'), 403);
 
-        $schoolId = $this->scopedSchoolId();
-        $fixed = FixedTermWeek::enabled();
+        $platform = (bool) config('awwal_plus.sync');
+        $schoolId = $platform ? null : $this->scopedSchoolId();
+        $fixed = $platform || FixedTermWeek::enabled();
         $termField = $fixed ? 'term_number' : 'semester_id';
         $weekField = $fixed ? 'week_number' : 'week_id';
         $filters = [
@@ -52,8 +64,11 @@ class SkillController extends Controller
             $weekField    => $request->get($weekField),
             'status'      => $request->get('status'),
         ];
+        if ($platform && $request->user()->isSuperAdmin()) {
+            $filters['plus_deletions'] = $request->boolean('plus_deletions');
+        }
 
-        $subjects = $this->scope->subjectsForSchool($schoolId);
+        $subjects = $platform ? $this->readySubjects() : $this->scope->subjectsForSchool($schoolId);
         $grades = __('question_banks.grades');
 
         return view('admin.qb.taxonomy.skills.index', [
@@ -64,23 +79,24 @@ class SkillController extends Controller
             'grades'    => $grades,
             'subjectGrades' => $subjects->mapWithKeys(fn ($subject) => [$subject->id => $this->gradesFor($subject)]),
             'weeks'     => $fixed ? FixedTermWeek::weeks() : $this->weeksFor((int) $filters['semester_id'] ?: null, $schoolId),
+            'lastSync'  => $platform ? (Cache::get(AwwalPlusSubjectSync::LAST_RUN_KEY)['skills'] ?? null) : null,
         ]);
     }
 
     public function create(): View
     {
-        abort_unless(auth()->user()->canDo('skills.create'), 403);
+        $this->authorizeWrite('skills.create');
 
-        $schoolId = $this->scopedSchoolId();
+        $schoolId = config('awwal_plus.sync') ? null : $this->scopedSchoolId();
 
-        return view('admin.qb.taxonomy.skills.create', $this->formData($schoolId, new \App\Modules\QuestionBankCore\Models\Skill(['status' => 'active', 'skill_type' => 'normal'])));
+        return view('admin.qb.taxonomy.skills.create', $this->formData($schoolId, new Skill(['status' => 'active', 'skill_type' => 'normal'])));
     }
 
     public function store(Request $request): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('skills.create'), 403);
+        $this->authorizeWrite('skills.create');
 
-        $schoolId = $this->scopedSchoolId();
+        $schoolId = config('awwal_plus.sync') ? null : $this->scopedSchoolId();
         $data = $this->validateSkill($request);
         $data['skill_type'] = 'normal'; // the type field was removed from the form (column kept)
         $data['school_id'] = $schoolId; // scope-stamped (null only for super-admin)
@@ -89,50 +105,89 @@ class SkillController extends Controller
         $skill = $this->skills->create($data);
         ActivityLog::log('skills.create', "إضافة مهارة: {$skill->name} (#{$skill->id})", $skill);
 
-        return redirect()->route('admin.qb.skills.index')->with('success', 'تمت إضافة المهارة.');
+        $response = redirect()->route('admin.qb.skills.index')->with('success', 'تمت إضافة المهارة.');
+
+        return $this->pushSavedSkill($skill, $response);
     }
 
     public function edit(int $skillId): View
     {
-        abort_unless(auth()->user()->canDo('skills.edit'), 403);
+        $this->authorizeWrite('skills.edit');
 
         $skill = $this->loadScoped($skillId);
 
-        return view('admin.qb.taxonomy.skills.edit', $this->formData($this->scopedSchoolId(), $skill));
+        return view('admin.qb.taxonomy.skills.edit', $this->formData(config('awwal_plus.sync') ? null : $this->scopedSchoolId(), $skill));
     }
 
     public function update(Request $request, int $skillId): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('skills.edit'), 403);
+        $this->authorizeWrite('skills.edit');
 
         $skill = $this->loadScoped($skillId);
         $data = $this->validateSkill($request, $skill);
 
-        $this->skills->update($skill, $data);
+        $skill = $this->skills->update($skill, $data);
         ActivityLog::log('skills.edit', "تعديل مهارة (#{$skill->id})", $skill);
 
-        return redirect()->route('admin.qb.skills.index')->with('success', 'تم تحديث المهارة.');
+        $response = redirect()->route('admin.qb.skills.index')->with('success', 'تم تحديث المهارة.');
+
+        return $this->pushSavedSkill($skill, $response);
     }
 
     public function destroy(int $skillId): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('skills.delete'), 403);
+        $this->authorizeWrite('skills.delete');
 
         $skill = $this->loadScoped($skillId);
         $this->skills->delete($skill);
+        if (config('awwal_plus.sync')) {
+            $skill->refresh();
+        }
         ActivityLog::log('skills.delete', "حذف مهارة (#{$skill->id})", $skill);
 
-        return redirect()->route('admin.qb.skills.index')->with('success', 'تم حذف المهارة.');
+        $response = redirect()->route('admin.qb.skills.index')->with('success', 'تم حذف المهارة.');
+        if (config('awwal_plus.sync')) {
+            $this->plusSync->deleteInPlus($skill);
+            if (in_array($skill->sync_status, ['kept_in_plus', 'pending_delete'], true)) {
+                $response->with('warning', $skill->sync_error);
+            }
+        }
+
+        return $response;
+    }
+
+    public function syncNow(AwwalPlusSubjectSync $sync): RedirectResponse
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403);
+        abort_unless(config('awwal_plus.sync'), 404);
+
+        $response = redirect()->route('admin.qb.skills.index');
+        try {
+            $counts = $sync->pull(withSkills: true);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $response->with('error', __('sprint4.skills.plus.error'));
+        }
+        if ($counts['busy'] ?? false) {
+            return $response->with('warning', __('sprint4.subjects.plus.busy'));
+        }
+
+        return isset($counts['skills'])
+            ? $response->with('success', __('sprint4.skills.plus.summary', Arr::except($counts['skills'], 'issues')))
+            : $response->with('error', __('sprint4.skills.plus.error'));
     }
 
     // ── Excel import ──────────────────────────────────────────────────────────
 
     public function importIndex(): View
     {
-        abort_unless(auth()->user()->canDo('skills.import'), 403);
+        $this->authorizeWrite('skills.import');
 
-        $schoolId = $this->scopedSchoolId();
+        $platform = (bool) config('awwal_plus.sync');
+        $schoolId = $platform ? null : $this->scopedSchoolId();
         $history = SkillImportBatch::query()
+            ->when($platform, fn ($q) => $q->whereNull('school_id'))
             ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
             ->latest('id')->limit(10)->get();
 
@@ -141,7 +196,7 @@ class SkillController extends Controller
 
     public function importTemplate(): BinaryFileResponse
     {
-        abort_unless(auth()->user()->canDo('skills.import'), 403);
+        $this->authorizeWrite('skills.import');
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
@@ -155,7 +210,7 @@ class SkillController extends Controller
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'B8860B']],
         ]);
-        $sample = FixedTermWeek::enabled()
+        $sample = config('awwal_plus.sync') || FixedTermWeek::enabled()
             ? ['قراءة الكلمات', 'اللغة العربية', '1', FixedTermWeek::termLabel(1), FixedTermWeek::weekLabel(1), 'active']
             : ['قراءة الكلمات', 'اللغة العربية', '1', 'الفصل الأول', 'الأسبوع الأول', 'active'];
         foreach ($sample as $i => $v) {
@@ -174,11 +229,11 @@ class SkillController extends Controller
 
     public function importPreview(Request $request, ParseSkillsExcel $parser): View|RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('skills.import'), 403);
+        $this->authorizeWrite('skills.import');
 
         $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240']]);
 
-        $schoolId = $this->scopedSchoolId();
+        $schoolId = config('awwal_plus.sync') ? null : $this->scopedSchoolId();
         $file = $request->file('file');
 
         try {
@@ -207,23 +262,40 @@ class SkillController extends Controller
 
     public function importConfirm(int $batchId): RedirectResponse
     {
-        abort_unless(auth()->user()->canDo('skills.import'), 403);
+        $this->authorizeWrite('skills.import');
 
-        $schoolId = $this->scopedSchoolId();
+        $created = [];
+        if (config('awwal_plus.sync')) {
+            $response = DB::transaction(function () use ($batchId, &$created) {
+                return $this->confirmImport($batchId, null, true, $created);
+            });
+            foreach ($created as $skill) {
+                $this->pushSavedSkill($skill, $response);
+            }
+
+            return $response;
+        }
+
+        return $this->confirmImport($batchId, $this->scopedSchoolId(), false, $created);
+    }
+
+    private function confirmImport(int $batchId, ?int $schoolId, bool $platform, array &$created): RedirectResponse
+    {
         $batch = SkillImportBatch::query()
             ->whereKey($batchId)
             ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
+            ->when($platform, fn ($q) => $q->whereNull('school_id')->lockForUpdate())
             ->first();
         abort_if(! $batch, 404);
 
         $rows = $batch->preview_data ?? [];
-        if ($rows === []) {
+        if ($rows === [] || ($platform && $batch->status !== 'previewed')) {
             return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
         }
 
         $now = now();
         $insert = [];
-        $fixed = FixedTermWeek::enabled();
+        $fixed = $platform || FixedTermWeek::enabled();
         foreach ($rows as $row) {
             if (($row['status'] ?? null) !== 'valid' || empty($row['payload'])) {
                 continue;
@@ -231,9 +303,18 @@ class SkillController extends Controller
             if (array_key_exists('semester_id', $row['payload']) === $fixed) {
                 return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
             }
-            $insert[] = array_merge($row['payload'], ['created_at' => $now, 'updated_at' => $now]);
+            $payload = $row['payload'];
+            if ($platform) {
+                $payload['school_id'] = null;
+            }
+            $insert[] = array_merge($payload, ['created_at' => $now, 'updated_at' => $now]);
         }
-        $this->skills->insertMany($insert);
+
+        if ($platform && ! $this->platformImportIsCurrent($insert)) {
+            return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
+        }
+
+        $created = $this->skills->insertMany($insert);
 
         $batch->update(['status' => 'imported', 'imported_rows' => count($insert)]);
         ActivityLog::log('skills.import', "استيراد مهارات من Excel (مستورد: ".count($insert).")", $batch);
@@ -244,13 +325,45 @@ class SkillController extends Controller
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private function loadScoped(int $skillId): \App\Modules\QuestionBankCore\Models\Skill
+    private function pushSavedSkill(Skill $skill, RedirectResponse $response): RedirectResponse
+    {
+        if (config('awwal_plus.sync') && ! $this->plusSync->push($skill)) {
+            $response->with('warning', __('sprint4.skills.plus.push_failed'));
+        }
+
+        return $response;
+    }
+
+    private function authorizeWrite(string $permission): void
+    {
+        $user = auth()->user();
+        abort_unless(config('awwal_plus.sync') ? $user->isSuperAdmin() : $user->canDo($permission), 403);
+    }
+
+    private function platformImportIsCurrent(array $rows): bool
+    {
+        $subjects = Subject::query()->whereNull('school_id')
+            ->whereIn('id', array_unique(array_column($rows, 'subject_id')))
+            ->lockForUpdate()->get(['id', 'grade_levels'])->keyBy('id');
+
+        foreach ($rows as $row) {
+            if (! array_key_exists($row['term_number'] ?? '', FixedTermWeek::terms())
+                || FixedTermWeek::weekLabel($row['week_number'] ?? null) === null
+                || ! array_key_exists($row['grade_level'] ?? '', $this->gradesFor($subjects->get($row['subject_id'])))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function loadScoped(int $skillId): Skill
     {
         $skill = $this->skills->find($skillId);
         abort_if(! $skill, 404);
         // Scope guard: a non-super-admin may only touch their own school's skills
         // (global school_id=null skills are super-admin only).
-        $schoolId = $this->scopedSchoolId();
+        $schoolId = config('awwal_plus.sync') ? null : $this->scopedSchoolId();
         if ($schoolId !== null) {
             abort_unless((int) $skill->school_id === (int) $schoolId, 403);
         }
@@ -286,8 +399,12 @@ class SkillController extends Controller
         return response()->json(['weeks' => $this->scope->weeksForSemester($termId)->map(fn ($w) => ['id' => $w->id, 'name' => $w->name])->values()]);
     }
 
-    private function validateSkill(Request $request, ?\App\Modules\QuestionBankCore\Models\Skill $existing = null): array
+    private function validateSkill(Request $request, ?Skill $existing = null): array
     {
+        if (config('awwal_plus.sync')) {
+            return $this->validatePlatformSkill($request, $existing);
+        }
+
         $fixed = FixedTermWeek::enabled();
         $termField = $fixed ? 'term_number' : 'semester_id';
         $weekField = $fixed ? 'week_number' : 'week_id';
@@ -338,17 +455,74 @@ class SkillController extends Controller
         return $data;
     }
 
-    private function formData(?int $schoolId, \App\Modules\QuestionBankCore\Models\Skill $skill): array
+    private function validatePlatformSkill(Request $request, ?Skill $existing): array
     {
-        $fixed = FixedTermWeek::enabled();
+        $terms = array_keys(FixedTermWeek::terms());
+        if ($existing?->term_number === 3) {
+            $terms[] = 3;
+        }
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'subject_id' => ['required', 'integer', Rule::exists('subjects', 'id')->whereNull('school_id')->withoutTrashed()],
+            'term_number' => ['required', 'integer', Rule::in($terms)],
+            'weeks' => ['required', 'array', 'min:1'],
+            'weeks.*' => ['required', 'integer', 'between:1,19', 'distinct'],
+            'grade_levels' => ['required', 'array', 'min:1'],
+            'grade_levels.*' => ['required', 'integer', 'between:1,12', 'distinct'],
+            'status' => ['required', 'in:active,inactive'],
+        ], [
+            'subject_id.exists' => 'يجب اختيار مادة جاهزة.',
+            'term_number.in' => 'الفصل الدراسي المختار غير صالح.',
+        ], [
+            'name' => 'اسم المهارة',
+            'subject_id' => 'المادة الدراسية',
+            'term_number' => 'الفصل الدراسي',
+            'weeks' => 'الأسابيع الدراسية',
+            'weeks.*' => 'الأسبوع الدراسي',
+            'grade_levels' => 'الصفوف الدراسية',
+            'grade_levels.*' => 'الصف الدراسي',
+            'status' => 'الحالة',
+        ]);
+
+        $data['weeks'] = array_map('intval', $data['weeks']);
+        $data['grade_levels'] = array_map('intval', $data['grade_levels']);
+        $allowedGrades = array_keys($this->gradesFor(Subject::find($data['subject_id'])));
+        if ($existing && (int) $existing->subject_id === (int) $data['subject_id']) {
+            $allowedGrades = array_merge($allowedGrades, $existing->gradeLevels());
+        }
+        if (array_diff($data['grade_levels'], $allowedGrades) !== []) {
+            throw ValidationException::withMessages(['grade_levels' => 'الصف الدراسي غير مرتبط بالمادة المختارة.']);
+        }
+
+        return $data + [
+            'week_number' => min($data['weeks']),
+            'grade_level' => min($data['grade_levels']),
+            'school_id' => null,
+            'semester_id' => null,
+            'week_id' => null,
+        ];
+    }
+
+    private function readySubjects(): Collection
+    {
+        return Subject::query()->whereNull('school_id')->orderBy('name')->get(['id', 'name', 'grade_levels']);
+    }
+
+    private function formData(?int $schoolId, Skill $skill): array
+    {
+        $platform = (bool) config('awwal_plus.sync');
+        $fixed = $platform || FixedTermWeek::enabled();
+        $subjects = $platform ? $this->readySubjects() : $this->scope->subjectsForSchool($schoolId);
 
         return [
             'skill'     => $skill,
-            'subjects'  => $this->scope->subjectsForSchool($schoolId),
+            'subjects'  => $subjects,
             'semesters' => $fixed ? FixedTermWeek::terms() : $this->termsInScope($schoolId),
             'grades'    => __('question_banks.grades'),
             'weeks'     => $fixed ? FixedTermWeek::weeks() : $this->weeksFor((int) old('semester_id', $skill->semester_id) ?: null, $schoolId),
-            'subjectGrades' => $this->scope->subjectsForSchool($schoolId)->mapWithKeys(fn ($s) => [$s->id => $this->gradesFor($s)]),
+            'subjectGrades' => ($platform ? $subjects : $this->scope->subjectsForSchool($schoolId))
+                ->mapWithKeys(fn ($s) => [$s->id => $this->gradesFor($s)]),
         ];
     }
 

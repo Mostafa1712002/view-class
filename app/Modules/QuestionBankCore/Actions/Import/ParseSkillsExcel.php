@@ -88,6 +88,7 @@ final class ParseSkillsExcel
             }
         }
 
+        $platform = (bool) config('awwal_plus.sync');
         $gradeRaw = $get('grade');
         $grade = null;
         if ($gradeRaw !== '') {
@@ -97,9 +98,11 @@ final class ParseSkillsExcel
             } elseif ($subject && $subject->grade_levels && ! in_array($grade, array_map('intval', $subject->grade_levels), true)) {
                 $errors[] = 'الصف الدراسي غير مرتبط بالمادة المختارة.';
             }
+        } elseif ($platform) {
+            $errors[] = 'الصف الدراسي مطلوب.';
         }
 
-        $fixed = FixedTermWeek::enabled();
+        $fixed = $platform || FixedTermWeek::enabled();
         // semester (optional)
         $semesterName = $get('semester');
         $semester = null;
@@ -113,6 +116,8 @@ final class ParseSkillsExcel
             if ($semester === null || ($fixed && ! array_key_exists($semester, FixedTermWeek::terms()))) {
                 $errors[] = "الفصل الدراسي «{$semesterName}» غير موجود.";
             }
+        } elseif ($platform) {
+            $errors[] = 'الفصل الدراسي مطلوب.';
         }
 
         // week (optional)
@@ -127,6 +132,8 @@ final class ParseSkillsExcel
                     ? "الأسبوع «{$weekName}» غير موجود."
                     : "الأسبوع «{$weekName}» غير موجود في الفصل الدراسي المحدد.";
             }
+        } elseif ($platform) {
+            $errors[] = 'الأسبوع الدراسي مطلوب.';
         }
 
         $statusRaw = $get('status');
@@ -143,7 +150,7 @@ final class ParseSkillsExcel
                 'grade' => $gradeRaw, 'week' => $weekName, 'status' => $statusRaw,
             ],
             'payload'   => $valid ? [
-                'school_id'   => $schoolId,
+                'school_id'   => $platform ? null : $schoolId,
                 'name'        => $name,
                 'subject_id'  => $subject?->id,
                 'grade_level' => $grade,
@@ -158,8 +165,10 @@ final class ParseSkillsExcel
     {
         $this->subjects = $this->semesters = $this->weeks = [];
 
+        $platform = (bool) config('awwal_plus.sync');
         Subject::query()
-            ->when($schoolId !== null, fn ($q) => $q->where(fn ($w) => $w->where('school_id', $schoolId)->orWhereNull('school_id')))
+            ->when($platform, fn ($q) => $q->whereNull('school_id'))
+            ->when(! $platform && $schoolId !== null, fn ($q) => $q->where(fn ($w) => $w->where('school_id', $schoolId)->orWhereNull('school_id')))
             ->get(['id', 'name', 'name_en', 'grade_levels'])
             ->each(function ($s) {
                 $this->subjects[$this->norm($s->name)] = $s;
@@ -168,7 +177,7 @@ final class ParseSkillsExcel
                 }
             });
 
-        if (FixedTermWeek::enabled()) {
+        if ($platform || FixedTermWeek::enabled()) {
             return;
         }
 

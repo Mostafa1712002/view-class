@@ -9,6 +9,7 @@ use App\Models\StudyWeek;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Models\Compound;
 use App\Modules\QuestionBankCore\Models\Skill;
+use App\Support\AwwalPlus\PlusSubjectRules;
 use App\Support\PlatformCalendar;
 use Illuminate\Support\Collection;
 
@@ -170,6 +171,17 @@ class QbScopeService
      */
     public function skillsForSchool(?int $schoolId, ?int $subjectId = null): Collection
     {
+        if (config('awwal_plus.sync')) {
+            return Skill::query()
+                ->whereNull('school_id')
+                ->when($subjectId !== null, function ($query) use ($subjectId) {
+                    $subjects = Subject::query()->whereKey($subjectId)->get(['id', 'name', 'template_subject_id']);
+                    $query->whereIn('subject_id', $subjects->isEmpty() ? [$subjectId] : $this->skillSubjectIds($subjects));
+                })
+                ->orderBy('name')
+                ->get(['id', 'name', 'subject_id']);
+        }
+
         return Skill::query()
             ->when($schoolId !== null, fn ($q) => $q->where(
                 fn ($w) => $w->where('school_id', $schoolId)->orWhereNull('school_id')
@@ -177,6 +189,22 @@ class QbScopeService
             ->when($subjectId !== null, fn ($q) => $q->where('subject_id', $subjectId))
             ->orderBy('name')
             ->get(['id', 'name', 'subject_id']);
+    }
+
+    /** @param Collection<int, Subject> $subjects */
+    public function skillSubjectIds(Collection $subjects): Collection
+    {
+        if ($subjects->isEmpty()) {
+            return collect();
+        }
+
+        $names = array_fill_keys($subjects->pluck('name')->map(PlusSubjectRules::normalizeName(...))->all(), true);
+        $readyIds = Subject::query()->whereNull('school_id')->get(['id', 'name'])
+            ->filter(fn (Subject $subject) => isset($names[PlusSubjectRules::normalizeName($subject->name)]))
+            ->pluck('id');
+
+        return $subjects->pluck('id')->concat($subjects->pluck('template_subject_id')->filter())
+            ->concat($readyIds)->unique()->values();
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Modules\QuestionBanks\Support;
 use App\Models\QuestionBank;
 use App\Models\StudyWeek;
 use App\Modules\QuestionBankCore\Models\Skill;
+use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Support\FixedTermWeek;
 use Illuminate\Support\Collection;
 
@@ -35,6 +36,10 @@ final class QuestionBankClassification
 
     public function skills(Collection $weeks, ?int $existingSkillId = null): Collection
     {
+        if (config('awwal_plus.sync')) {
+            return $this->platformSkills($weeks, $existingSkillId);
+        }
+
         $fixed = FixedTermWeek::enabled();
         if (! $fixed && $weeks->isEmpty()) {
             return collect();
@@ -58,5 +63,32 @@ final class QuestionBankClassification
             ->where(fn ($q) => $q->whereNull($termField)->orWhere($termField, $this->bank->{$termField}))
             ->orderBy('name')
             ->get(['id', 'name', $weekField]);
+    }
+
+    private function platformSkills(Collection $weeks, ?int $existingSkillId): Collection
+    {
+        $subjects = $this->bank->subjects()->get(['subjects.id', 'subjects.name', 'subjects.template_subject_id']);
+        $subjectIds = app(QbScopeService::class)->skillSubjectIds($subjects);
+        $weekIds = $weeks->pluck('id');
+        $inWeeks = fn ($query) => $query->whereIn('week_number', $weekIds);
+
+        return Skill::query()
+            ->whereNull('school_id')
+            ->whereIn('subject_id', $subjectIds)
+            ->where(fn ($query) => $query->doesntHave('weeks')->orWhereHas('weeks', $inWeeks))
+            ->where(fn ($query) => $query->where('status', 'active')
+                ->when($existingSkillId, fn ($query, $id) => $query->orWhere('id', $id)))
+            ->where(fn ($query) => $query->doesntHave('grades')
+                ->orWhereHas('grades', fn ($grades) => $grades->where('grade_level', $this->bank->grade_level)))
+            ->where(fn ($query) => $query->whereNull('term_number')->orWhere('term_number', $this->bank->term_number))
+            ->with(['weeks' => $inWeeks])
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->flatMap(function (Skill $skill) {
+                $numbers = $skill->weekNumbers() ?: [null];
+                $skill->unsetRelation('weeks');
+
+                return array_map(fn (?int $week) => (clone $skill)->setAttribute('week_number', $week), $numbers);
+            });
     }
 }

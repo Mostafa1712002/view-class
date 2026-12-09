@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -20,7 +21,7 @@ final class AwwalPlusSubjectSync
 
     public function __construct(private AlAwwalLevelMap $levelMap) {}
 
-    public function pull(): array
+    public function pull(bool $withSkills = false): array
     {
         $lock = Cache::lock('awwal-plus-sync', 300);
         if (! $lock->get()) {
@@ -42,7 +43,17 @@ final class AwwalPlusSubjectSync
                 $this->deleteInPlus($subject);
             }
 
-            Cache::forever(self::LAST_RUN_KEY, ['time' => now()->toDateTimeString()] + $counts);
+            if ($withSkills && config('awwal_plus.sync') && Schema::hasColumn('skills', 'external_platform')) {
+                $counts['skills'] = app(AwwalPlusSkillSync::class)->pullSkills();
+            }
+
+            $summary = ['time' => now()->toDateTimeString()] + $counts;
+            if (isset($counts['skills'])) {
+                $summary['skills']['time'] = $summary['time'];
+            } elseif ($lastSkills = Cache::get(self::LAST_RUN_KEY)['skills'] ?? null) {
+                $summary['skills'] = $lastSkills;
+            }
+            Cache::forever(self::LAST_RUN_KEY, $summary);
 
             return $counts;
         } finally {
@@ -243,17 +254,17 @@ final class AwwalPlusSubjectSync
         }
     }
 
-    private function plus(): Connection
+    public function plus(): Connection
     {
         return DB::connection(config('awwal_plus.connection'));
     }
 
-    private function readySubjects(): Builder
+    public function readySubjects(): Builder
     {
         return Subject::query()->whereNull('school_id');
     }
 
-    private function classroomGrades(Connection $plus): array
+    public function classroomGrades(Connection $plus): array
     {
         return $plus->table('classrooms as c')
             ->join('grades as g', 'g.id', '=', 'c.Grade_id')
@@ -273,7 +284,7 @@ final class AwwalPlusSubjectSync
         $subject->save();
     }
 
-    private function shortError(Throwable $exception): string
+    public function shortError(Throwable $exception): string
     {
         $cause = $exception instanceof QueryException ? ($exception->getPrevious() ?? $exception) : $exception;
 

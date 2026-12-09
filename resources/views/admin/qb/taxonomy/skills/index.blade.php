@@ -5,11 +5,14 @@
 
 @php
     $user = auth()->user();
-    $canCreate = $user->canDo('skills.create');
-    $canEdit   = $user->canDo('skills.edit');
-    $canDelete = $user->canDo('skills.delete');
-    $canImport = $user->canDo('skills.import');
-    $fixed = \App\Support\FixedTermWeek::enabled();
+    $platform = (bool) config('awwal_plus.sync');
+    $canManage = $platform && $user->isSuperAdmin();
+    $canCreate = $platform ? $canManage : $user->canDo('skills.create');
+    $canEdit   = $platform ? $canManage : $user->canDo('skills.edit');
+    $canDelete = $platform ? $canManage : $user->canDo('skills.delete');
+    $canImport = $platform ? $canManage : $user->canDo('skills.import');
+    $showDeletions = $filters['plus_deletions'] ?? false;
+    $fixed = $platform || \App\Support\FixedTermWeek::enabled();
 @endphp
 
 @section('content')
@@ -26,7 +29,13 @@
 <div class="content-body">
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     @if(session('error'))<div class="alert alert-warning">{{ session('error') }}</div>@endif
+    @if($platform && session('warning'))
+        <div class="alert alert-warning" role="alert">{{ session('warning') }}</div>
+    @endif
 
+    @if($platform && ! $canManage)
+        <p class="small text-muted mb-2">المهارات تُدار من إدارة المنصة وتظهر هنا للاطلاع فقط</p>
+    @else
     <div class="card mb-2"><div class="card-body py-2 d-flex flex-wrap">
         @if($canCreate)
             <a href="{{ route('admin.qb.skills.create') }}" class="btn btn-warning btn-sm mr-2"><x-svg-icon name="plus-circle-fill" :size="15" /> إضافة مهارة</a>
@@ -34,7 +43,24 @@
         @if($canImport)
             <a href="{{ route('admin.qb.skills.import.index') }}" class="btn btn-outline-success btn-sm"><x-svg-icon name="file-earmark-excel-fill" :size="15" /> استيراد Excel</a>
         @endif
+        @if($canManage)
+            <form method="POST" action="{{ route('admin.qb.skills.sync') }}" class="ml-2">
+                @csrf
+                <button type="submit" class="btn btn-outline-primary btn-sm">@lang('sprint4.subjects.plus.sync_now')</button>
+            </form>
+        @endif
     </div></div>
+    @endif
+
+    @if($platform)
+        <p class="small text-muted mb-2">
+            {{ __('sprint4.subjects.plus.last_sync', ['time' => $lastSync['time'] ?? __('sprint4.subjects.plus.never')]) }}
+            @if($lastSync)
+                <span class="d-block">{{ __('sprint4.skills.plus.summary', \Illuminate\Support\Arr::except($lastSync, 'issues')) }}</span>
+                <span class="d-block">{{ __('sprint4.skills.plus.issues', $lastSync['issues']) }}</span>
+            @endif
+        </p>
+    @endif
 
     <div class="card mb-2"><div class="card-body py-3">
         <form method="GET" class="form-row">
@@ -94,6 +120,14 @@
                 <button type="submit" class="btn btn-primary btn-sm mr-2">تطبيق</button>
                 <a href="{{ route('admin.qb.skills.index') }}" class="btn btn-outline-secondary btn-sm">تفريغ</a>
             </div>
+            @if($canManage)
+                <div class="col-12">
+                    <label class="mb-0">
+                        <input type="checkbox" name="plus_deletions" value="1" @checked($showDeletions)>
+                        @lang('sprint4.skills.plus.show_deletions')
+                    </label>
+                </div>
+            @endif
         </form>
     </div></div>
 
@@ -102,14 +136,20 @@
             <div class="ds-empty">
                 <div class="ds-empty-icon"><x-svg-icon name="inbox-fill" :size="34" /></div>
                 <div class="ds-empty-title">لا توجد مهارات</div>
-                <div class="ds-empty-desc">ابدأ بإضافة مهارة أو استيرادها من Excel.</div>
+                @if(! $platform || $canManage)
+                    <div class="ds-empty-desc">ابدأ بإضافة مهارة أو استيرادها من Excel.</div>
+                @endif
             </div>
         @else
             <div class="table-responsive">
                 <table class="table mb-0" style="font-size:13px;">
                     <thead><tr>
                         <th>#</th><th>اسم المهارة</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل الدراسي</th>
-                        <th>الأسبوع</th><th>الحالة</th><th>العمليات</th>
+                        <th>الأسبوع</th><th>الحالة</th>
+                        @if($platform)
+                            <th scope="col">@lang('sprint4.subjects.plus.title')</th>
+                        @endif
+                        @if(! $platform || ($canManage && ! $showDeletions))<th>العمليات</th>@endif
                     </tr></thead>
                     <tbody>
                         @foreach($skills as $sk)
@@ -117,10 +157,39 @@
                                 <td>{{ $skills->firstItem() + $loop->index }}</td>
                                 <td>{{ $sk->name }}</td>
                                 <td>{{ optional($sk->subject)->name ?? '—' }}</td>
-                                <td>{{ $grades[$sk->grade_level] ?? '—' }}</td>
-                                <td>{{ $sk->termLabel() ?? '—' }}</td>
-                                <td>{{ $sk->weekLabel() ?? '—' }}</td>
-                                <td>@if($sk->status==='active')<span class="badge bg-success">نشط</span>@else<span class="badge bg-secondary">غير نشط</span>@endif</td>
+                                @if($platform)
+                                    <td>{{ implode('، ', array_map(fn ($grade) => $grades[$grade] ?? $grade, $sk->gradeLevels())) ?: '—' }}</td>
+                                    <td>{{ \App\Support\FixedTermWeek::termLabel($sk->term_number) ?? '—' }}</td>
+                                    <td>{{ implode('، ', array_map(fn ($week) => $weeks[$week] ?? $week, $sk->weekNumbers())) ?: '—' }}</td>
+                                    <td>
+                                        @if($sk->status === 'active')
+                                            <span class="badge badge-success">نشط</span>
+                                        @else
+                                            <span class="badge badge-secondary">غير نشط</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if($sk->sync_status === 'failed')
+                                            <span class="badge badge-danger" title="{{ $sk->sync_error }}" tabindex="0">@lang('sprint4.subjects.plus.failed')</span>
+                                        @elseif($sk->sync_status === 'kept_in_plus')
+                                            <span class="badge badge-warning">@lang('sprint4.skills.plus.kept_in_plus')</span>
+                                            <small class="d-block text-muted">{{ $sk->sync_error }}</small>
+                                        @elseif($sk->sync_status === 'pending_delete')
+                                            <span class="badge badge-warning">@lang('sprint4.skills.plus.pending_delete')</span>
+                                            <small class="d-block text-muted">{{ $sk->sync_error }}</small>
+                                        @elseif($sk->external_platform === 'awwal_plus' && $sk->external_id !== null)
+                                            <span class="badge badge-success">@lang('sprint4.subjects.plus.linked')</span>
+                                        @else
+                                            <span class="badge badge-secondary">@lang('sprint4.subjects.plus.unsent')</span>
+                                        @endif
+                                    </td>
+                                @else
+                                    <td>{{ $grades[$sk->grade_level] ?? '—' }}</td>
+                                    <td>{{ $sk->termLabel() ?? '—' }}</td>
+                                    <td>{{ $sk->weekLabel() ?? '—' }}</td>
+                                    <td>@if($sk->status==='active')<span class="badge bg-success">نشط</span>@else<span class="badge bg-secondary">غير نشط</span>@endif</td>
+                                @endif
+                                @if(! $platform || ($canManage && ! $showDeletions))
                                 <td>
                                     <div class="d-flex flex-wrap">
                                         @if($canEdit)<a href="{{ route('admin.qb.skills.edit', $sk->id) }}" class="btn btn-sm btn-outline-primary" title="تعديل"><x-svg-icon name="pencil-fill" :size="14" /></a>@endif
@@ -132,6 +201,7 @@
                                         @endif
                                     </div>
                                 </td>
+                                @endif
                             </tr>
                         @endforeach
                     </tbody>

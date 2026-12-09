@@ -4,13 +4,14 @@ namespace App\Console\Commands;
 
 use App\Support\AwwalPlus\AwwalPlusSubjectSync;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Throwable;
 
 class AwwalPlusSync extends Command
 {
     protected $signature = 'awwal-plus:sync';
 
-    protected $description = 'مزامنة المواد الجاهزة مع الأول بلس';
+    protected $description = 'مزامنة المواد الجاهزة والمهارات مع الأول بلس';
 
     public function handle(AwwalPlusSubjectSync $sync): int
     {
@@ -21,7 +22,7 @@ class AwwalPlusSync extends Command
         }
 
         try {
-            $counts = $sync->pull();
+            $counts = $sync->pull(withSkills: true);
         } catch (Throwable $exception) {
             report($exception);
             $this->error(__('sprint4.subjects.plus.error'));
@@ -31,7 +32,12 @@ class AwwalPlusSync extends Command
 
         $this->info(($counts['busy'] ?? false)
             ? __('sprint4.subjects.plus.busy')
-            : __('sprint4.subjects.plus.summary', $counts));
+            : __('sprint4.subjects.plus.summary', Arr::except($counts, 'skills')));
+
+        if (isset($counts['skills'])) {
+            $this->info(__('sprint4.skills.plus.summary', Arr::except($counts['skills'], 'issues')));
+            $this->info(__('sprint4.skills.plus.issues', $counts['skills']['issues']));
+        }
 
         return self::SUCCESS;
     }

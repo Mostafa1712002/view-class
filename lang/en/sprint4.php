@@ -1,6 +1,22 @@
 <?php
 
 return [
+    'skills' => [
+        'plus' => [
+            'error' => 'Skills could not be synced with Al Awwal Plus.',
+            'summary' => 'Skill sync: :added added, :updated updated, :deleted archived, and :pushed sent.',
+            'issues' => 'Data issues: skills referencing missing subjects (:plus_skills_missing_subject), week rows referencing missing skills (:week_rows_missing_skill), classroom rows referencing missing skills (:classroom_rows_missing_skill), questions referencing missing skills (:questions_missing_skill), and weeks out of range (:weeks_out_of_range).',
+            'subject_required' => 'The subject is not linked to Al Awwal Plus',
+            'term_required' => 'A term is required to send the skill to Al Awwal Plus',
+            'missing_skill' => 'The linked skill (:id) does not exist in Al Awwal Plus.',
+            'push_failed' => 'The skill was saved in Al Awwal. Sending it to Al Awwal Plus failed and will be retried automatically.',
+            'kept_in_plus' => 'Kept in Al Awwal Plus',
+            'kept' => 'The skill stays in Al Awwal Plus because it is used there: :usage',
+            'pending_delete' => 'Pending deletion',
+            'delete_failed' => 'The skill could not be deleted from Al Awwal Plus. Deletion will be retried automatically. (:error)',
+            'show_deletions' => 'Archived skills kept in Al Awwal Plus or pending deletion',
+        ],
+    ],
     'subjects' => [
         'page_title' => 'Subjects Management',
         'index_title' => 'Academic Subjects',

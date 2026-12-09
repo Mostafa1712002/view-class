@@ -24,8 +24,8 @@ interface SkillRepository
      */
     public function paginateForAdmin(?int $schoolId, array $filters, int $perPage = 20): \Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
-    /** Bulk-insert skills (used by the Excel import). */
-    public function insertMany(array $rows): void;
+    /** @return list<Skill> The created platform skills to send to Plus. */
+    public function insertMany(array $rows): array;
 
     public function find(int $id): ?Skill;
 

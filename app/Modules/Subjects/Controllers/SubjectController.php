@@ -12,6 +12,7 @@ use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Support\AwwalPlus\AwwalPlusSubjectSync;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -313,7 +314,7 @@ class SubjectController extends Controller
         $response = redirect()->route('admin.subjects.ready.index');
 
         try {
-            $counts = $sync->pull();
+            $counts = $sync->pull(withSkills: true);
         } catch (Throwable $exception) {
             report($exception);
 
@@ -324,7 +325,7 @@ class SubjectController extends Controller
             return $response->with('warning', __('sprint4.subjects.plus.busy'));
         }
 
-        return $response->with('success', __('sprint4.subjects.plus.summary', $counts));
+        return $response->with('success', __('sprint4.subjects.plus.summary', Arr::except($counts, 'skills')));
     }
 
     public function templatesIndex(): View

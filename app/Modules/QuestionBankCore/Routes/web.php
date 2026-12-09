@@ -123,6 +123,7 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])
         Route::get('skills', [SkillController::class, 'index'])->name('skills.index');
         Route::get('skills/create', [SkillController::class, 'create'])->name('skills.create');
         Route::post('skills', [SkillController::class, 'store'])->name('skills.store');
+        Route::post('skills/sync', [SkillController::class, 'syncNow'])->name('skills.sync');
         Route::get('skills/import', [SkillController::class, 'importIndex'])->name('skills.import.index');
         Route::get('skills/import/template', [SkillController::class, 'importTemplate'])->name('skills.import.template');
         Route::post('skills/import/preview', [SkillController::class, 'importPreview'])->name('skills.import.preview');

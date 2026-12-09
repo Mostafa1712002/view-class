@@ -100,7 +100,7 @@ class ScopeSelectorController extends Controller
     {
         abort_unless(auth()->user()->canDo('question_banks.view'), 403);
 
-        $schoolId = $this->scopedSchoolId();
+        $schoolId = config('awwal_plus.sync') ? null : $this->scopedSchoolId();
         $subjectId = $request->filled('subject_id') ? (int) $request->get('subject_id') : null;
 
         return response()->json([

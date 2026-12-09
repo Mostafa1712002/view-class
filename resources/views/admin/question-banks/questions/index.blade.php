@@ -228,16 +228,28 @@
                             @endforeach
                         </select>
                     </div>
-                    @include('admin.question-banks.questions._skill_select', [
-                        'weekId' => 'filter-week',
-                        'skillId' => 'filter-skill',
-                        'selectedWeek' => request($weekField),
-                        'selectedSkill' => request('skill_id'),
-                        'columnClass' => 'col-xl-3 col-md-4 col-12 mb-2',
-                        'selectClass' => 'custom-select-sm',
-                        'label' => __('questions.filters.skill'),
-                        'placeholder' => __('questions.filters.all'),
-                    ])
+                    @if(config('awwal_plus.sync'))
+                        <div class="col-xl-3 col-md-4 col-12 mb-2">
+                            <label class="form-label" for="filter-skill">@lang('questions.filters.skill')</label>
+                            <select name="skill_id" id="filter-skill" class="custom-select custom-select-sm">
+                                <option value="">@lang('questions.filters.all')</option>
+                                @foreach($skills as $skill)
+                                    <option value="{{ $skill->id }}" @selected((string) request('skill_id') === (string) $skill->id)>{{ $skill->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @else
+                        @include('admin.question-banks.questions._skill_select', [
+                            'weekId' => 'filter-week',
+                            'skillId' => 'filter-skill',
+                            'selectedWeek' => request($weekField),
+                            'selectedSkill' => request('skill_id'),
+                            'columnClass' => 'col-xl-3 col-md-4 col-12 mb-2',
+                            'selectClass' => 'custom-select-sm',
+                            'label' => __('questions.filters.skill'),
+                            'placeholder' => __('questions.filters.all'),
+                        ])
+                    @endif
                     {{-- Difficulty --}}
                     <div class="col-xl-3 col-md-4 col-6 mb-2">
                         <label class="form-label">@lang('questions.filters.difficulty')</label>
