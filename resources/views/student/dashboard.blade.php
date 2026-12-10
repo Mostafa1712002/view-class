@@ -210,10 +210,14 @@
                                 <small class="text-muted">{{ $result->exam->subject->name ?? '-' }}</small>
                             </div>
                             <div class="text-end">
-                                @php $maxMarks = optional($result->exam)->total_marks ?: 0; @endphp
-                                <span class="soft-badge {{ $maxMarks > 0 && ($result->score / $maxMarks * 100) >= 50 ? 'ok' : 'bad' }}">
-                                    {{ $result->score }}/{{ $maxMarks ?: '—' }}
-                                </span>
+                                @if($result->status === 'submitted')
+                                    <span class="badge bg-info">{{ $result->status_label }}</span>
+                                @else
+                                    @php $maxMarks = optional($result->exam)->total_marks ?: 0; @endphp
+                                    <span class="soft-badge {{ $maxMarks > 0 && ($result->score / $maxMarks * 100) >= 50 ? 'ok' : 'bad' }}">
+                                        {{ $result->score }}/{{ $maxMarks ?: '—' }}
+                                    </span>
+                                @endif
                             </div>
                         </div>
                     @empty

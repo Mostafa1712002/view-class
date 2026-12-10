@@ -19,6 +19,8 @@ use App\Models\AcademicTerm;
 use App\Models\Section;
 use App\Models\User;
 use App\Support\FixedTermWeek;
+use App\Services\ExamAttempts;
+use App\Modules\Users\Support\StaffAccess;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Auth;
@@ -338,22 +340,24 @@ class ExamController extends Controller implements HasMiddleware
     {
         $exam->load(['teacher', 'subject', 'classRoom', 'academicYear', 'questions.sourceBankQuestion.passage', 'studentExams.student']);
 
+        $counted = StudentExam::counted($exam->studentExams);
+        $graded = $counted->where('status', 'graded');
         $statistics = [
-            'total_students' => $exam->studentExams->count(),
-            'completed' => $exam->studentExams->where('status', 'graded')->count(),
-            'in_progress' => $exam->studentExams->where('status', 'in_progress')->count(),
-            'not_started' => $exam->studentExams->where('status', 'not_started')->count(),
-            'average_score' => $exam->studentExams->where('status', 'graded')->avg('percentage'),
-            'highest_score' => $exam->studentExams->where('status', 'graded')->max('percentage'),
-            'lowest_score' => $exam->studentExams->where('status', 'graded')->min('percentage'),
+            'total_students' => $counted->count(),
+            'completed' => $graded->count(),
+            'in_progress' => $counted->where('status', 'in_progress')->count(),
+            'not_started' => $counted->where('status', 'not_started')->count(),
+            'average_score' => $graded->avg('percentage'),
+            'highest_score' => $graded->max('percentage'),
+            'lowest_score' => $graded->min('percentage'),
             'pass_rate' => $exam->pass_marks
-                ? $exam->studentExams->where('status', 'graded')->where('score', '>=', $exam->pass_marks)->count() / max(1, $exam->studentExams->where('status', 'graded')->count()) * 100
+                ? $graded->where('score', '>=', $exam->pass_marks)->count() / max(1, $graded->count()) * 100
                 : null,
         ];
 
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.show', compact('exam', 'statistics', 'routePrefix'));
+        return view('admin.exams.show', compact('exam', 'statistics', 'routePrefix', 'counted'));
     }
 
     /**
@@ -511,7 +515,7 @@ class ExamController extends Controller implements HasMiddleware
         $gradeReports = $this->gradeReportsForExam($exam)
             ->with(['columns' => fn ($q) => $q->where('type', 'numeric')])->get();
 
-        app(\App\Services\ExamAttempts::class)->finishOverdue($exam->id);
+        app(ExamAttempts::class)->finishOverdue($exam->id);
 
         $exam->load(['questions', 'studentExams' => function ($query) {
             $query->with(['student', 'answers.question.sourceBankQuestion.passage', 'exitAttempts' => function ($q) {
@@ -521,7 +525,11 @@ class ExamController extends Controller implements HasMiddleware
 
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.results', compact('exam', 'routePrefix', 'gradeReports'));
+        $counted = StudentExam::counted($exam->studentExams);
+        $multipleAttempts = $exam->studentExams->count() > $counted->count();
+        $canMark = $this->canMark($exam);
+
+        return view('admin.exams.results', compact('exam', 'routePrefix', 'gradeReports', 'counted', 'multipleAttempts', 'canMark'));
     }
 
     private function gradeReportsForExam(Exam $exam)
@@ -559,9 +567,7 @@ class ExamController extends Controller implements HasMiddleware
             return back()->withErrors(['grade_report_column_id' => __('exam_transfer.invalid_scale')]);
         }
 
-        // Repeated transfers are idempotent; the latest graded attempt wins.
-        $attempts = $exam->studentExams()->where('status', 'graded')->whereNotNull('score')
-            ->orderByDesc('attempt_number')->orderByDesc('id')->get()->unique('student_id');
+        $attempts = StudentExam::counted($exam->studentExams()->where('status', 'graded')->whereNotNull('score')->get());
         DB::transaction(function () use ($attempts, $exam, $report, $column) {
             foreach ($attempts as $attempt) {
                 StudentGradeValue::updateOrCreate([
@@ -579,6 +585,48 @@ class ExamController extends Controller implements HasMiddleware
             ->with('success', __('exam_transfer.transferred', ['count' => $attempts->count()]));
     }
 
+    public function marking(Exam $exam, StudentExam $studentExam)
+    {
+        $this->gradeReportsForExam($exam);
+        abort_unless($this->canMark($exam), 403);
+        $studentExam->load(['student', 'answers.question.sourceBankQuestion.passage']);
+        $manual = $studentExam->manualAnswers()->sortBy(fn ($answer) => $answer->question->order);
+        abort_unless($studentExam->submitted_at && $manual->isNotEmpty(), 404);
+        $multipleAttempts = $exam->studentExams()->where('student_id', $studentExam->student_id)->count() > 1;
+        $routePrefix = $this->routePrefix();
+
+        return view('admin.exams.marking', compact('exam', 'studentExam', 'manual', 'multipleAttempts', 'routePrefix'));
+    }
+
+    public function mark(Request $request, Exam $exam, StudentExam $studentExam)
+    {
+        $this->gradeReportsForExam($exam);
+        abort_unless($this->canMark($exam), 403);
+        $data = $request->validate([
+            'submitted_at' => ['required', 'string'],
+            'marks' => ['sometimes', 'array'],
+            'feedback' => ['sometimes', 'array'],
+        ], [
+            'submitted_at.*' => 'لم تعد هذه الصفحة محدّثة. افتح صفحة التصحيح من جديد.',
+            'marks.array' => 'الدرجات غير صالحة.',
+            'feedback.array' => 'الملاحظات غير صالحة.',
+        ]);
+        app(ExamAttempts::class)->mark($studentExam->id, $data['submitted_at'], $data['marks'] ?? [], $data['feedback'] ?? []);
+
+        return redirect()->route($this->routePrefix().'.results', $exam)->with('success', 'حُفظ التصحيح.');
+    }
+
+    private function canMark(Exam $exam): bool
+    {
+        $user = Auth::user();
+
+        if (StaffAccess::isStaffOnly($user)) {
+            return $user->canDo('exams.view') && $user->canDo('exams.edit');
+        }
+
+        return $user->hasAnyRole(['super-admin', 'school-admin']) || (int) $exam->teacher_id === $user->id;
+    }
+
     /**
      * === Anti-cheat card (ac) — Trello #229 ===
      * Re-open a student's attempt that was auto-locked after exceeding the
@@ -594,9 +642,12 @@ class ExamController extends Controller implements HasMiddleware
             abort(403, 'ليس لديك صلاحية إعادة فتح الاختبار.');
         }
 
-        $reopened = app(\App\Services\ExamAttempts::class)->reopen($exam, $studentExam->id);
+        $reopened = app(ExamAttempts::class)->reopen($exam, $studentExam->id);
 
-        if (! $reopened) {
+        if ($reopened === 'open') {
+            return back()->with('error', 'لا يمكن إعادة فتح هذه المحاولة لأن للطالب محاولة أخرى جارية.');
+        }
+        if ($reopened === 'expired') {
             return back()->with('error', 'لا يمكن إعادة فتح الاختبار لأن تاريخ انتهائه قد مضى. أخّر «تاريخ الانتهاء» أولًا، ثم أعد فتح الاختبار.');
         }
 

@@ -113,9 +113,13 @@
                                     <td>{{ $result->exam?->title ?? '-' }}</td>
                                     <td>{{ $result->exam?->subject?->name ?? '-' }}</td>
                                     <td class="text-center">
-                                        {{ $result->score }}
-                                        @if($result->percentage !== null)
-                                            <span class="text-muted">({{ round($result->percentage, 1) }}%)</span>
+                                        @if($result->status === 'submitted')
+                                            {{ $result->status_label }}
+                                        @else
+                                            {{ $result->score }}
+                                            @if($result->percentage !== null)
+                                                <span class="text-muted">({{ round($result->percentage, 1) }}%)</span>
+                                            @endif
                                         @endif
                                     </td>
                                     <td class="text-center">

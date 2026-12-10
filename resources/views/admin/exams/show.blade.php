@@ -183,7 +183,7 @@
             </div>
 
             {{-- Student Results --}}
-            @if($exam->studentExams->count() > 0)
+            @if($counted->count() > 0)
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h5 class="mb-0">نتائج الطلاب</h5>
@@ -204,13 +204,13 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach($exam->studentExams->take(10) as $studentExam)
+                                    @foreach($counted->take(10) as $studentExam)
                                         <tr>
                                             <td>{{ $studentExam->student->name ?? '-' }}</td>
                                             <td><span class="badge {{ $studentExam->status_class }}">{{ $studentExam->status_label }}</span></td>
-                                            <td>{{ $studentExam->score !== null ? number_format($studentExam->score, 1) : '-' }}</td>
-                                            <td>{{ $studentExam->percentage !== null ? number_format($studentExam->percentage, 1) . '%' : '-' }}</td>
-                                            <td>{{ $studentExam->getGradeLabel() }}</td>
+                                            <td>{{ $studentExam->status === 'submitted' ? $studentExam->status_label : ($studentExam->score !== null ? number_format($studentExam->score, 1) : '-') }}</td>
+                                            <td>{{ $studentExam->status !== 'submitted' && $studentExam->percentage !== null ? number_format($studentExam->percentage, 1) . '%' : '-' }}</td>
+                                            <td>{{ $studentExam->status === 'submitted' ? '-' : $studentExam->getGradeLabel() }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -248,7 +248,7 @@
                             </form>
                         @endif
 
-                        @if($exam->status === 'scheduled')
+                        @if($exam->status === 'completed' || ($exam->status === 'scheduled' && $exam->start_time?->isFuture()))
                             <form action="{{ route($routePrefix . '.activate', $exam) }}" method="POST">
                                 @csrf
                                 <button type="submit" class="btn btn-primary w-100">
@@ -256,7 +256,7 @@
                                     تفعيل الاختبار
                                 </button>
                             </form>
-                        @elseif($exam->status === 'active')
+                        @elseif(in_array($exam->status, ['active', 'scheduled'], true))
                             <form action="{{ route($routePrefix . '.complete', $exam) }}" method="POST">
                                 @csrf
                                 <button type="submit" class="btn btn-warning w-100">

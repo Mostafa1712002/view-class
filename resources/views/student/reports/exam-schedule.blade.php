@@ -33,7 +33,11 @@
                     </thead>
                     <tbody>
                         @foreach($exams as $exam)
-                        @php $result = $resultsByExam->get($exam->id); @endphp
+                        @php
+                            $result = $resultsByExam->get($exam->id);
+                            $open = $openExamIds->contains($exam->id);
+                            $canTake = $exam->canTake($student->id);
+                        @endphp
                         <tr>
                             <td>{{ $loop->iteration }}</td>
                             <td>{{ $exam->title }}</td>
@@ -56,7 +60,9 @@
                                 <span class="badge bg-{{ $statusBg }}">{{ $statusLabel }}</span>
                             </td>
                             <td>
-                                @if($result)
+                                @if($result?->status === 'submitted')
+                                    {{ $result->status_label }}
+                                @elseif($result)
                                     <span class="fw-bold {{ $result->score >= ($exam->pass_marks ?? 0) ? 'text-success' : 'text-danger' }}">
                                         {{ $result->score }}
                                     </span>
@@ -64,9 +70,10 @@
                                     @if($result->percentage !== null)
                                         <span class="text-muted ms-1">({{ round($result->percentage, 1) }}%)</span>
                                     @endif
-                                @elseif($exam->isAvailable())
-                                    <a href="{{ route('student.exams.show', $exam->id) }}" class="btn btn-sm btn-primary">دخول الاختبار</a>
-                                @else
+                                @endif
+                                @if(($open || $canTake) && (! $result || $exam->attempts_allowed > 1))
+                                    <a href="{{ route('student.exams.show', $exam->id) }}" class="btn btn-sm btn-primary">{{ $result && ! $open ? 'محاولة جديدة' : 'دخول الاختبار' }}</a>
+                                @elseif(! $result)
                                     <span class="text-muted">-</span>
                                 @endif
                             </td>

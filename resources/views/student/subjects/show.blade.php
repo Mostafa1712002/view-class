@@ -288,9 +288,9 @@
     <div class="sec-body">
         @forelse($exams as $ex)
             @php
-                $now = now();
-                $available = $ex->start_time && $ex->start_time->lte($now)
-                    && ($ex->end_time === null || $ex->end_time->gte($now));
+                $open = $ex->studentExams()->where('student_id', $student->id)->whereNull('submitted_at')->where('status', 'in_progress')->exists();
+                $available = $open || $ex->isAvailable();
+                $waiting = $ex->start_time?->isFuture() && in_array($ex->status, ['scheduled', 'active'], true);
             @endphp
             <div class="ae-row">
                 <div>
@@ -301,18 +301,18 @@
                     </div>
                 </div>
                 <div class="ae-action d-flex align-items-center gap-2">
-                    <span class="status-chip {{ $available ? 'active' : ($ex->start_time && $ex->start_time->isFuture() ? 'pending' : 'expired') }}">
+                    <span class="status-chip {{ $available ? 'active' : ($waiting ? 'pending' : 'expired') }}">
                         @if($available) متاح
-                        @elseif($ex->start_time && $ex->start_time->isFuture()) قادم
+                        @elseif($waiting) قادم
                         @else منتهي
                         @endif
                     </span>
-                    @if($available)
+                    @if($open || $ex->canTake($student->id))
                         <a href="{{ route('student.exams.show', $ex->id) }}"
                            class="btn btn-sm btn-primary">
                             <x-svg-icon name="play" /> دخول
                         </a>
-                    @elseif($ex->start_time && $ex->start_time->isFuture())
+                    @elseif($waiting)
                         <a href="{{ route('student.exams.show', $ex->id) }}"
                            class="btn btn-sm btn-outline-primary">
                             <i class="la la-eye"></i> عرض التفاصيل

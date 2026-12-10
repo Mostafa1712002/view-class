@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 class StudentExam extends Model
 {
@@ -58,9 +59,30 @@ class StudentExam extends Model
     public const STATUSES = [
         'not_started' => 'لم يبدأ',
         'in_progress' => 'جاري',
-        'submitted' => 'تم التسليم',
+        'submitted' => 'بانتظار التصحيح',
         'graded' => 'تم التصحيح',
     ];
+
+    /**
+     * The attempt that counts for each student and exam, in the given order: the highest graded one.
+     * The only place with this rule.
+     */
+    public static function counted(Collection $attempts): Collection
+    {
+        $counted = $attempts->sortByDesc(fn (StudentExam $attempt) => [
+            $attempt->status === 'graded',
+            $attempt->submitted_at !== null,
+            $attempt->status === 'graded' ? (float) $attempt->score : 0,
+            $attempt->attempt_number,
+        ])->unique(fn (StudentExam $attempt) => $attempt->exam_id.':'.$attempt->student_id);
+
+        return $attempts->whereIn('id', $counted->pluck('id'))->values();
+    }
+
+    public function manualAnswers(): Collection
+    {
+        return $this->answers->reject(fn (StudentAnswer $answer) => $answer->question->isAutoGradable());
+    }
 
     public function exam(): BelongsTo
     {

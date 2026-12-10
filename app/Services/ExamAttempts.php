@@ -10,7 +10,9 @@ use App\Modules\Gamification\Hooks\ExamPointHooks;
 use App\Support\RichText;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -62,20 +64,15 @@ class ExamAttempts
         });
     }
 
-    public function start(Exam $exam, int $studentId): string
+    public function start(Exam $exam, int $studentId): void
     {
         try {
-            return DB::transaction(function () use ($exam, $studentId) {
+            DB::transaction(function () use ($exam, $studentId) {
+                $exam = Exam::lockForUpdate()->findOrFail($exam->id);
                 $attempts = $exam->studentExams()->where('student_id', $studentId);
                 $rows = (clone $attempts)->lockForUpdate()->get();
-                if ($rows->contains(fn ($attempt) => $attempt->submitted_at !== null)) {
-                    return 'submitted';
-                }
-                if ($rows->contains('status', 'in_progress') || $exam->start_time?->isFuture()) {
-                    return 'show';
-                }
-                if ($rows->count() >= $exam->attempts_allowed) {
-                    return 'exhausted';
+                if (! $exam->canTake($studentId)) {
+                    return;
                 }
 
                 $now = now();
@@ -83,21 +80,27 @@ class ExamAttempts
                     'student_id' => $studentId,
                     'started_at' => $now,
                     'status' => 'in_progress',
-                    'attempt_number' => $rows->count() + 1,
+                    'attempt_number' => (int) $rows->max('attempt_number') + 1,
                     'clock_started_at' => $exam->duration_minutes ? $now : null,
+                    // Exit events of a page left open from an earlier attempt have lower numbers.
+                    'last_exit_event' => $rows->isEmpty() ? 0 : $now->getTimestampMs(),
                 ]);
-
-                return 'show';
             }, 3);
         } catch (UniqueConstraintViolationException) {
-            return 'show';
+            return;
         }
     }
 
-    public function reopen(Exam $exam, int $attemptId): bool
+    public function reopen(Exam $exam, int $attemptId): string
     {
-        return $this->locked($attemptId, function (StudentExam $attempt) use ($exam) {
-            abort_unless($attempt->exam_id === $exam->id, 404);
+        return DB::transaction(function () use ($exam, $attemptId) {
+            $exam = Exam::lockForUpdate()->findOrFail($exam->id);
+            $attempt = $exam->studentExams()->lockForUpdate()->findOrFail($attemptId);
+            if ($exam->studentExams()->where('student_id', $attempt->student_id)
+                ->whereKeyNot($attempt->id)->whereNull('submitted_at')->where('status', 'in_progress')->exists()) {
+                return 'open';
+            }
+
             $now = now();
             $clock = $attempt->clock_started_at;
             if ($clock && $attempt->submitted_at) {
@@ -105,7 +108,7 @@ class ExamAttempts
                 $attempt->clock_started_at = $clock;
                 $attempt->setRelation('exam', $exam);
                 if ($attempt->deadline()?->lte($now)) {
-                    return false;
+                    return 'expired';
                 }
             }
             $attempt->update([
@@ -124,7 +127,56 @@ class ExamAttempts
             ]);
             app(ExamPointHooks::class)->examAttemptChanged($exam, $attempt->student_id);
 
-            return true;
+            return 'reopened';
+        });
+    }
+
+    public function mark(int $attemptId, string $submittedAt, array $marks, array $feedback): void
+    {
+        $this->locked($attemptId, function (StudentExam $attempt) use ($submittedAt, $marks, $feedback) {
+            if ($attempt->submitted_at?->toDateTimeString() !== $submittedAt) {
+                throw ValidationException::withMessages(['submitted_at' => 'لم تعد هذه الصفحة محدّثة. افتح صفحة التصحيح من جديد.']);
+            }
+
+            $manual = $attempt->manualAnswers()->keyBy('id');
+            abort_if($manual->isEmpty(), 404);
+
+            foreach (array_keys($marks + $feedback) as $id) {
+                if (! $manual->has($id)) {
+                    throw ValidationException::withMessages(['marks' => 'صحّح الإجابات اليدوية لهذه المحاولة فقط.']);
+                }
+            }
+            $rules = [];
+            foreach ($manual as $id => $answer) {
+                $rules["marks.$id"] = [
+                    'bail', $attempt->status === 'graded' ? 'required' : 'nullable',
+                    'numeric', 'decimal:0,2', 'min:0', 'max:'.(float) $answer->question->marks,
+                ];
+                $rules["feedback.$id"] = ['nullable', 'string', 'max:2000'];
+            }
+
+            Validator::make(compact('marks', 'feedback'), $rules, [
+                'marks.*.required' => 'أدخل درجة لكل إجابة.',
+                'marks.*.numeric' => 'أدخل الدرجة بالأرقام.',
+                'marks.*.decimal' => 'أدخل درجة بمنزلتين عشريتين على الأكثر.',
+                'marks.*.min' => 'أدخل درجة لا تقل عن 0.',
+                'marks.*.max' => 'أدخل درجة لا تتجاوز :max.',
+                'feedback.*.max' => 'أدخل ملاحظة نصية لا تتجاوز 2000 حرف.',
+                'feedback.*.string' => 'أدخل ملاحظة نصية لا تتجاوز 2000 حرف.',
+            ])->validate();
+
+            foreach ($manual as $id => $answer) {
+                if (isset($marks[$id]) && $marks[$id] !== '') {
+                    $answer->manualGrade((float) $marks[$id], array_key_exists($id, $feedback) ? $feedback[$id] : $answer->feedback);
+                } elseif (array_key_exists($id, $feedback)) {
+                    $answer->update(['feedback' => $feedback[$id]]);
+                }
+            }
+
+            if ($manual->every(fn ($answer) => $answer->marks_obtained !== null)) {
+                $attempt->markAsGraded();
+                app(ExamPointHooks::class)->examAttemptChanged($attempt->exam, $attempt->student_id);
+            }
         });
     }
 

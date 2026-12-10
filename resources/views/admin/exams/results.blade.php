@@ -64,7 +64,7 @@
         <div class="col-md-3">
             <div class="card bg-primary text-white">
                 <div class="card-body text-center">
-                    <h2 class="mb-0">{{ $exam->studentExams->count() }}</h2>
+                    <h2 class="mb-0">{{ $counted->count() }}</h2>
                     <small>إجمالي الطلاب</small>
                 </div>
             </div>
@@ -72,7 +72,7 @@
         <div class="col-md-3">
             <div class="card bg-success text-white">
                 <div class="card-body text-center">
-                    <h2 class="mb-0">{{ $exam->studentExams->where('status', 'graded')->count() }}</h2>
+                    <h2 class="mb-0">{{ $counted->where('status', 'graded')->count() }}</h2>
                     <small>تم تصحيحهم</small>
                 </div>
             </div>
@@ -80,7 +80,7 @@
         <div class="col-md-3">
             <div class="card bg-info text-white">
                 <div class="card-body text-center">
-                    <h2 class="mb-0">{{ number_format($exam->studentExams->where('status', 'graded')->avg('percentage') ?? 0, 1) }}%</h2>
+                    <h2 class="mb-0">{{ number_format($counted->where('status', 'graded')->avg('percentage') ?? 0, 1) }}%</h2>
                     <small>متوسط الدرجات</small>
                 </div>
             </div>
@@ -89,7 +89,7 @@
             <div class="card bg-warning text-dark">
                 <div class="card-body text-center">
                     @php
-                        $graded = $exam->studentExams->where('status', 'graded');
+                        $graded = $counted->where('status', 'graded');
                         $passRate = $graded->count() > 0 && $exam->pass_marks
                             ? ($graded->where('score', '>=', $exam->pass_marks)->count() / $graded->count()) * 100
                             : 0;
@@ -107,6 +107,9 @@
             <h5 class="mb-0">تفاصيل النتائج</h5>
         </div>
         <div class="card-body">
+            @if($awaiting = $exam->studentExams->where('status', 'submitted')->count())
+                <p>بانتظار التصحيح ({{ $awaiting }})</p>
+            @endif
             @if($exam->studentExams->count() > 0)
                 <div class="table-responsive">
                     <table class="table table-hover">
@@ -128,7 +131,15 @@
                             @foreach($exam->studentExams->sortByDesc('percentage') as $index => $studentExam)
                                 <tr>
                                     <td>{{ $index + 1 }}</td>
-                                    <td>{{ $studentExam->student->name ?? '-' }}</td>
+                                    <td>
+                                        {{ $studentExam->student->name ?? '-' }}
+                                        @if($multipleAttempts)
+                                            ({{ $studentExam->attempt_number }})
+                                            @if($studentExam->status === 'graded' && $counted->contains($studentExam))
+                                                <span class="badge bg-info">الدرجة المحتسبة</span>
+                                            @endif
+                                        @endif
+                                    </td>
                                     <td>
                                         <span class="badge {{ $studentExam->status_class }}">
                                             {{ $studentExam->status_label }}
@@ -142,11 +153,15 @@
                                         @endif
                                     </td>
                                     <td>
-                                        {{ $studentExam->score !== null ? number_format($studentExam->score, 1) : '-' }}
-                                        / {{ number_format($exam->total_marks, 1) }}
+                                        @if($studentExam->status === 'submitted')
+                                            {{ $studentExam->status_label }}
+                                        @else
+                                            {{ $studentExam->score !== null ? number_format($studentExam->score, 1) : '-' }}
+                                            / {{ number_format($exam->total_marks, 1) }}
+                                        @endif
                                     </td>
                                     <td>
-                                        @if($studentExam->percentage !== null)
+                                        @if($studentExam->status !== 'submitted' && $studentExam->percentage !== null)
                                             <div class="progress" style="height: 20px;">
                                                 <div class="progress-bar {{ $studentExam->percentage >= 60 ? 'bg-success' : 'bg-danger' }}"
                                                      style="width: {{ $studentExam->percentage }}%">
@@ -157,7 +172,7 @@
                                             -
                                         @endif
                                     </td>
-                                    <td>{{ $studentExam->getGradeLabel() }}</td>
+                                    <td>{{ $studentExam->status === 'submitted' ? '-' : $studentExam->getGradeLabel() }}</td>
                                     <td>
                                         @if($studentExam->status === 'graded')
                                             @if($studentExam->isPassed())
@@ -175,6 +190,12 @@
                                                 <i class="bi bi-eye"></i>
                                                 عرض الإجابات
                                             </button>
+
+                                            @if($canMark && $studentExam->submitted_at && $studentExam->manualAnswers()->isNotEmpty())
+                                                <a class="btn btn-sm btn-outline-primary" href="{{ route($routePrefix . '.attempts.marking', [$exam, $studentExam]) }}">
+                                                    {{ $studentExam->status === 'graded' ? 'تعديل التصحيح' : 'تصحيح الإجابات' }}
+                                                </a>
+                                            @endif
 
                                             {{-- === Anti-cheat (ac) — Trello #229 ===
                                                  Re-open control: only for attempts auto-locked by the
@@ -231,7 +252,7 @@
                                         <div class="mb-2 font-weight-bold">{!! \App\Support\RichText::html($answer->question->question) !!}</div>
                                         <div class="mb-1">
                                             <span class="text-muted">إجابة الطالب:</span>
-                                            {!! \App\Support\RichText::html($answer->answer ?? 'لم يجب') !!}
+                                            {!! \App\Support\RichText::html($answer->question->isAutoGradable() ? ($answer->answer ?? 'لم يجب') : \App\Support\RichText::fromPlain($answer->answer ?? 'لم يجب')) !!}
                                         </div>
                                         @if($answer->question->correctAnswerText())
                                             <div class="mb-0 text-success">
@@ -305,7 +326,10 @@
                                 @foreach($studentExam->exitAttempts as $attempt)
                                     <tr>
                                         <td>{{ ++$row }}</td>
-                                        <td>{{ $studentExam->student->name ?? '-' }}</td>
+                                        <td>
+                                            {{ $studentExam->student->name ?? '-' }}
+                                            @if($multipleAttempts) ({{ $studentExam->attempt_number }}) @endif
+                                        </td>
                                         <td>{{ $exam->title }}</td>
                                         <td>{{ $attempt->occurred_at?->format('Y/m/d H:i:s') ?? '-' }}</td>
                                         <td>
@@ -339,14 +363,14 @@
     </div>
 
     {{-- Grade Distribution Chart --}}
-    @if($exam->studentExams->where('status', 'graded')->count() > 0)
+    @if($counted->where('status', 'graded')->count() > 0)
         <div class="card mt-4">
             <div class="card-header">
                 <h5 class="mb-0">توزيع الدرجات</h5>
             </div>
             <div class="card-body">
                 @php
-                    $graded = $exam->studentExams->where('status', 'graded');
+                    $graded = $counted->where('status', 'graded');
                     $distribution = [
                         'ممتاز (90+)' => $graded->where('percentage', '>=', 90)->count(),
                         'جيد جداً (80-89)' => $graded->whereBetween('percentage', [80, 89.99])->count(),

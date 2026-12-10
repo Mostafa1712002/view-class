@@ -36,10 +36,10 @@
                 <div class="card-body">
                     @forelse($upcomingExams as $exam)
                         @php
-                            $now = now();
-                            $alreadySubmitted = isset($submittedExamIds) && $submittedExamIds->contains($exam->id);
-                            $hasStarted = ! $exam->start_time || $now->gte($exam->start_time);
-                            $canEnter = ! $hasStarted || ($exam->isAvailable() && $exam->questions()->exists());
+                            $alreadySubmitted = $completedExams->contains('exam_id', $exam->id);
+                            $open = $openExamIds->contains($exam->id);
+                            $waiting = $exam->start_time?->isFuture() && in_array($exam->status, ['scheduled', 'active'], true);
+                            $canEnter = $exam->canTake($student->id) && $exam->questions()->exists();
                         @endphp
                         <div class="border rounded p-3 mb-3">
                             <div class="d-flex justify-content-between align-items-start">
@@ -65,12 +65,14 @@
                                 <p class="mt-2 mb-0 small text-muted">{{ $exam->description }}</p>
                             @endif
                             <div class="mt-3">
-                                @if($alreadySubmitted)
+                                @if($alreadySubmitted && ! $open && ! $canEnter)
                                     <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>تم التسليم</span>
-                                @elseif($canEnter)
+                                @elseif($open || $waiting || $canEnter)
                                     <a href="{{ route('student.exams.show', $exam) }}" class="btn btn-sm btn-primary">
-                                        <i class="bi bi-pencil-square me-1"></i>{{ $hasStarted ? 'دخول الاختبار' : 'انتظار بدء الاختبار' }}
+                                        <i class="bi bi-pencil-square me-1"></i>{{ $open ? 'دخول الاختبار' : ($waiting ? 'انتظار بدء الاختبار' : ($alreadySubmitted ? 'محاولة جديدة' : 'دخول الاختبار')) }}
                                     </a>
+                                @elseif($exam->status === 'completed')
+                                    <span class="badge bg-secondary">انتهى الاختبار</span>
                                 @else
                                     <span class="badge bg-warning text-dark"><i class="bi bi-clock-history me-1"></i>غير متاح حالياً</span>
                                 @endif
@@ -106,17 +108,28 @@
                                     <small class="text-muted">{{ $result->exam->subject->name ?? '-' }}</small>
                                 </div>
                                 <div class="text-end">
-                                    <span class="badge bg-{{ $percentage >= 50 ? 'success' : 'danger' }} fs-6">
-                                        {{ $result->score }}/{{ $result->exam->total_marks }}
-                                    </span>
-                                    <small class="d-block text-muted">{{ number_format($percentage, 1) }}%</small>
+                                    @if($result->status === 'submitted')
+                                        <span class="badge bg-info">{{ $result->status_label }}</span>
+                                    @else
+                                        <span class="badge bg-{{ $percentage >= 50 ? 'success' : 'danger' }} fs-6">
+                                            {{ $result->score }}/{{ $result->exam->total_marks }}
+                                        </span>
+                                        <small class="d-block text-muted">{{ number_format($percentage, 1) }}%</small>
+                                    @endif
                                 </div>
                             </div>
-                            <div class="progress mt-2" style="height: 8px;">
-                                <div class="progress-bar bg-{{ $percentage >= 50 ? 'success' : 'danger' }}"
-                                     style="width: {{ $percentage }}%"></div>
-                            </div>
+                            @if($result->status !== 'submitted')
+                                <div class="progress mt-2" style="height: 8px;">
+                                    <div class="progress-bar bg-{{ $percentage >= 50 ? 'success' : 'danger' }}"
+                                         style="width: {{ $percentage }}%"></div>
+                                </div>
+                            @endif
                             <small class="text-muted">{{ optional($result->exam->start_time)->format('Y-m-d') ?? optional($result->submitted_at)->format('Y-m-d') }}</small>
+                            @if($result->exam->attempts_allowed > 1)
+                                <div class="mt-2">
+                                    <a href="{{ route('student.exams.result', ['exam' => $result->exam, 'attempt' => $result->attempt_number]) }}" class="btn btn-sm btn-outline-secondary">عرض النتيجة</a>
+                                </div>
+                            @endif
                         </div>
                     @empty
                         <div class="text-center py-4">

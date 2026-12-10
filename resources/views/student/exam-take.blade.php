@@ -50,6 +50,9 @@
                 <i class="bi bi-pencil-square display-4 text-primary"></i>
                 <h5 class="mt-3">أنت على وشك بدء الاختبار</h5>
                 <p class="text-muted">بمجرد الضغط على "ابدأ الاختبار" يبدأ احتساب الوقت.</p>
+                @if($exam->attempts_allowed > 1)
+                    <p>المحاولة {{ $attemptNumber }} من {{ $exam->attempts_allowed }}<br>تُحتسب أعلى درجة</p>
+                @endif
                 <form method="POST" action="{{ route('student.exams.start', $exam) }}">
                     @csrf
                     <button type="submit" class="btn btn-primary">

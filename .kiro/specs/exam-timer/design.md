@@ -91,3 +91,36 @@ Every refresh is in the teacher's log, counted or not.
 
 ## Teacher's results page
 The red badge counts only counted exits (`refresh` rows are left out); the table shows all rows with their labels.
+
+# More than one attempt
+
+No setting says which attempt counts, and today's readers disagree (grade transfer: the latest; points: the best; lists: every row). Rule: **the highest grade counts**, in one place only:
+
+`StudentExam::counted(Collection $attempts): Collection` keeps one row per exam + student, in the order given: the graded attempt with the highest score (equal → the later one); without a graded one, the latest submitted; otherwise the latest row.
+
+Used by: `StudentController` exams / dashboard / schedule report / portfolio (limits of 5 and 10 apply after it), `Admin\ExamController::show` statistics and its 10 rows, the results page's cards and distribution, `pushToGradeReport` (graded only). Points already use the best attempt. Reports count distinct students. Parent pages show no exam grades.
+
+## Taking another attempt
+- One gate for every new attempt, first or later: no open attempt and `Exam::canTake()` (`isAvailable()`: published, `scheduled` / `active`, inside its start and end time; and rows < `attempts_allowed`). `show` and `start` use it, `start` again under the lock, and so do the list, the subject page and the schedule report. The controller only picks the message: not available, time over, ended by the teacher, attempts used up; before the start the waiting page. An ended or finished exam never gives another try. Exams with one attempt behave as now.
+- An exam the teacher ended by hand (`completed`) takes no new attempt, first or later, whatever its end time and also before its start: `show` and `start` without an open attempt go to the student's list with «أنهى المعلم هذا الاختبار.» (to the result, if the student already submitted); the list and the subject page show it as ended. An attempt that is already open goes on until its own time or the exam's end time, as before. Activating the exam again allows new attempts again; `scheduled` still opens at the start time. Buttons on the staff exam page: ended → «تفعيل الاختبار»; `active`, or `scheduled` with its start time passed → «إنهاء الاختبار»; `scheduled` before its start → «تفعيل الاختبار» as now.
+- Each attempt is its own `student_exams` row: own answers, clock, exits, refresh allowance. An attempt ended by the exit limit uses up one attempt.
+- The open attempt always goes first, then "already submitted": in `show`, `start`, `submit`, `saveAnswers`, `logExit`. A page of an older attempt gets `superseded`.
+- `show()` after a submission: `canTake()` → the start page with «المحاولة 2 من 3» and «تُحتسب أعلى درجة»; otherwise the result, as now. The check is repeated under the lock in `ExamAttempts::start()`.
+- The teacher cannot reopen an attempt while the student has another one open (message).
+- Result page: latest submitted attempt, or `?attempt=<number>`. With several attempts a small table: number, submitted at, grade or «بانتظار التصحيح», which one counts, link. Button to the start page while another attempt is possible.
+- While another attempt is possible or open, the answers review (right / wrong, correct answers, notes) is hidden for all attempts, with one line saying when it appears.
+- Student's list: «دخول الاختبار» with an open attempt, «محاولة جديدة» when another is possible, else «تم التسليم».
+- Teacher's results: all attempts are listed; when the exam has a student with several, show the attempt number and «الدرجة المحتسبة» on the graded attempt that counts; same number in the exits log.
+- Create / edit form, under the number of attempts: «عند السماح بأكثر من محاولة، تُحتسب أعلى درجة.»
+
+# Marking essay and short answers
+
+No marking screen existed; the columns `student_answers.marks_obtained`, `feedback` and an unused `StudentAnswer::manualGrade()` did. No migration.
+
+- `GET` / `PUT` `…/attempts/{studentExam}/marking` in both route groups (`exams.attempts.marking`, `exams.attempts.mark`), methods in `Admin\ExamController`. Access: `EnsureExamAccess`, the same checks as the results page, and the exam's teacher, a school admin / super admin, or staff with `exams.edit`.
+- Markable: submitted, and has answers to questions that are not auto-graded. Attempts without answer rows (old imported grades) have no button and are refused, so their grade cannot change. «بانتظار التصحيح» and the awaiting count follow the stored `status` (`submitted`) only, never the question types: a `graded` attempt always shows its grade.
+- Screen per attempt: student, attempt number if several, then per manual question the question (passage, image), student's answer or «لم يُجب», model answer if any, mark 0..max with up to 2 decimals, optional note (max 2000). Prefilled; an empty answer starts at 0. Auto-graded questions are not shown, only their total.
+- `ExamAttempts::mark()` under the lock: refuses if not submitted, or if `submitted_at` differs from the form's (reopened and submitted again meanwhile). Accepts marks only for this attempt's own manual answers, keyed by answer id, each 0..the question's marks; anything else is a validation error and nothing is saved. Saves them through `manualGrade()`; marks may be left empty until the attempt is graded, afterwards all are required. All manual answers marked → `markAsGraded()` and the points hook; otherwise status stays `submitted`.
+- Results page: button «تصحيح الإجابات» / «تعديل التصحيح», and the number of attempts awaiting marking above the table.
+- Until graded, every student page shows «بانتظار التصحيح» in place of a grade (list, dashboard, portfolio, schedule report, result), also for manual answers already marked. The teacher's tables show no percentage, label or pass / fail for such an attempt.
+- After grading the student sees for a manual question the mark («3 / 5») instead of right / wrong, and the note.

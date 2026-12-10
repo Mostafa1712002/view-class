@@ -206,14 +206,17 @@ class Exam extends Model
         return true;
     }
 
-    public function canTake(User $student): bool
+    /** May the student start a new attempt now, the first or a later one? */
+    public function canTake(int $studentId): bool
     {
-        if (!$this->isAvailable()) {
+        if (! $this->isAvailable()) {
             return false;
         }
 
-        $attempts = $this->studentExams()->where('student_id', $student->id)->count();
-        return $attempts < $this->attempts_allowed;
+        $attempts = $this->studentExams()->where('student_id', $studentId)->get();
+
+        return $attempts->count() < $this->attempts_allowed
+            && ! $attempts->whereNull('submitted_at')->contains('status', 'in_progress');
     }
 
     public function getQuestionsCount(): int

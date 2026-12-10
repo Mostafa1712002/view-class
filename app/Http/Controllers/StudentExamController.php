@@ -27,14 +27,19 @@ class StudentExamController extends Controller
 
         $attempts = $this->studentAttempts($exam);
         $attempt = $this->activeAttempt(clone $attempts);
-        if ($this->hasSubmission(clone $attempts)) {
+        $canTake = ! $attempt && $exam->canTake((int) auth()->id());
+        if (! $attempt && ! $canTake && $this->hasSubmission(clone $attempts)) {
             return redirect()->route('student.exams.result', $exam);
         }
         if ($reason = $this->closedReason($exam, $attempt)) {
             return redirect()->route('student.exams')->with('error', $reason);
         }
 
-        if (! $attempt && $exam->start_time?->isFuture()) {
+        if (! $attempt && ! $canTake) {
+            if (! $exam->start_time?->isFuture()) {
+                return redirect()->route('student.exams')->with('error', 'لقد استنفدت عدد المحاولات المسموح بها لهذا الاختبار.');
+            }
+
             $exam->load('subject');
             $remainingMs = max(0, (int) ceil(now()->diffInMilliseconds($exam->start_time, false)));
 
@@ -58,27 +63,28 @@ class StudentExamController extends Controller
             $revisionSeed = max($revisionSeed, (int) $savedAnswers->max('revision') + 1, $attempt->last_exit_event + 1);
         }
 
-        return view('student.exam-take', compact('exam', 'attempt', 'student', 'sessionToken', 'savedAnswers', 'revisionSeed'));
+        $attemptNumber = $attempt?->attempt_number ?? (int) $attempts->max('attempt_number') + 1;
+
+        return view('student.exam-take', compact('exam', 'attempt', 'student', 'sessionToken', 'savedAnswers', 'revisionSeed', 'attemptNumber'));
     }
 
     /** Start the attempt, or go back to the open one. The exam clock starts here, once. */
     public function start(Exam $exam): RedirectResponse
     {
         $attempts = $this->studentAttempts($exam);
-        if ($this->hasSubmission(clone $attempts)) {
+        $attempt = $this->activeAttempt(clone $attempts);
+        $canTake = ! $attempt && $exam->canTake((int) auth()->id());
+        if (! $attempt && ! $canTake && $this->hasSubmission(clone $attempts)) {
             return redirect()->route('student.exams.result', $exam);
         }
-        if ($reason = $this->closedReason($exam, $this->activeAttempt($attempts))) {
+        if ($reason = $this->closedReason($exam, $attempt)) {
             return redirect()->route('student.exams')->with('error', $reason);
         }
 
-        $status = $this->attempts->start($exam, auth()->id());
-        if ($status === 'submitted') {
-            return redirect()->route('student.exams.result', $exam);
-        }
-        if ($status === 'exhausted') {
-            return redirect()->route('student.exams')
-                ->with('error', 'لقد استنفدت عدد المحاولات المسموح بها لهذا الاختبار.');
+        if ($canTake) {
+            $this->attempts->start($exam, auth()->id());
+        } elseif (! $attempt && ! $exam->start_time?->isFuture()) {
+            return redirect()->route('student.exams')->with('error', 'لقد استنفدت عدد المحاولات المسموح بها لهذا الاختبار.');
         }
 
         return redirect()->route('student.exams.show', $exam);
@@ -90,10 +96,10 @@ class StudentExamController extends Controller
         $attempts = $this->studentAttempts($exam);
         $attempt = $this->activeAttempt(clone $attempts);
         $token = $this->token($request);
-        if ($this->hasSubmission(clone $attempts)) {
+        if (! $attempt && $this->hasSubmission(clone $attempts)) {
             return $this->submissionResponse($request, $exam, 'submitted');
         }
-        $reason = $this->closedReason($exam, $token === null ? null : $attempt)
+        $reason = $this->closedReason($exam, $attempt, $token !== null)
             ?? ($attempt ? null : 'لا توجد محاولة جارية لهذا الاختبار.');
         if ($reason) {
             return $request->expectsJson() ? response()->json(['status' => 'closed', 'message' => $reason])
@@ -110,7 +116,7 @@ class StudentExamController extends Controller
     {
         $attempts = $this->studentAttempts($exam);
         $attempt = $this->activeAttempt(clone $attempts);
-        if ($this->hasSubmission(clone $attempts)) {
+        if (! $attempt && $this->hasSubmission(clone $attempts)) {
             return response()->json(['status' => 'submitted', 'remaining_ms' => null]);
         }
         $reason = $this->closedReason($exam, $attempt) ?? ($attempt ? null : 'لا توجد محاولة جارية لهذا الاختبار.');
@@ -180,19 +186,29 @@ class StudentExamController extends Controller
     }
 
     /** Show the result of the submitted attempt. */
-    public function result(Exam $exam): View|RedirectResponse
+    public function result(Request $request, Exam $exam): View|RedirectResponse
     {
-        $attempt = $this->studentAttempts($exam)->whereNotNull('submitted_at')
-            ->with(['answers.question.sourceBankQuestion.passage', 'exam.subject'])
-            ->latest('submitted_at')->first();
+        $history = $this->studentAttempts($exam)->orderBy('attempt_number')->get()
+            ->reject(fn (StudentExam $row) => $row->status === 'not_started' && ! $row->submitted_at);
+        $submitted = $history->whereNotNull('submitted_at')
+            ->sortByDesc(fn (StudentExam $row) => [$row->submitted_at->timestamp, $row->attempt_number]);
 
-        if (! $attempt) {
+        if ($submitted->isEmpty()) {
             return redirect()->route('student.exams.show', $exam);
         }
 
+        $attempt = $request->filled('attempt')
+            ? $submitted->firstWhere('attempt_number', $request->integer('attempt'))
+            : $submitted->first();
+        abort_unless($attempt, 404);
+        $attempt->load('answers.question.sourceBankQuestion.passage');
         $student = auth()->user();
+        $canTake = $exam->canTake($student->id);
+        $hideReview = $canTake || $history->whereNull('submitted_at')->where('status', 'in_progress')
+            ->contains(fn (StudentExam $open) => $this->closedReason($exam, $open) === null);
+        $counted = StudentExam::counted($history)->first();
 
-        return view('student.exam-result', compact('exam', 'attempt', 'student'));
+        return view('student.exam-result', compact('exam', 'attempt', 'student', 'history', 'canTake', 'hideReview', 'counted'));
     }
 
     /** Checks access, then closes the student's overdue attempt before anything else looks at it. */
@@ -242,14 +258,20 @@ class StudentExamController extends Controller
     }
 
     /** Why the exam cannot be taken now, or null. A timed attempt ends by its own deadline, not here. */
-    private function closedReason(Exam $exam, ?StudentExam $attempt): ?string
+    private function closedReason(Exam $exam, ?StudentExam $attempt, bool $ownDeadline = true): ?string
     {
         if (! $exam->is_published || $exam->status === 'cancelled') {
             return 'هذا الاختبار غير متاح حالياً.';
         }
+        if ($exam->end_time && now()->gt($exam->end_time) && (! $ownDeadline || $attempt?->deadline() === null)) {
+            return 'انتهى وقت هذا الاختبار.';
+        }
+        // Only new attempts depend on the status: the teacher ending the exam does not stop an open one.
+        if ($attempt || in_array($exam->status, ['scheduled', 'active'], true)) {
+            return null;
+        }
 
-        return $exam->end_time && now()->gt($exam->end_time) && $attempt?->deadline() === null
-            ? 'انتهى وقت هذا الاختبار.' : null;
+        return $exam->status === 'completed' ? 'أنهى المعلم هذا الاختبار.' : 'هذا الاختبار غير متاح حالياً.';
     }
 
     private function exitDetails(Request $request): array

@@ -78,12 +78,11 @@ class StudentController extends Controller
         }
 
         // Recent exam results — submitted attempts only
-        $recentExamResults = $student->studentExams()
+        $recentExamResults = StudentExam::counted($student->studentExams()
             ->whereNotNull('submitted_at')
             ->with(['exam.subject'])
             ->latest()
-            ->limit(5)
-            ->get();
+            ->get())->take(5);
 
         return view('student.dashboard', compact(
             'student',
@@ -215,9 +214,7 @@ class StudentController extends Controller
         $upcomingExams = collect();
         $completedExams = collect();
 
-        // Class IDs already submitted by this student keyed by exam id, so the
-        // view can tell which available exams still need to be taken.
-        $submittedExamIds = collect();
+        $openExamIds = collect();
 
         if ($selectedYear) {
             // Resolve the student's class from both enrollment sources
@@ -243,24 +240,21 @@ class StudentController extends Controller
                     ->orderBy('start_time')
                     ->get();
 
-                // IDs the student already submitted (hide their "enter" action).
-                $submittedExamIds = $student->studentExams()
-                    ->whereNotNull('submitted_at')
+                $openExamIds = $student->studentExams()->whereNull('submitted_at')->where('status', 'in_progress')
                     ->pluck('exam_id');
 
-                // Completed exams with results — submitted attempts.
-                $completedExams = $student->studentExams()
+                $completedExams = StudentExam::counted($student->studentExams()
                     ->whereHas('exam', function ($q) use ($selectedYear, $classIds) {
                         $q->where('academic_year_id', $selectedYear->id)
                             ->whereIn('class_id', $classIds);
                     })
                     ->whereNotNull('submitted_at')
                     ->with(['exam.subject'])
-                    ->get();
+                    ->get());
             }
         }
 
-        return view('student.exams', compact('student', 'academicYears', 'selectedYear', 'upcomingExams', 'completedExams', 'submittedExamIds'));
+        return view('student.exams', compact('student', 'academicYears', 'selectedYear', 'upcomingExams', 'completedExams', 'openExamIds'));
     }
 
     /**
@@ -395,6 +389,7 @@ class StudentController extends Controller
 
         $exams = collect();
         $resultsByExam = collect();
+        $openExamIds = collect();
 
         if (! empty($classIds)) {
             $exams = Exam::visibleToStudent($student->id)->whereIn('class_id', $classIds)
@@ -404,15 +399,15 @@ class StudentController extends Controller
                 ->orderBy('start_time')
                 ->get();
 
-            // Student's submitted attempts keyed by exam_id
-            $resultsByExam = $student->studentExams()
+            $openExamIds = $student->studentExams()->whereNull('submitted_at')->where('status', 'in_progress')
+                ->whereIn('exam_id', $exams->modelKeys())->pluck('exam_id');
+            $resultsByExam = StudentExam::counted($student->studentExams()
                 ->whereNotNull('submitted_at')
                 ->whereIn('exam_id', $exams->pluck('id'))
-                ->get()
-                ->keyBy('exam_id');
+                ->get())->keyBy('exam_id');
         }
 
-        return view('student.reports.exam-schedule', compact('exams', 'resultsByExam', 'academicYear'));
+        return view('student.reports.exam-schedule', compact('exams', 'resultsByExam', 'academicYear', 'student', 'openExamIds'));
     }
 
     /**
@@ -480,12 +475,11 @@ class StudentController extends Controller
         $topGrades = $grades->sortByDesc('total')->take(5);
 
         // Recent submitted exam results
-        $examResults = $student->studentExams()
+        $examResults = StudentExam::counted($student->studentExams()
             ->whereNotNull('submitted_at')
             ->with(['exam.subject'])
             ->latest('submitted_at')
-            ->take(10)
-            ->get();
+            ->get())->take(10);
 
         // Attendance rate for current year
         $allAttendances = $student->attendances()
