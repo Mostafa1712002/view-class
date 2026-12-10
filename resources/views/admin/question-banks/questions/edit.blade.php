@@ -11,7 +11,7 @@
             <ol class="breadcrumb">
                 <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">@lang('questions.breadcrumb.home')</a></li>
                 <li class="breadcrumb-item"><a href="{{ route('admin.question-banks.index') }}">@lang('questions.breadcrumb.banks')</a></li>
-                <li class="breadcrumb-item"><a href="{{ route('admin.question-banks.questions.index', $bank->id) }}">{{ $bank->name_ar }}</a></li>
+                <li class="breadcrumb-item"><a href="{{ $listUrl }}">{{ $bank->name_ar }}</a></li>
                 <li class="breadcrumb-item active">@lang('questions.edit_title')</li>
             </ol>
         </div>

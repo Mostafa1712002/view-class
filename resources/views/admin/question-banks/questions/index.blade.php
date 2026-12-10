@@ -211,6 +211,7 @@
     <div class="card mb-2">
         <div class="card-body py-2">
             <form action="{{ route('admin.question-banks.questions.index', $bank->id) }}" method="GET" class="q-filters">
+                @includeWhen($plusProblem, 'admin.question-banks.questions._plus-problem')
                 <div class="form-row align-items-end">
                     {{-- Text search --}}
                     <div class="col-xl-3 col-md-4 col-6 mb-2">
@@ -426,17 +427,17 @@
                                 </button>
                                 @if(! auth()->user()?->isTeacher() && $canModify($q))
                                 <a class="btn btn-sm btn-outline-secondary"
-                                   href="{{ route('admin.question-banks.questions.edit', [$bank->id, $q->id]) }}"
+                                   href="{{ route('admin.question-banks.questions.edit', [$bank->id, $q->id, 'list' => request()->query()]) }}"
                                    title="@lang('questions.view_actions.edit')">
                                     <x-svg-icon name="pencil-square" :size="16" />
                                 </a>
-                                <form action="{{ route('admin.question-banks.questions.duplicate', [$bank->id, $q->id]) }}" method="POST" class="d-inline">
+                                <form action="{{ route('admin.question-banks.questions.duplicate', [$bank->id, $q->id, 'list' => request()->query()]) }}" method="POST" class="d-inline">
                                     @csrf
                                     <button type="submit" class="btn btn-sm btn-outline-primary" title="@lang('questions.view_actions.duplicate')">
                                         <x-svg-icon name="files" :size="16" />
                                     </button>
                                 </form>
-                                <form action="{{ route('admin.question-banks.questions.destroy', [$bank->id, $q->id]) }}" method="POST" class="d-inline js-delete-form">
+                                <form action="{{ route('admin.question-banks.questions.destroy', [$bank->id, $q->id, 'list' => request()->query()]) }}" method="POST" class="d-inline js-delete-form">
                                     @csrf @method('DELETE')
                                     <button type="button" class="btn btn-sm btn-outline-danger js-delete-btn" title="@lang('questions.view_actions.delete')"
                                             data-confirm="@lang('questions.confirm.delete')">

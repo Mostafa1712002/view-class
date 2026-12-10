@@ -15,6 +15,7 @@ use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use App\Support\FixedTermWeek;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator as Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -475,39 +476,99 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
     public function awwalPlusQuestionCounts(): array
     {
         $counts = ['status' => [], 'reason' => [], 'issue' => []];
-        DB::table('awwal_plus_questions')->select('id', 'status', 'reason', 'issues')
-            ->eachById(function ($link) use (&$counts) {
-                $counts['status'][$link->status] = ($counts['status'][$link->status] ?? 0) + 1;
-                if ($link->status === 'excluded' && $link->reason !== null) {
-                    $counts['reason'][$link->reason] = ($counts['reason'][$link->reason] ?? 0) + 1;
-                }
-                foreach (array_unique(json_decode($link->issues ?? '[]', true) ?? []) as $issue) {
-                    $counts['issue'][$issue] = ($counts['issue'][$issue] ?? 0) + 1;
-                }
-            });
+        $groups = DB::table('awwal_plus_questions')->groupBy('status', 'reason', 'issues')
+            ->selectRaw('status, reason, issues, COUNT(*) as questions')->get();
+        foreach ($groups as $group) {
+            $counts['status'][$group->status] = ($counts['status'][$group->status] ?? 0) + $group->questions;
+            if ($group->status === 'excluded' && $group->reason !== null) {
+                $counts['reason'][$group->reason] = ($counts['reason'][$group->reason] ?? 0) + $group->questions;
+            }
+            foreach ($this->decodeIssues($group->issues) as $issue) {
+                $counts['issue'][$issue] = ($counts['issue'][$issue] ?? 0) + $group->questions;
+            }
+        }
 
         return $counts;
     }
 
-    public function paginateAwwalPlusQuestions(array $filters): LengthAwarePaginator
+    /** The one definition behind the report's row counts and the bank page's filtered list. */
+    public function awwalPlusProblemQuestions(?string $issue, ?string $status): Builder
     {
-        $links = DB::table('awwal_plus_questions')
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-            ->when($filters['reason'] ?? null, fn ($query, $reason) => $query->where('status', 'excluded')->where('reason', $reason))
-            ->when($filters['issue'] ?? null, fn ($query, $issue) => $query->whereJsonContains('issues', $issue))
-            ->orderBy('plus_id')->paginate(50, ['plus_id', 'status', 'reason', 'issues', 'synced_at'])
-            ->withQueryString();
-        $copies = BankQuestion::withTrashed()->with('bank:id,name_ar,name_en')
-            ->where('external_platform', QuestionBank::SOURCE_AWWAL_PLUS)
-            ->whereIn('external_id', $links->pluck('plus_id')->map(fn ($id) => (string) $id))
-            ->get(['id', 'question_bank_id', 'external_id'])->groupBy('external_id');
+        $status ??= 'linked';
 
-        return $links->through(function ($link) use ($copies) {
-            $link->issues = json_decode($link->issues ?? '[]', true) ?? [];
-            $link->copies = $copies->get($link->plus_id, collect());
+        return BankQuestion::query()->whereHas('bank')
+            ->join('awwal_plus_questions as plus_links', fn ($join) => $join
+                ->on('plus_links.plus_id', '=', DB::raw('CAST(bank_questions.external_id AS UNSIGNED)'))
+                ->where('bank_questions.external_platform', QuestionBank::SOURCE_AWWAL_PLUS))
+            ->where('plus_links.status', $status)
+            // A linked question's archived copies are not the ones to correct.
+            ->when($status === 'linked', fn (Builder $copies) => $copies->where(fn (Builder $copy) => $copy
+                ->whereNull('bank_questions.sync_status')
+                ->orWhereNotIn('bank_questions.sync_status', ['moved', 'deleted_here', 'deleted_in_plus'])))
+            ->when($issue, fn (Builder $copies) => $copies->whereJsonContains('plus_links.issues', $issue));
+    }
 
-            return $link;
-        });
+    /** One row per bank and problem, then the questions that have no copy in any bank. */
+    public function paginateAwwalPlusProblems(array $filters): LengthAwarePaginator
+    {
+        $issue = $filters['issue'] ?? null;
+        $reason = $filters['reason'] ?? null;
+        $status = $filters['status'] ?? null;
+        $excluded = in_array($status, [null, 'excluded'], true);
+
+        $rows = [];
+        if ($reason === null && $status !== 'excluded') {
+            $linked = in_array($status, [null, 'linked'], true);
+            $groups = $this->awwalPlusProblemQuestions($issue, $status)
+                ->when($linked, fn (Builder $copies) => $copies->whereNotNull('plus_links.issues'))
+                ->groupBy('bank_questions.question_bank_id', 'plus_links.issues')
+                ->toBase()->selectRaw('bank_questions.question_bank_id as bank_id, plus_links.issues, COUNT(*) as questions, MAX(plus_links.synced_at) as synced_at')
+                ->get();
+            foreach ($groups as $group) {
+                $problems = match (true) {
+                    $issue !== null => [$issue],
+                    $linked => $this->decodeIssues($group->issues),
+                    default => [null],
+                };
+                foreach ($problems as $problem) {
+                    $row = $rows[$group->bank_id.$problem] ??= (object) [
+                        'bank_id' => $group->bank_id, 'issue' => $problem, 'status' => $linked ? null : $status,
+                        'questions' => 0, 'synced_at' => null,
+                    ];
+                    $row->questions += $group->questions;
+                    $row->synced_at = max($row->synced_at, $group->synced_at);
+                }
+            }
+        }
+        $banks = QuestionBank::with('term:id,name')->findMany(array_column($rows, 'bank_id'))->keyBy('id');
+        $rows = collect($rows)->each(fn ($row) => $row->bank = $banks[$row->bank_id])->sortBy([
+            fn ($a, $b) => $a->bank->display_name <=> $b->bank->display_name,
+            fn ($a, $b) => ($a->bank->grade_level ?? 99) <=> ($b->bank->grade_level ?? 99),
+            fn ($a, $b) => [$a->bank->term_number, $a->bank_id] <=> [$b->bank->term_number, $b->bank_id],
+            fn ($a, $b) => $b->questions <=> $a->questions,
+        ])->values();
+
+        if ($status !== 'linked') {
+            $missing = DB::table('awwal_plus_questions')->where('status', $status ?? 'excluded')
+                ->when($reason, fn ($links) => $excluded ? $links->where('reason', $reason) : $links->whereRaw('1 = 0'))
+                ->when($issue, fn ($links) => $links->whereJsonContains('issues', $issue))
+                ->when(! $excluded, fn ($links) => $links->whereNotIn('plus_id', $this->awwalPlusProblemQuestions($issue, $status)->select('plus_links.plus_id')))
+                ->when($excluded, fn ($links) => $links->addSelect('reason')->groupBy('reason'))
+                ->groupBy('status')->orderByDesc('questions')
+                ->addSelect('status')->selectRaw('COUNT(*) as questions, MAX(synced_at) as synced_at')->get();
+            $rows = $rows->concat($missing);
+        }
+
+        $page = Paginator::resolveCurrentPage();
+        $shown = $rows->forPage($page, 50)->values();
+        $banks->only($shown->pluck('bank_id')->filter()->all())->loadCount('questions');
+
+        return (new Paginator($shown, $rows->count(), 50, $page, ['path' => Paginator::resolveCurrentPath()]))->withQueryString();
+    }
+
+    private function decodeIssues(?string $issues): array
+    {
+        return array_unique(json_decode($issues ?? '[]', true) ?? []);
     }
 
     public function settingsSchools(): Collection

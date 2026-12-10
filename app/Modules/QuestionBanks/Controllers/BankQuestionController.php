@@ -48,7 +48,7 @@ class BankQuestionController extends Controller
                 'answers as has_answer_images' => fn ($answers) => $answers->whereNotNull('answer_image'),
             ]))
             ->when(! FixedTermWeek::enabled(), fn ($query) => $query->with('week'))
-            ->latest();
+            ->latest()->latest('id');
 
         // Legacy text search (body_ar / body_en)
         if ($q = $request->get('q')) {
@@ -71,6 +71,12 @@ class BankQuestionController extends Controller
         // Status filter
         if ($status = $request->get('status')) {
             $query->where('status', $status);
+        }
+
+        // Problem picked in the Al Awwal Plus report
+        if ($plusProblem = $this->plusProblem($request)) {
+            $query->whereIn('id', $this->banks->awwalPlusProblemQuestions(...$plusProblem)
+                ->where('bank_questions.question_bank_id', $bank->id)->select('bank_questions.id'));
         }
 
         $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
@@ -109,6 +115,10 @@ class BankQuestionController extends Controller
         }
 
         $questions = $query->paginate(25)->withQueryString();
+        if ($questions->currentPage() > $questions->lastPage()) {
+            // Correcting the last question of a filtered page leaves that page empty.
+            $questions = $query->paginate(25, page: $questions->lastPage())->withQueryString();
+        }
         $creators = User::query()
             ->whereIn('id', $bank->questions()->select('created_by')->distinct())
             ->orderBy('name')
@@ -137,7 +147,7 @@ class BankQuestionController extends Controller
         $canWrite = $access->canWriteBank($user, $bank, $schoolId);
         $canModify = fn (BankQuestion $question) => $access->canModifyQuestion($user, $question, $bank, $schoolId);
 
-        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'weekField', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify', 'showPlusStatus'));
+        return view('admin.question-banks.questions.index', compact('bank', 'questions', 'weeks', 'skills', 'weekField', 'creators', 'typeCounts', 'promotionTargets', 'canWrite', 'canModify', 'showPlusStatus', 'plusProblem'));
     }
 
     public function create(Request $request, int $bankId): View
@@ -156,7 +166,7 @@ class BankQuestionController extends Controller
             'status' => 'approved',
         ]);
 
-        return view('admin.question-banks.questions.create', ['bank' => $bank, 'question' => $question] + $this->classification($bank, $question));
+        return view('admin.question-banks.questions.create', ['bank' => $bank, 'question' => $question, 'listUrl' => $this->listUrl($bank)] + $this->classification($bank, $question));
     }
 
     public function store(Request $request, int $bankId): RedirectResponse
@@ -213,7 +223,7 @@ class BankQuestionController extends Controller
         $question = $bank->questions()->whereKey($questionId)->firstOrFail();
         $this->authorizeQuestionModification($question, $bank);
 
-        return view('admin.question-banks.questions.edit', ['bank' => $bank, 'question' => $question] + $this->classification($bank, $question));
+        return view('admin.question-banks.questions.edit', ['bank' => $bank, 'question' => $question, 'listUrl' => $this->listUrl($bank)] + $this->classification($bank, $question));
     }
 
     public function update(Request $request, int $bankId, int $questionId): RedirectResponse
@@ -227,8 +237,7 @@ class BankQuestionController extends Controller
         if ($question->status === BankQuestion::STATUS_APPROVED) {
             $user = auth()->user();
             if (! ($user->isSuperAdmin() || $user->isSchoolAdmin())) {
-                return redirect()
-                    ->route('admin.question-banks.questions.index', $bank->id)
+                return redirect($this->listUrl($bank))
                     ->with('error', __('exam_bank.guard_approved_edit_blocked'));
             }
         }
@@ -247,8 +256,7 @@ class BankQuestionController extends Controller
             ->exists();
 
         if ($usedInPublishedExam && ! auth()->user()->isSuperAdmin()) {
-            return redirect()
-                ->route('admin.question-banks.questions.index', $bank->id)
+            return redirect($this->listUrl($bank))
                 ->with('error', __('exam_bank.guard_used_published_edit_blocked'));
         }
 
@@ -294,10 +302,31 @@ class BankQuestionController extends Controller
         return $this->questionRedirect($bank, $question, 'success', 'questions.flash.deleted');
     }
 
+    /** @return array{issue: ?string, status: ?string}|null */
+    private function plusProblem(Request $request): ?array
+    {
+        if (! config('awwal_plus.sync')) {
+            return null;
+        }
+        $problem = [];
+        foreach (['issue', 'status'] as $field) {
+            $value = $request->query('plus_'.$field);
+            $problem[$field] = is_string($value) && isset(__('question_banks.awwal_plus_sync.labels.'.$field)[$value]) ? $value : null;
+        }
+
+        return array_filter($problem) ? $problem : null;
+    }
+
+    /** The bank's question list with the filters and page the user came from («list» in the URL). */
+    private function listUrl(QuestionBank $bank): string
+    {
+        return route('admin.question-banks.questions.index', ['bankId' => $bank->id]
+            + array_filter((array) request()->query('list'), is_string(...)));
+    }
+
     private function questionRedirect(QuestionBank $bank, BankQuestion $question, string $flash, string $message): RedirectResponse
     {
-        $response = redirect()
-            ->route('admin.question-banks.questions.index', $bank->id)
+        $response = redirect($this->listUrl($bank))
             ->with($flash, __($message));
         if (config('awwal_plus.sync') && $bank->isKeyedToAwwalPlus() && ($warning = AwwalPlusQuestionSync::localWarning($question->id))) {
             $response->with('warning', $warning);
@@ -325,7 +354,7 @@ class BankQuestionController extends Controller
         $copy->save();
 
         return redirect()
-            ->route('admin.question-banks.questions.edit', [$bank->id, $copy->id])
+            ->route('admin.question-banks.questions.edit', [$bank->id, $copy->id, 'list' => request()->query('list')])
             ->with('success', __('questions.flash.duplicated'));
     }
 

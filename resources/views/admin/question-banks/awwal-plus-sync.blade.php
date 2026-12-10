@@ -2,6 +2,20 @@
 
 @section('title', __('question_banks.awwal_plus_sync.title'))
 
+@push('styles')
+<style>
+    /* Phones: one card per line, so the view button needs no sideways scrolling. */
+    @media (max-width: 767.98px) {
+        .plus-problems thead { display: none; }
+        .plus-problems, .plus-problems tbody, .plus-problems tr { display: block; }
+        .plus-problems tr { padding: .75rem 0; border-bottom: 1px solid #e2e8f0; }
+        .plus-problems td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .25rem 1rem; border: 0; }
+        .plus-problems td[data-label]::before { content: attr(data-label); color: #64748b; font-size: 13px; white-space: nowrap; }
+        .plus-problems td > .cell { text-align: end; }
+    }
+</style>
+@endpush
+
 @section('content')
 <div class="content-header row">
     <div class="content-header-left col-md-8 mb-2">
@@ -77,48 +91,58 @@
                 </div>
             </form>
         </div>
+        <p class="small text-muted px-3 mb-2">@lang('question_banks.awwal_plus_sync.groups_note')</p>
         <div class="table-responsive">
-            <table class="table table-hover mb-0">
+            <table class="table table-hover mb-0 plus-problems">
                 <thead class="thead-light">
                     <tr>
-                        @foreach(['plus_id', 'fields.status', 'reason', 'fields.issue', 'copies', 'synced_at'] as $column)
+                        @foreach(['subject', 'grade', 'term', 'problem', 'questions', 'synced_at', 'view'] as $column)
                             <th scope="col">@lang('question_banks.awwal_plus_sync.'.$column)</th>
                         @endforeach
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse($links as $link)
+                    @forelse($rows as $row)
+                        @php
+                            $bank = $row->bank ?? null;
+                            $problem = $labels['issue'][$row->issue ?? ''] ?? implode(': ', array_filter([
+                                $labels['status'][$row->status] ?? $row->status,
+                                isset($row->reason) ? $labels['reason'][$row->reason] ?? $row->reason : null,
+                            ]));
+                        @endphp
                         <tr>
-                            <td>{{ $link->plus_id }}</td>
-                            <td>{{ $labels['status'][$link->status] ?? $link->status }}</td>
-                            <td>{{ $labels['reason'][$link->reason] ?? $link->reason ?? '—' }}</td>
-                            <td>
-                                @forelse($link->issues as $issue)
-                                    <span class="badge badge-secondary">{{ $labels['issue'][$issue] ?? $issue }}</span>
-                                @empty
-                                    —
-                                @endforelse
+                            @if($bank)
+                                <td data-label="@lang('question_banks.awwal_plus_sync.subject')"><span class="cell">{{ $bank->display_name }}</span></td>
+                                <td data-label="@lang('question_banks.awwal_plus_sync.grade')"><span class="cell">{{ __('question_banks.grades')[$bank->grade_level] ?? __('question_banks.grade_any') }}</span></td>
+                                <td data-label="@lang('question_banks.awwal_plus_sync.term')"><span class="cell">{{ $bank->termLabel() ?? __('question_banks.grade_any') }}</span></td>
+                            @else
+                                <td colspan="3" class="text-muted">@lang('question_banks.awwal_plus_sync.not_in_banks')</td>
+                            @endif
+                            <td data-label="@lang('question_banks.awwal_plus_sync.problem')"><span class="cell">{{ $problem }}</span></td>
+                            <td data-label="@lang('question_banks.awwal_plus_sync.questions')">
+                                <span class="cell"><strong>{{ $row->questions }}</strong>
+                                @if($bank)
+                                    <small class="text-muted text-nowrap">{{ __('question_banks.awwal_plus_sync.of_total', ['total' => $bank->questions_count]) }}</small>
+                                @endif
+                                </span>
                             </td>
+                            <td class="text-nowrap" data-label="@lang('question_banks.awwal_plus_sync.synced_at')">{{ $row->synced_at ?? '—' }}</td>
                             <td>
-                                @forelse($link->copies as $copy)
-                                    @if($copy->bank)
-                                        <a class="d-block" href="{{ route('admin.question-banks.questions.index', $copy->bank) }}">{{ $copy->bank->display_name }}</a>
-                                    @else
-                                        <span class="d-block">#{{ $copy->id }}</span>
-                                    @endif
-                                @empty
-                                    —
-                                @endforelse
+                                @if($bank)
+                                    <a class="btn btn-sm btn-outline-primary" aria-label="{{ __('question_banks.awwal_plus_sync.view') }}: {{ $bank->display_name }} - {{ $problem }}"
+                                       href="{{ route('admin.question-banks.questions.index', ['bankId' => $bank->id, 'plus_issue' => $row->issue, 'plus_status' => $row->status]) }}">@lang('question_banks.awwal_plus_sync.view')</a>
+                                @else
+                                    <small class="text-muted">@lang('question_banks.awwal_plus_sync.nothing_to_view')</small>
+                                @endif
                             </td>
-                            <td>{{ $link->synced_at ?? '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="text-center text-muted">@lang('question_banks.awwal_plus_sync.empty')</td></tr>
+                        <tr><td colspan="7" class="text-center text-muted">@lang('question_banks.awwal_plus_sync.empty')</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
-        <div class="card-footer">{{ $links->links() }}</div>
+        <div class="card-footer">{{ $rows->links() }}</div>
     </div>
 </div>
 @endsection

@@ -28,7 +28,9 @@ interface QuestionBankRepository
 
     public function awwalPlusQuestionCounts(): array;
 
-    public function paginateAwwalPlusQuestions(array $filters): LengthAwarePaginator;
+    public function awwalPlusProblemQuestions(?string $issue, ?string $status): Builder;
+
+    public function paginateAwwalPlusProblems(array $filters): LengthAwarePaginator;
 
     public function create(array $payload, array $subjectIds, array $memberRoles, array $schoolIds = []): QuestionBank;
 

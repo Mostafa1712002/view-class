@@ -186,23 +186,134 @@ class AwwalPlusQuestionUiTest extends TestCase
         $this->get(route(self::BANKS.'index', ['tab' => 'owner']))->assertOk()->assertDontSee($url);
 
         $this->signIn();
-        $this->get($url)->assertOk()->assertSee(route(self::BANKS.'questions.index', $bank))
+        $viewLink = route(self::BANKS.'questions.index', ['bankId' => $bank->id, 'plus_issue' => 'week_out_of_range']);
+        $this->get($url)->assertOk()->assertSee($viewLink)
             ->assertViewHas('counts', fn ($counts) => $counts['status']['linked'] === 51
-                && $counts['reason']['passage'] === 1 && $counts['issue']['week_out_of_range'] === 1)
-            ->assertViewHas('links', fn ($links) => $links->count() === 50 && $links->total() === 53);
-        $this->get(route($route, ['page' => 2]))->assertOk()->assertViewHas('links', fn ($links) => $links->count() === 3);
+                && $counts['reason']['passage'] === 1 && $counts['issue']['week_out_of_range'] === 1);
         foreach ([
-            [['status' => 'excluded'], [500, 501]],
-            [['reason' => 'passage'], [500]],
-            [['issue' => 'week_out_of_range'], [$id]],
+            [[], [$bank->id.':week_out_of_range', 'passage', 'special_subject']],
+            [['status' => '', 'reason' => '', 'issue' => ''], [$bank->id.':week_out_of_range', 'passage', 'special_subject']],
+            [['status' => 'linked'], [$bank->id.':week_out_of_range']],
+            [['status' => 'excluded'], ['passage', 'special_subject']],
+            [['reason' => 'passage'], ['passage']],
+            [['issue' => 'week_out_of_range'], [$bank->id.':week_out_of_range']],
             [['status' => 'linked', 'issue' => 'image_missing'], []],
+            [['status' => 'linked', 'reason' => 'passage'], []],
+            [['status' => 'failed'], []],
         ] as [$filters, $expected]) {
-            $this->get(route($route, $filters))->assertOk()
-                ->assertViewHas('links', fn ($links) => $links->pluck('plus_id')->all() === $expected);
+            $this->get(route($route, $filters))->assertOk()->assertViewHas('rows', fn ($rows) => $rows
+                ->map(fn ($row) => isset($row->bank) ? $row->bank->id.':'.$row->issue : $row->reason)->sort()->values()->all() === $expected);
         }
+        $this->get(route($route, ['status' => 'excluded']))->assertOk()->assertSee('مستبعد: مادة ضمن برنامج خاص')
+            ->assertSee(__(self::LABELS.'nothing_to_view', [], 'ar'))->assertDontSee('plus_status=excluded');
         $this->get(route(self::BANKS.'awwal-plus-settings'))->assertOk()->assertSee($url);
         $this->get(route(self::BANKS.'index', ['tab' => 'owner']))->assertOk()->assertSee($url);
         $this->get(route(self::BANKS.'index'))->assertOk()->assertDontSee($url);
+    }
+
+    public function test_each_report_row_counts_exactly_the_questions_its_bank_page_lists(): void
+    {
+        $this->signIn();
+        $issues = array_keys(__(self::LABELS.'labels.issue', [], 'ar'));
+        $banks = [$this->bank(), $this->bank(attributes: ['external_id' => 's999-g3-t2', 'grade_level' => 3, 'term_number' => 2])];
+        $plusId = 0;
+        $add = function (QuestionBank $bank, array $issues, string $status = 'linked', array $copy = []) use (&$plusId) {
+            DB::table('awwal_plus_questions')->insert(['plus_id' => ++$plusId, 'status' => $status,
+                'issues' => $issues ? json_encode($issues) : null, 'synced_at' => '2026-12-09 10:00:'.sprintf('%02d', $plusId % 60)]);
+
+            return AwwalPlusQuestionSync::muted(fn () => $bank->questions()->forceCreate($copy + [
+                'question_bank_id' => $bank->id, 'type' => 'mcq', 'status' => 'approved', 'body_ar' => 'Question '.$plusId, 'sync_status' => 'linked',
+                'external_platform' => 'awwal_plus', 'external_id' => (string) $plusId,
+            ]));
+        };
+        foreach ($issues as $index => $issue) {
+            foreach (range(0, $index) as $ignored) {
+                $add($banks[0], [$issue]);
+            }
+            $add($banks[1], [$issue, $issues[($index + 1) % count($issues)]]);
+        }
+        $add($banks[0], []);
+        // Archived after a move, deleted here, and a manual question: none of them carries the problem.
+        $add($banks[0], [$issues[0]], copy: ['sync_status' => 'moved', 'status' => 'archived']);
+        $add($banks[0], [$issues[0]])->deleteQuietly();
+        $banks[0]->questions()->forceCreate(['question_bank_id' => $banks[0]->id, 'type' => 'essay', 'status' => 'draft', 'body_ar' => 'Manual']);
+        foreach (['kept_in_plus', 'deleted_here', 'deleted_in_plus', 'pending_delete', 'failed'] as $status) {
+            $add($banks[1], [$issues[0]], $status, ['sync_status' => $status, 'status' => 'archived']);
+            $add($banks[1], [], $status)->deleteQuietly();
+        }
+
+        $seen = [];
+        foreach ([[], ...array_map(fn ($status) => ['status' => $status], ['linked', 'kept_in_plus', 'deleted_here', 'deleted_in_plus', 'pending_delete', 'failed']),
+            ['status' => 'failed', 'issue' => $issues[0]]] as $filters) {
+            $rows = $this->get(route(self::BANKS.'awwal-plus-sync', $filters))->assertOk()->viewData('rows');
+            $this->assertNotEmpty($rows->items());
+            foreach ($rows as $row) {
+                if (! isset($row->bank)) {
+                    $this->assertSame([$filters['status'], 1], [$row->status, (int) $row->questions]);
+
+                    continue;
+                }
+                $page = $this->get(route(self::BANKS.'questions.index', ['bankId' => $row->bank->id, 'plus_issue' => $row->issue, 'plus_status' => $row->status]));
+                $page->assertOk()->assertSee(__(self::LABELS.'problem_filter', [], 'ar'));
+                $this->assertSame((int) $row->questions, $page->viewData('questions')->total(), json_encode([$filters, $row->bank->id, $row->issue]));
+                $this->assertSame($row->bank->questions()->count(), $row->bank->questions_count);
+                if ($filters === []) {
+                    $seen[$row->bank->id][$row->issue] = (int) $row->questions;
+                }
+            }
+        }
+        foreach ($issues as $index => $issue) {
+            $this->assertSame([$index + 1, 2], [$seen[$banks[0]->id][$issue], $seen[$banks[1]->id][$issue]]);
+        }
+        $this->get(route(self::BANKS.'awwal-plus-sync'))->assertSeeInOrder(['الثالث الابتدائي', 'غير محدد']);
+    }
+
+    public function test_a_corrected_question_leaves_the_report_and_the_filtered_list(): void
+    {
+        $this->signIn();
+        $this->question($this->readySubject()->external_id, ['week' => 40]);
+        $this->import();
+        $question = BankQuestion::sole();
+        $list = route(self::BANKS.'questions.index', ['bankId' => $question->question_bank_id, 'plus_issue' => 'week_out_of_range']);
+        $this->assertSame(1, $this->get($list)->viewData('questions')->total());
+
+        $question->update(['week_number' => 5]);
+
+        $this->assertSame('linked', $question->fresh()->sync_status);
+        $this->assertSame(0, $this->get($list)->viewData('questions')->total());
+        $this->assertCount(0, $this->get(route(self::BANKS.'awwal-plus-sync'))->viewData('rows'));
+    }
+
+    public function test_the_problem_filter_survives_filtering_paging_and_editing_and_can_be_cleared(): void
+    {
+        $this->signIn();
+        $bank = $this->bank();
+        foreach (range(1, 26) as $plusId) {
+            DB::table('awwal_plus_questions')->insert(['plus_id' => $plusId, 'status' => 'linked', 'issues' => '["no_correct"]']);
+            AwwalPlusQuestionSync::muted(fn () => $bank->questions()->forceCreate([
+                'question_bank_id' => $bank->id, 'type' => 'essay', 'status' => 'approved', 'body_ar' => 'Question', 'difficulty' => 1, 'points' => 1,
+                'external_platform' => 'awwal_plus', 'external_id' => (string) $plusId, 'sync_status' => 'linked',
+            ]));
+        }
+        $index = self::BANKS.'questions.index';
+        $list = ['plus_issue' => 'no_correct', 'q' => 'Quest', 'page' => '2'];
+        $page = $this->get(route($index, ['bankId' => $bank->id] + $list))->assertOk()
+            ->assertSee('name="plus_issue" value="no_correct"', false)->assertSee('لا توجد إجابة صحيحة')
+            ->assertSee(route($index, ['bankId' => $bank->id, 'q' => 'Quest']))
+            ->assertSee(route($index, ['bankId' => $bank->id, 'plus_issue' => 'no_correct', 'q' => 'Quest', 'page' => 1]));
+        $question = $page->viewData('questions')->sole();
+        $edit = route(self::BANKS.'questions.edit', [$bank->id, $question->id, 'list' => $list]);
+        $back = route($index, ['bankId' => $bank->id] + $list);
+        $page->assertSee($edit);
+        $this->get($edit)->assertOk()->assertSee($back)->assertSee(route(self::BANKS.'questions.update', [$bank->id, $question->id, 'list' => $list]));
+        AwwalPlusQuestionSync::muted(fn () => $this->delete(route(self::BANKS.'questions.destroy', [$bank->id, $question->id, 'list' => $list]))->assertRedirect($back));
+        // Page 2 is gone with its last question, so the last remaining page opens.
+        $this->assertCount(25, $this->get($back)->assertOk()->viewData('questions')->items());
+
+        $other = $this->bank(false);
+        $this->get(route($index, ['bankId' => $other->id, 'plus_issue' => 'bogus', 'list' => ['bankId' => 1]]))->assertOk()->assertDontSee(__(self::LABELS.'problem_filter', [], 'ar'));
+        config(['awwal_plus.sync' => false]);
+        $this->get(route($index, ['bankId' => $bank->id, 'plus_issue' => 'no_correct']))->assertOk()->assertDontSee(__(self::LABELS.'problem_filter', [], 'ar'));
     }
 
     public function test_sync_button_handles_busy_and_missing_import_and_runs_the_pull_after_import(): void

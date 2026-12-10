@@ -34,7 +34,7 @@ final class AwwalPlusQuestionSyncController extends Controller
             'labels' => $labels,
             'filters' => $filters,
             'counts' => $banks->awwalPlusQuestionCounts(),
-            'links' => $banks->paginateAwwalPlusQuestions($filters),
+            'rows' => $banks->paginateAwwalPlusProblems($filters),
             'lastRun' => $lastRun,
             'lastRunTime' => $lastRun['time'] ?? (isset($lastRun['imported']) ? $importedAt : ($summary['time'] ?? null)),
             'importedAt' => $importedAt,

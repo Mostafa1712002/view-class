@@ -49,7 +49,7 @@
 </style>
 @endpush
 
-<form action="{{ $isEdit ? route('admin.question-banks.questions.update', [$bank->id, $question->id]) : route('admin.question-banks.questions.store', $bank->id) }}"
+<form action="{{ $isEdit ? route('admin.question-banks.questions.update', [$bank->id, $question->id, 'list' => request()->query('list')]) : route('admin.question-banks.questions.store', $bank->id) }}"
       method="POST" class="q-form" data-rich-form>
     @csrf
     <input type="hidden" name="content_format" value="html">
@@ -226,7 +226,7 @@
     </div>
 
     <div class="actions-bar">
-        <a href="{{ route('admin.question-banks.questions.index', $bank->id) }}" class="btn btn-outline-secondary">
+        <a href="{{ $listUrl }}" class="btn btn-outline-secondary">
             @lang('questions.form.back')
         </a>
         <button type="reset" class="btn btn-outline-warning">@lang('questions.form.reset')</button>
