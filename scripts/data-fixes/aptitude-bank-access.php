@@ -34,6 +34,7 @@ foreach ($classes as $schoolId => $schoolClasses) {
             if (! $teacher = User::find($teacherId)) {
                 continue;
             }
+            $teacher->school_id = $schoolId; // in memory only: a teacher of two schools switches to this one
             auth()->setUser($teacher);
             $exam = (new Exam)->forceFill(['subject_id' => $subject->id, 'grade_level' => 12, 'term_number' => 1]);
             $exam->setRelation('subject', $subject)->setRelation('classRoom', $schoolClasses->first());
