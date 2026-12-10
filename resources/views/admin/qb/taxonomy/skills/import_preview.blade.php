@@ -15,25 +15,29 @@
     </ol></div>
 </div></div>
 <div class="content-body">
-    <div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center">
+    <div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center" style="gap:.5rem">
+        @if($subject)<strong>المادة: {{ $subject->name }}</strong>@endif
         <span class="badge badge-info">الإجمالي: {{ count($rows) }}</span>
         <span class="badge badge-success">صالح: {{ $valid }}</span>
         <span class="badge badge-danger">خاطئ: {{ $invalid }}</span>
         @if($valid > 0)
             <form method="POST" action="{{ route('admin.qb.skills.import.confirm', $batch->id) }}" class="ml-auto">
                 @csrf
-                <button class="btn btn-warning"><x-svg-icon name="check2-circle" :size="15" /> استيراد الصفوف الصالحة ({{ $valid }})</button>
+                <button class="btn btn-warning"><x-svg-icon name="check2-circle" :size="15" /> {{ $subject ? 'استيراد المهارات الصالحة' : 'استيراد الصفوف الصالحة' }} ({{ $skillCount }})</button>
             </form>
         @else
-            <span class="text-danger ml-auto">لا توجد صفوف صالحة للاستيراد.</span>
+            <span class="text-danger ml-auto">{{ $subject ? 'لا توجد سطور صالحة للاستيراد.' : 'لا توجد صفوف صالحة للاستيراد.' }}</span>
         @endif
         <a href="{{ route('admin.qb.skills.import.index') }}" class="btn btn-outline-secondary">إلغاء</a>
     </div></div>
+    @if($subject && $skillCount < $valid)
+        <p class="text-muted">السطور المتطابقة في الاسم والصف والفصل تُحفظ مهارةً واحدة بكل أسابيعها.</p>
+    @endif
 
     <div class="card"><div class="card-body p-0">
         <div class="table-responsive"><table class="table mb-0" style="font-size:13px;">
             <thead><tr>
-                <th>صف Excel</th><th>نتيجة الفحص</th><th>المهارة</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل</th><th>الأسبوع</th><th>الحالة</th><th>الأخطاء</th>
+                <th>{{ $subject ? 'السطر' : 'صف Excel' }}</th><th>نتيجة الفحص</th><th>المهارة</th>@unless($subject)<th>المادة</th>@endunless<th>الصف الدراسي</th><th>الفصل</th><th>الأسبوع</th>@unless($subject)<th>الحالة</th>@endunless<th>الأخطاء</th>
             </tr></thead>
             <tbody>
                 @foreach($rows as $r)
@@ -41,8 +45,8 @@
                         <td>{{ $r['rowNumber'] }}</td>
                         <td>@if(($r['status'] ?? '')==='valid')<span class="badge badge-success">صالح</span>@else<span class="badge badge-danger">خاطئ</span>@endif</td>
                         <td>{{ $r['raw']['skill_name'] ?? '' }}</td>
-                        <td>{{ $r['raw']['subject'] ?? '' }}</td>
-                        <td>{{ $r['raw']['grade'] ?? '' }}</td>
+                        @unless($subject)<td>{{ $r['raw']['subject'] ?? '' }}</td>@endunless
+                        <td>{{ $subject && $r['status'] === 'valid' ? __('question_banks.grades')[$r['payload']['grade_level']] : ($r['raw']['grade'] ?? '') }}</td>
                         @if($fixed && $r['status'] === 'valid')
                             <td>{{ \App\Support\FixedTermWeek::termLabel($r['payload']['term_number']) }}</td>
                             <td>{{ \App\Support\FixedTermWeek::weekLabel($r['payload']['week_number']) }}</td>
@@ -50,7 +54,7 @@
                             <td>{{ $r['raw']['semester'] ?? '' }}</td>
                             <td>{{ $r['raw']['week'] ?? '' }}</td>
                         @endif
-                        <td>{{ $r['raw']['status'] ?? '' }}</td>
+                        @unless($subject)<td>{{ $r['raw']['status'] ?? '' }}</td>@endunless
                         <td class="text-danger">{{ implode(' / ', $r['errors'] ?? []) }}</td>
                     </tr>
                 @endforeach

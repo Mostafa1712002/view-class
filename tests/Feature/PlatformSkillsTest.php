@@ -6,12 +6,14 @@ use App\Models\Permission;
 use App\Models\School;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Actions\Import\ParseSkillsExcel;
+use App\Modules\QuestionBankCore\Actions\Import\ReadySubjectSkillsExcel;
 use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\Concerns\BuildsAwwalPlusFixtures;
@@ -191,33 +193,85 @@ class PlatformSkillsTest extends TestCase
         $this->assertDatabaseEmpty('skills');
     }
 
-    public function test_skills_import_uses_ready_subjects_and_creates_single_pivot_rows(): void
+    public function test_skills_import_takes_the_subject_from_the_page_and_merges_the_weeks_of_a_skill(): void
     {
         $this->actingAs($this->createSuperAdmin());
-        $ready = Subject::factory()->create(['school_id' => null, 'name' => 'اللغة العربية', 'grade_levels' => [3]]);
-        Subject::factory()->create(['name' => $ready->name, 'grade_levels' => [4]]);
-        Subject::factory()->create(['name' => 'مادة محلية']);
-        $spreadsheet = new Spreadsheet;
-        $spreadsheet->getActiveSheet()->fromArray([
-            ParseSkillsExcel::COLUMNS,
-            ['مهارة مستوردة', $ready->name, 3, 1, 7, 'active'],
-            ['مهارة محلية', 'مادة محلية', 3, 1, 7, 'active'],
-            ['مهارة ناقصة', $ready->name, null, 1, null, 'active'],
-        ]);
-        ob_start();
-        (new Xlsx($spreadsheet))->save('php://output');
-        $file = UploadedFile::fake()->createWithContent('skills.xlsx', ob_get_clean());
-        $preview = $this->post(route(self::ROUTE.'import.preview'), ['file' => $file])->assertOk()
-            ->assertViewHas('batch', fn ($batch) => $batch->valid_rows === 1 && $batch->invalid_rows === 2);
-        $confirm = route(self::ROUTE.'import.confirm', $preview->viewData('batch')->id);
+        $ready = Subject::factory()->create(['school_id' => null, 'name' => 'اللغة العربية', 'grade_levels' => [3, 4]]);
+        $local = Subject::factory()->create(['name' => 'مادة محلية']);
+        $existing = Skill::create(['name' => 'مهارة مسجلة', 'subject_id' => $ready->id, 'term_number' => 1, 'grade_level' => 3, 'week_number' => 1]);
+        $existing->grades()->create(['grade_level' => 3]);
+        $rows = [
+            ['مهارة ممتدة', 3, 1, 8],
+            ['مهارة ممتدة', 3, 1, 7],
+            ['مهارة ممتدة', 3, 1, 8],      // repeated row
+            ['مهارة ممتدة', 4, 1, 7],      // another grade is another skill
+            ['مهارة ممتدة', '٣', '٢', '١٩'], // Arabic digits, another term
+            ['مُهارة مسجلة', 3, 1, 5],     // already saved
+            ['مهارة', 5, 1, 1],            // grade not linked to the subject
+            ['مهارة', 3, 3, 1],
+            ['مهارة', 3, 1, 20],
+            ['مهارة', 3, 1, '1,2'],
+            ['', 3, 1, 1],
+        ];
+        $preview = route(self::ROUTE.'import.preview');
+
+        $this->post($preview, ['file' => $this->skillsFile($rows)])->assertSessionHasErrors('subject_id');
+        $this->post($preview, ['file' => $this->skillsFile($rows), 'subject_id' => $local->id])->assertSessionHasErrors('subject_id');
+        $response = $this->post($preview, ['file' => $this->skillsFile($rows), 'subject_id' => $ready->id])->assertOk()
+            ->assertViewHas('skillCount', 3);
+        $this->assertSame(
+            ['valid', 'valid', 'invalid', 'valid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'invalid', 'invalid'],
+            array_column($response->viewData('rows'), 'status'),
+        );
+
+        $confirm = route(self::ROUTE.'import.confirm', $response->viewData('batch')->id);
         $this->post($confirm)->assertRedirect(route(self::ROUTE.'index'));
         $this->post($confirm)->assertSessionHasErrors('file');
+        $imported = Skill::whereKeyNot($existing->id)->orderBy('id')->get();
+        $this->assertSame([[3, 1, [7, 8]], [4, 1, [7]], [3, 2, [19]]], $imported->map(fn ($skill) => [
+            $skill->gradeLevels()[0], $skill->term_number, $skill->weekNumbers(),
+        ])->all());
+        $this->assertSame([$ready->id], $imported->pluck('subject_id')->unique()->all());
+        $this->assertSame(['active'], $imported->pluck('status')->unique()->all());
+    }
 
-        $skill = Skill::sole();
-        $this->assertNull($skill->school_id);
-        $this->assertSame($ready->id, $skill->subject_id);
-        $this->assertSame([7], $skill->weekNumbers());
-        $this->assertSame([3], $skill->gradeLevels());
+    public function test_skills_import_rejects_stale_previews_and_files_that_do_not_match_the_template(): void
+    {
+        $this->actingAs($this->createSuperAdmin());
+        $ready = Subject::factory()->create(['school_id' => null, 'grade_levels' => [3]]);
+        $preview = fn ($file) => $this->post(route(self::ROUTE.'import.preview'), ['file' => $file, 'subject_id' => $ready->id]);
+
+        $first = $preview($this->skillsFile([['مهارة', 3, 1, 1]]))->viewData('batch');
+        $second = $preview($this->skillsFile([['مهارة', 3, 1, 2]]))->viewData('batch');
+        $this->post(route(self::ROUTE.'import.confirm', $first->id))->assertSessionHasNoErrors();
+        $this->post(route(self::ROUTE.'import.confirm', $second->id))->assertSessionHasErrors('file');
+        $this->assertSame(1, Skill::count());
+
+        $preview($this->skillsFile([['مهارة', $ready->name, 3, 1, 1, 'active']], ParseSkillsExcel::COLUMNS))->assertSessionHasErrors('file');
+
+        $path = $this->get(route(self::ROUTE.'import.template'))->assertOk()->baseResponse->getFile()->getPathname();
+        $sheet = IOFactory::load($path)->getActiveSheet();
+        $this->assertSame(array_values(ReadySubjectSkillsExcel::COLUMNS), $sheet->rangeToArray('A1:D1')[0]);
+        $this->assertNull($sheet->getCell('A2')->getValue());
+        $preview(UploadedFile::fake()->createWithContent('empty.xlsx', file_get_contents($path)))->assertSessionHasErrors('file');
+        $sheet->fromArray(['مهارة من النموذج', 3, 2, 4], null, 'A2');
+        $preview($this->xlsx($sheet->getParent()))->assertOk()->assertViewHas('skillCount', 1)->assertViewHas('rows', fn ($rows) => count($rows) === 1);
+    }
+
+    private function skillsFile(array $rows, ?array $header = null): UploadedFile
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->fromArray([$header ?? array_values(ReadySubjectSkillsExcel::COLUMNS), ...$rows]);
+
+        return $this->xlsx($spreadsheet);
+    }
+
+    private function xlsx(Spreadsheet $spreadsheet): UploadedFile
+    {
+        ob_start();
+        (new Xlsx($spreadsheet))->save('php://output');
+
+        return UploadedFile::fake()->createWithContent('skills.xlsx', ob_get_clean());
     }
 
     public function test_classification_expands_weeks_and_matches_template_and_normalized_subject_name(): void

@@ -91,16 +91,16 @@
     </div>
     @if($platform)
         <fieldset class="mt-3">
-            <legend class="h6">الأسابيع الدراسية</legend>
-            <div class="form-row">
+            <legend class="skill-weeks-head">
+                الأسابيع الدراسية
+                <button type="button" id="skill-weeks-all" class="btn btn-sm">تحديد الكل</button>
+            </legend>
+            <div class="skill-weeks">
                 @foreach($weeks as $number => $label)
-                    <div class="col-6 col-sm-4 col-md-3 col-lg-2 mb-2">
-                        <div class="custom-control custom-checkbox">
-                            <input type="checkbox" name="weeks[]" value="{{ $number }}" id="skill-week-{{ $number }}"
-                                   class="custom-control-input" @checked(in_array($number, $selectedWeeks))>
-                            <label class="custom-control-label" for="skill-week-{{ $number }}">{{ $label }}</label>
-                        </div>
-                    </div>
+                    <label class="skill-week">
+                        <input type="checkbox" name="weeks[]" value="{{ $number }}" class="sr-only" @checked(in_array($number, $selectedWeeks))>
+                        <span>{{ $label }}</span>
+                    </label>
                 @endforeach
             </div>
         </fieldset>
@@ -112,11 +112,36 @@
 </div></div>
 
 @if($platform)
+    @push('styles')
+        <style>
+            .skill-weeks-head { display: flex; align-items: center; gap: .75rem; font: inherit; font-weight: 700; color: #14233a; }
+            #skill-weeks-all { border: 1px solid #cfa046; color: #14233a; }
+            #skill-weeks-all:hover, #skill-weeks-all:focus-visible { background: #cfa046; color: #fff; }
+            .skill-weeks { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .5rem; }
+            .skill-week { position: relative; margin: 0; cursor: pointer; }
+            .skill-week span { display: block; padding: .55rem .5rem; border: 1px solid #d9dee7; border-radius: .5rem; text-align: center; color: #14233a; }
+            .skill-week:hover span { border-color: #cfa046; }
+            .skill-week input:checked + span { background: linear-gradient(90deg, #14233a, #2a4266); border-color: #cfa046; color: #fff; }
+            .skill-week input:focus-visible + span { outline: 2px solid #cfa046; outline-offset: 2px; }
+        </style>
+    @endpush
     @push('scripts')
         <script>
             jQuery(function ($) {
                 var gradesBySubject = @json($subjectGrades);
                 var grades = $('#skill-grade');
+                var weeks = $('.skill-week input');
+                var allWeeks = $('#skill-weeks-all');
+
+                function syncAllWeeks() {
+                    allWeeks.text(weeks.not(':checked').length ? 'تحديد الكل' : 'إلغاء تحديد الكل');
+                }
+                allWeeks.on('click', function () {
+                    weeks.prop('checked', weeks.not(':checked').length > 0);
+                    syncAllWeeks();
+                });
+                weeks.on('change', syncAllWeeks);
+                syncAllWeeks();
 
                 $('#skill-subject').on('change', function () {
                     grades.empty();

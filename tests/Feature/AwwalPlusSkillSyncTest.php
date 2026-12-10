@@ -385,21 +385,22 @@ class AwwalPlusSkillSyncTest extends TestCase
         $subject = $this->readySubject();
         $unlinked = Subject::factory()->create(['school_id' => null, 'grade_levels' => [1]]);
         $this->asSuperAdmin();
-        $rows = [];
-        foreach ([$subject, $subject, $unlinked] as $index => $ready) {
-            $rows[] = ['status' => 'valid', 'payload' => [
-                'name' => 'مهارة '.($index + 1), 'subject_id' => $ready->id,
-                'term_number' => 1, 'week_number' => 6, 'grade_level' => 1, 'status' => 'active',
-            ]];
-        }
-        $batch = SkillImportBatch::create([
-            'original_filename' => 'skills.xlsx', 'status' => 'previewed', 'preview_data' => $rows, 'created_by' => auth()->id(),
-        ]);
+        $import = function (Subject $ready, array $skills) {
+            $batch = SkillImportBatch::create([
+                'original_filename' => 'skills.xlsx', 'status' => 'previewed', 'created_by' => auth()->id(),
+                'preview_data' => array_map(fn (array $skill) => ['status' => 'valid', 'payload' => [
+                    'name' => $skill[0], 'subject_id' => $ready->id, 'term_number' => 1, 'week_number' => $skill[1], 'grade_level' => 1,
+                ]], $skills),
+            ]);
 
-        $this->post(route(self::ROUTE.'import.confirm', $batch->id))->assertSessionHas('success')->assertSessionHas('warning');
+            return $this->post(route(self::ROUTE.'import.confirm', $batch->id))->assertSessionHas('success');
+        };
+
+        $import($subject, [['مهارة 1', 6], ['مهارة 1', 7], ['مهارة 2', 6]])->assertSessionMissing('warning');
+        $import($unlinked, [['مهارة 3', 6]])->assertSessionHas('warning');
         $this->assertDatabaseCount('skills', 3);
         $this->assertDatabaseCount('skills', 2, 'awwal_plus');
-        $this->assertDatabaseCount('skill_weeks', 2, 'awwal_plus');
+        $this->assertDatabaseCount('skill_weeks', 3, 'awwal_plus');
         $this->assertDatabaseCount('skill_classroom', 4, 'awwal_plus');
         $this->assertDatabaseHas('skills', ['name' => 'مهارة 3', 'sync_status' => 'failed']);
     }

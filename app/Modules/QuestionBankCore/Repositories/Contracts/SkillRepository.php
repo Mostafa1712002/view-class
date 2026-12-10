@@ -25,7 +25,7 @@ interface SkillRepository
     public function paginateForAdmin(?int $schoolId, array $filters, int $perPage = 20): \Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
     /** @return list<Skill> The created platform skills to send to Plus. */
-    public function insertMany(array $rows): array;
+    public function insertMany(array $rows): void;
 
     public function find(int $id): ?Skill;
 

@@ -58,28 +58,11 @@ class EloquentSkillRepository implements SkillRepository
             ->withQueryString();
     }
 
-    public function insertMany(array $rows): array
+    public function insertMany(array $rows): void
     {
-        if ($rows === []) {
-            return [];
+        if ($rows !== []) {
+            Skill::query()->insert($rows);
         }
-        if (config('awwal_plus.sync')) {
-            return DB::transaction(function () use ($rows) {
-                $created = [];
-                foreach ($rows as $row) {
-                    $skill = new Skill($row);
-                    $skill->forceFill(['created_at' => $row['created_at'], 'updated_at' => $row['updated_at']])->save();
-                    $skill->weeks()->create(['week_number' => $skill->week_number]);
-                    $skill->grades()->create(['grade_level' => $skill->grade_level]);
-                    $created[] = $skill;
-                }
-
-                return $created;
-            });
-        }
-        Skill::query()->insert($rows);
-
-        return [];
     }
 
     public function find(int $id): ?Skill

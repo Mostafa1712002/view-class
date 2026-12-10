@@ -7,6 +7,7 @@ use App\Models\AcademicTerm;
 use App\Models\ActivityLog;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Actions\Import\ParseSkillsExcel;
+use App\Modules\QuestionBankCore\Actions\Import\ReadySubjectSkillsExcel;
 use App\Modules\QuestionBankCore\Models\Skill;
 use App\Modules\QuestionBankCore\Models\SkillImportBatch;
 use App\Modules\QuestionBankCore\Repositories\Contracts\SkillRepository;
@@ -191,12 +192,19 @@ class SkillController extends Controller
             ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
             ->latest('id')->limit(10)->get();
 
-        return view('admin.qb.taxonomy.skills.import', compact('history'));
+        $subjects = $platform ? $this->readySubjects() : collect();
+        $subjectGrades = $subjects->mapWithKeys(fn ($subject) => [$subject->id => implode('، ', $this->gradesFor($subject))]);
+
+        return view('admin.qb.taxonomy.skills.import', compact('history', 'platform', 'subjects', 'subjectGrades'));
     }
 
     public function importTemplate(): BinaryFileResponse
     {
         $this->authorizeWrite('skills.import');
+
+        if (config('awwal_plus.sync')) {
+            return $this->downloadTemplate(app(ReadySubjectSkillsExcel::class)->template());
+        }
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
@@ -210,7 +218,7 @@ class SkillController extends Controller
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'B8860B']],
         ]);
-        $sample = config('awwal_plus.sync') || FixedTermWeek::enabled()
+        $sample = FixedTermWeek::enabled()
             ? ['قراءة الكلمات', 'اللغة العربية', '1', FixedTermWeek::termLabel(1), FixedTermWeek::weekLabel(1), 'active']
             : ['قراءة الكلمات', 'اللغة العربية', '1', 'الفصل الأول', 'الأسبوع الأول', 'active'];
         foreach ($sample as $i => $v) {
@@ -221,28 +229,46 @@ class SkillController extends Controller
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i))->setAutoSize(true);
         }
 
+        return $this->downloadTemplate($spreadsheet);
+    }
+
+    private function downloadTemplate(Spreadsheet $spreadsheet): BinaryFileResponse
+    {
         $tmp = tempnam(sys_get_temp_dir(), 'skills_');
         (new Xlsx($spreadsheet))->save($tmp);
 
         return response()->download($tmp, 'skills_import_template.xlsx')->deleteFileAfterSend(true);
     }
 
-    public function importPreview(Request $request, ParseSkillsExcel $parser): View|RedirectResponse
+    public function importPreview(Request $request, ParseSkillsExcel $parser, ReadySubjectSkillsExcel $readyParser): View|RedirectResponse
     {
         $this->authorizeWrite('skills.import');
 
-        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240']]);
+        $platform = (bool) config('awwal_plus.sync');
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240'],
+        ] + ($platform ? [
+            'subject_id' => ['required', 'integer', Rule::exists('subjects', 'id')->whereNull('school_id')->withoutTrashed()],
+        ] : []), [
+            'subject_id.required' => 'اختر المادة الدراسية قبل فحص الملف.',
+            'subject_id.*' => 'يجب اختيار مادة جاهزة.',
+        ]);
 
-        $schoolId = config('awwal_plus.sync') ? null : $this->scopedSchoolId();
+        $schoolId = $platform ? null : $this->scopedSchoolId();
+        $subject = $platform ? Subject::findOrFail($request->integer('subject_id')) : null;
         $file = $request->file('file');
 
         try {
-            $rows = $parser->execute($file, $schoolId);
+            $rows = $platform
+                ? $readyParser->parse($file, $subject, array_keys($this->gradesFor($subject)))
+                : $parser->execute($file, $schoolId);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
-            return back()->withErrors(['file' => 'تعذر قراءة الملف: '.$e->getMessage()]);
+            return back()->withInput()->withErrors(['file' => 'تعذر قراءة الملف: '.$e->getMessage()]);
         }
         if ($rows === []) {
-            return back()->withErrors(['file' => 'الملف فارغ أو لا يحتوي على بيانات.']);
+            return back()->withInput()->withErrors(['file' => 'الملف فارغ أو لا يحتوي على بيانات.']);
         }
 
         $valid = collect($rows)->where('status', 'valid')->count();
@@ -257,70 +283,82 @@ class SkillController extends Controller
             'created_by'        => auth()->id(),
         ]);
 
-        return view('admin.qb.taxonomy.skills.import_preview', compact('batch', 'rows'));
+        $skillCount = $platform ? ReadySubjectSkillsExcel::merge($rows)->count() : $valid;
+
+        return view('admin.qb.taxonomy.skills.import_preview', compact('batch', 'rows', 'subject', 'skillCount'));
     }
 
     public function importConfirm(int $batchId): RedirectResponse
     {
         $this->authorizeWrite('skills.import');
 
-        $created = [];
         if (config('awwal_plus.sync')) {
-            $response = DB::transaction(function () use ($batchId, &$created) {
-                return $this->confirmImport($batchId, null, true, $created);
-            });
-            foreach ($created as $skill) {
-                $this->pushSavedSkill($skill, $response);
-            }
-
-            return $response;
+            return $this->confirmPlatformImport($batchId);
         }
 
-        return $this->confirmImport($batchId, $this->scopedSchoolId(), false, $created);
-    }
-
-    private function confirmImport(int $batchId, ?int $schoolId, bool $platform, array &$created): RedirectResponse
-    {
+        $schoolId = $this->scopedSchoolId();
         $batch = SkillImportBatch::query()
             ->whereKey($batchId)
             ->when($schoolId !== null, fn ($q) => $q->where('school_id', $schoolId))
-            ->when($platform, fn ($q) => $q->whereNull('school_id')->lockForUpdate())
             ->first();
         abort_if(! $batch, 404);
 
         $rows = $batch->preview_data ?? [];
-        if ($rows === [] || ($platform && $batch->status !== 'previewed')) {
-            return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
+        if ($rows === []) {
+            return $this->expiredPreview();
         }
 
         $now = now();
         $insert = [];
-        $fixed = $platform || FixedTermWeek::enabled();
+        $fixed = FixedTermWeek::enabled();
         foreach ($rows as $row) {
             if (($row['status'] ?? null) !== 'valid' || empty($row['payload'])) {
                 continue;
             }
             if (array_key_exists('semester_id', $row['payload']) === $fixed) {
-                return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
+                return $this->expiredPreview();
             }
-            $payload = $row['payload'];
-            if ($platform) {
-                $payload['school_id'] = null;
-            }
-            $insert[] = array_merge($payload, ['created_at' => $now, 'updated_at' => $now]);
+            $insert[] = array_merge($row['payload'], ['created_at' => $now, 'updated_at' => $now]);
         }
 
-        if ($platform && ! $this->platformImportIsCurrent($insert)) {
-            return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
+        $this->skills->insertMany($insert);
+
+        return $this->finishImport($batch, count($insert));
+    }
+
+    private function confirmPlatformImport(int $batchId): RedirectResponse
+    {
+        $created = [];
+        $response = DB::transaction(function () use ($batchId, &$created) {
+            $batch = SkillImportBatch::query()->whereKey($batchId)->whereNull('school_id')->lockForUpdate()->first();
+            abort_if(! $batch, 404);
+
+            $skills = ReadySubjectSkillsExcel::merge($batch->preview_data ?? []);
+            if ($batch->status !== 'previewed' || $skills->isEmpty() || ! $this->platformImportIsCurrent($skills)) {
+                return $this->expiredPreview();
+            }
+            $created = $skills->map(fn (array $skill) => $this->skills->create($skill))->all();
+
+            return $this->finishImport($batch, count($created));
+        });
+        foreach ($created as $skill) {
+            $this->pushSavedSkill($skill, $response);
         }
 
-        $created = $this->skills->insertMany($insert);
+        return $response;
+    }
 
-        $batch->update(['status' => 'imported', 'imported_rows' => count($insert)]);
-        ActivityLog::log('skills.import', "استيراد مهارات من Excel (مستورد: ".count($insert).")", $batch);
+    private function expiredPreview(): RedirectResponse
+    {
+        return redirect()->route('admin.qb.skills.import.index')->withErrors(['file' => 'انتهت صلاحية المعاينة، أعد رفع الملف.']);
+    }
 
-        return redirect()->route('admin.qb.skills.index')
-            ->with('success', 'تم استيراد '.count($insert).' مهارة بنجاح.');
+    private function finishImport(SkillImportBatch $batch, int $count): RedirectResponse
+    {
+        $batch->update(['status' => 'imported', 'imported_rows' => $count]);
+        ActivityLog::log('skills.import', "استيراد مهارات من Excel (مستورد: {$count})", $batch);
+
+        return redirect()->route('admin.qb.skills.index')->with('success', "تم الاستيراد بنجاح، وعدد المهارات المضافة: {$count}.");
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -340,21 +378,15 @@ class SkillController extends Controller
         abort_unless(config('awwal_plus.sync') ? $user->isSuperAdmin() : $user->canDo($permission), 403);
     }
 
-    private function platformImportIsCurrent(array $rows): bool
+    /** The subject may have changed, or the same skills been added, since the preview. */
+    private function platformImportIsCurrent(Collection $skills): bool
     {
-        $subjects = Subject::query()->whereNull('school_id')
-            ->whereIn('id', array_unique(array_column($rows, 'subject_id')))
-            ->lockForUpdate()->get(['id', 'grade_levels'])->keyBy('id');
+        $subject = Subject::query()->whereNull('school_id')->lockForUpdate()->find($skills->first()['subject_id']);
 
-        foreach ($rows as $row) {
-            if (! array_key_exists($row['term_number'] ?? '', FixedTermWeek::terms())
-                || FixedTermWeek::weekLabel($row['week_number'] ?? null) === null
-                || ! array_key_exists($row['grade_level'] ?? '', $this->gradesFor($subjects->get($row['subject_id'])))) {
-                return false;
-            }
-        }
-
-        return true;
+        return $subject !== null
+            && $skills->every(fn (array $skill) => $skill['subject_id'] === $subject->id
+                && array_key_exists($skill['grade_level'], $this->gradesFor($subject)))
+            && array_intersect_key($skills->all(), ReadySubjectSkillsExcel::existingKeys($subject)) === [];
     }
 
     private function loadScoped(int $skillId): Skill
