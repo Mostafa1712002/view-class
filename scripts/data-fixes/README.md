@@ -22,3 +22,5 @@ rm /tmp/fix.php
 | Script | What it did |
 |---|---|
 | `pause-unsolvable-questions.php` | Paused 49 bank questions whose picture or options are missing. |
+| `aptitude-bank-subjects.php` | Gave the 33 migrated aptitude banks and their 2,381 questions a subject, and linked the banks to «قدرات». |
+| `aptitude-bank-access.php` | Read-only: which aptitude banks each grade 12 teacher is offered, for a before/after comparison. |
