@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class StudentExam extends Model
 {
@@ -12,6 +13,8 @@ class StudentExam extends Model
         'exam_id',
         'student_id',
         'started_at',
+        'clock_started_at',
+        'time_ended',
         'submitted_at',
         'score',
         'percentage',
@@ -25,6 +28,8 @@ class StudentExam extends Model
 
     protected $casts = [
         'started_at' => 'datetime',
+        'clock_started_at' => 'datetime',
+        'time_ended' => 'boolean',
         'submitted_at' => 'datetime',
         'score' => 'decimal:2',
         'percentage' => 'decimal:2',
@@ -32,6 +37,8 @@ class StudentExam extends Model
         'exit_attempts_count' => 'integer',
         'auto_ended' => 'boolean',
     ];
+
+    public const GRACE_SECONDS = 10;
 
     public const STATUSES = [
         'not_started' => 'لم يبدأ',
@@ -117,35 +124,27 @@ class StudentExam extends Model
         ]);
     }
 
-    public function submit(): void
-    {
-        $this->update([
-            'submitted_at' => now(),
-            'status' => 'submitted',
-        ]);
-    }
-
     public function markAsGraded(): void
     {
         $this->calculateScore();
         $this->update(['status' => 'graded']);
     }
 
-    public function getRemainingTime(): ?int
+    public function deadline(): ?Carbon
     {
-        if (!$this->started_at || !$this->exam->duration_minutes) {
+        if ($this->clock_started_at === null || $this->exam->duration_minutes === null) {
             return null;
         }
 
-        $endTime = $this->started_at->addMinutes($this->exam->duration_minutes);
-        $remaining = now()->diffInSeconds($endTime, false);
+        $deadline = $this->clock_started_at->addMinutes($this->exam->duration_minutes);
 
-        return max(0, $remaining);
+        return $this->exam->end_time ? $deadline->min($this->exam->end_time) : $deadline;
     }
 
-    public function isTimeUp(): bool
+    public function remainingMs(): ?int
     {
-        $remaining = $this->getRemainingTime();
-        return $remaining !== null && $remaining <= 0;
+        $deadline = $this->deadline();
+
+        return $deadline === null ? null : max(0, (int) ceil(now()->diffInMilliseconds($deadline, false)));
     }
 }

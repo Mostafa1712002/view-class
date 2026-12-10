@@ -4,6 +4,7 @@
 
 @section('content')
 <div class="container-fluid">
+
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
         <div>
             <h1 class="h3 mb-1">نتائج الاختبار: {{ $exam->title }}</h1>
@@ -134,7 +135,12 @@
                                         </span>
                                     </td>
                                     <td>{{ $studentExam->started_at?->format('m/d H:i') ?? '-' }}</td>
-                                    <td>{{ $studentExam->submitted_at?->format('m/d H:i') ?? '-' }}</td>
+                                    <td>
+                                        {{ $studentExam->submitted_at?->format('m/d H:i') ?? '-' }}
+                                        @if($studentExam->time_ended)
+                                            <div><span class="badge bg-warning text-dark">سُلِّم تلقائيًا عند انتهاء الوقت</span></div>
+                                        @endif
+                                    </td>
                                     <td>
                                         {{ $studentExam->score !== null ? number_format($studentExam->score, 1) : '-' }}
                                         / {{ number_format($exam->total_marks, 1) }}

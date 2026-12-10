@@ -4,9 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Exam;
 use App\Models\ExamExitAttempt;
-use App\Models\StudentAnswer;
 use App\Models\StudentExam;
-use App\Support\RichText;
+use App\Services\ExamAttempts;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,299 +15,248 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
-/**
- * Student-facing exam taking flow.
- *
- * === Exams card (ex) ===
- * Lets an enrolled student open an available exam, start an attempt, answer
- * the questions and submit. Auto-gradable questions (MCQ / true-false) are
- * graded immediately; manual types stay ungraded for the teacher.
- */
 class StudentExamController extends Controller
 {
-    /**
-     * Show the exam: either the take form (active attempt) or its result
-     * (already submitted).
-     */
+    public const AUTO_END_THRESHOLD = 3;
+
+    public function __construct(private ExamAttempts $attempts) {}
+
+    /** The intro, the questions of the open attempt, or a redirect to the result. */
     public function show(Exam $exam): View|RedirectResponse
     {
-        $student = auth()->user();
-
-        $guard = $this->guard($exam, $student);
-        if ($guard) {
-            return $guard;
-        }
-
-        // If the student already submitted this exam, send them to the result.
-        $submitted = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNotNull('submitted_at')
-            ->latest('submitted_at')
-            ->first();
-
-        if ($submitted) {
+        $attempts = $this->studentAttempts($exam);
+        $attempt = $this->activeAttempt(clone $attempts);
+        if ($this->hasSubmission(clone $attempts)) {
             return redirect()->route('student.exams.result', $exam);
+        }
+        if ($reason = $this->closedReason($exam, $attempt)) {
+            return redirect()->route('student.exams')->with('error', $reason);
         }
 
         $exam->load(['subject', 'questions.sourceBankQuestion.passage']);
-
-        // Resume an in-progress attempt or present the intro to start one.
-        $attempt = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNull('submitted_at')
-            ->latest()
-            ->first();
-
-        // === Anti-cheat (ac) ===
-        // Rotate the single-session token every time the take page is rendered
-        // for an active attempt. The newest opener wins; any older tab / device
-        // still polling with the previous token is locked out by heartbeat().
+        $student = auth()->user();
         $sessionToken = null;
+        $savedAnswers = collect();
+        $revisionSeed = now()->getTimestampMs();
+
         if ($attempt) {
-            $sessionToken = (string) Str::uuid();
-            $attempt->forceFill(['session_token' => $sessionToken])->save();
+            $attempt = DB::transaction(function () use ($attempt) {
+                $locked = StudentExam::lockForUpdate()->findOrFail($attempt->id);
+                if (! $locked->submitted_at) {
+                    $locked->update(['session_token' => (string) Str::uuid()]);
+                    $locked->load('answers');
+                }
+
+                return $locked;
+            });
+            if ($attempt->submitted_at) {
+                return redirect()->route('student.exams.result', $exam);
+            }
+
+            $sessionToken = $attempt->session_token;
+            $savedAnswers = $attempt->answers->keyBy('question_id');
+            $revisionSeed = max($revisionSeed, (int) $savedAnswers->max('revision') + 1);
         }
 
-        return view('student.exam-take', compact('exam', 'attempt', 'student', 'sessionToken'));
+        return view('student.exam-take', compact('exam', 'attempt', 'student', 'sessionToken', 'savedAnswers', 'revisionSeed'));
     }
 
-    /**
-     * Start (or resume) an attempt for the exam.
-     */
+    /** Start the attempt, or go back to the open one. The exam clock starts here, once. */
     public function start(Exam $exam): RedirectResponse
     {
-        $student = auth()->user();
-
-        $guard = $this->guard($exam, $student);
-        if ($guard) {
-            return $guard;
+        $attempts = $this->studentAttempts($exam);
+        $rows = (clone $attempts)->get();
+        $existing = $rows->firstWhere('status', 'in_progress');
+        if ($rows->contains(fn ($attempt) => $attempt->submitted_at !== null)) {
+            return redirect()->route('student.exams.result', $exam);
+        }
+        if ($reason = $this->closedReason($exam, $existing)) {
+            return redirect()->route('student.exams')->with('error', $reason);
         }
 
-        $existing = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNull('submitted_at')
-            ->latest()
-            ->first();
-
         if (! $existing) {
-            $attemptsTaken = $exam->studentExams()
-                ->where('student_id', $student->id)
-                ->count();
-
+            $attemptsTaken = $rows->count();
             if ($attemptsTaken >= $exam->attempts_allowed) {
                 return redirect()->route('student.exams')
                     ->with('error', 'لقد استنفدت عدد المحاولات المسموح بها لهذا الاختبار.');
             }
 
-            StudentExam::create([
-                'exam_id' => $exam->id,
-                'student_id' => $student->id,
-                'started_at' => now(),
-                'status' => 'in_progress',
-                'attempt_number' => $attemptsTaken + 1,
-            ]);
+            $now = now();
+            try {
+                $attempts->create([
+                    'student_id' => auth()->id(),
+                    'started_at' => $now,
+                    'status' => 'in_progress',
+                    'attempt_number' => $attemptsTaken + 1,
+                    'clock_started_at' => $exam->duration_minutes ? $now : null,
+                ]);
+            } catch (UniqueConstraintViolationException) {
+                // A concurrent start already created this attempt.
+            }
         }
 
         return redirect()->route('student.exams.show', $exam);
     }
 
-    /**
-     * Persist the student's answers, auto-grade, and submit the attempt.
-     */
-    public function submit(Request $request, Exam $exam): RedirectResponse
+    /** Submit the attempt: by the button, or by the page when time ends. */
+    public function submit(Request $request, Exam $exam): JsonResponse|RedirectResponse
     {
-        $student = auth()->user();
-
-        $guard = $this->guard($exam, $student);
-        if ($guard) {
-            return $guard;
+        $attempts = $this->studentAttempts($exam);
+        $attempt = $this->activeAttempt(clone $attempts);
+        $token = $this->token($request);
+        if ($this->hasSubmission(clone $attempts)) {
+            return $this->submissionResponse($request, $exam, 'submitted');
+        }
+        $reason = $this->closedReason($exam, $token === null ? null : $attempt)
+            ?? ($attempt ? null : 'لا توجد محاولة جارية لهذا الاختبار.');
+        if ($reason) {
+            return $request->expectsJson() ? response()->json(['status' => 'closed', 'message' => $reason])
+                : redirect()->route('student.exams')->with('error', $reason);
         }
 
-        $attempt = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNull('submitted_at')
-            ->latest()
-            ->first();
+        $status = $this->attempts->submit($attempt->id, $token, $this->answers($request), (array) $request->input('revisions', []));
 
-        if (! $attempt) {
-            return redirect()->route('student.exams')
-                ->with('error', 'لا توجد محاولة جارية لهذا الاختبار.');
+        return $this->submissionResponse($request, $exam, $status);
+    }
+
+    /** Save answers while the student is working. */
+    public function saveAnswers(Request $request, Exam $exam): JsonResponse
+    {
+        $attempts = $this->studentAttempts($exam);
+        $attempt = $this->activeAttempt(clone $attempts);
+        if ($this->hasSubmission(clone $attempts)) {
+            return response()->json(['status' => 'submitted', 'remaining_ms' => null]);
+        }
+        $reason = $this->closedReason($exam, $attempt) ?? ($attempt ? null : 'لا توجد محاولة جارية لهذا الاختبار.');
+        if ($reason) {
+            return response()->json(['status' => 'closed', 'message' => $reason]);
         }
 
-        $answers = (array) $request->input('answers', []);
+        $status = $this->attempts->save($attempt->id, $this->token($request) ?? '', $this->answers($request), (array) $request->input('revisions', []));
 
-        DB::transaction(function () use ($exam, $attempt, $answers) {
-            foreach ($exam->questions as $question) {
-                $value = $answers[$question->id] ?? null;
-                if (is_array($value)) {
-                    $value = implode(', ', $value);
-                } elseif ($question->type === 'multiple_choice' && is_string($value)
-                    && preg_match('/^#opt:(0|[1-9][0-9]*)$/D', $value, $match)) {
-                    $option = $question->options[$match[1]] ?? null;
-                    if (is_string($option) && RichText::isRich($option)) {
-                        $value = $option;
-                    }
-                }
-
-                $answer = StudentAnswer::updateOrCreate(
-                    [
-                        'student_exam_id' => $attempt->id,
-                        'question_id' => $question->id,
-                    ],
-                    [
-                        'answer' => $value,
-                    ]
-                );
-
-                // Auto-grade objective questions; leave essays/short answers for the teacher.
-                if ($question->isAutoGradable()) {
-                    $answer->autoGrade();
-                } else {
-                    $answer->update(['marks_obtained' => null, 'is_correct' => null]);
-                }
-            }
-
-            $attempt->submit();
-
-            // If every question is auto-gradable we can mark the attempt graded now.
-            $needsManual = $exam->questions->contains(fn ($q) => ! $q->isAutoGradable());
-            if (! $needsManual) {
-                $attempt->markAsGraded();
-            } else {
-                $attempt->calculateScore();
-            }
-        });
-        app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examAttemptChanged($exam, $student->id);
-
-        return redirect()->route('student.exams.result', $exam)
-            ->with('status', 'تم تسليم الاختبار بنجاح.');
+        return response()->json(['status' => $status, 'remaining_ms' => $attempt->refresh()->remainingMs()]);
     }
 
     /**
-     * Fallback number of distinct exit attempts after which the exam auto-ends.
-     * Used only when an exam has no explicit per-exam limit configured
-     * (see Exam::max_exit_attempts — Trello #229).
-     */
-    public const AUTO_END_THRESHOLD = 3;
-
-    /**
-     * === Anti-cheat (ac) ===
-     * Record an exit / focus-loss event sent from the take page (via a
-     * keepalive beacon). When the running count crosses the threshold the
-     * attempt is auto-submitted. Returns whether the exam was auto-ended.
+     * Anti-cheat: record an exit / focus loss sent by the exam page. At the limit the attempt
+     * is submitted with its saved answers.
      */
     public function logExit(Request $request, Exam $exam): JsonResponse
     {
-        $student = auth()->user();
-
-        if (! in_array($exam->class_id, $student->enrolledClassIds(), true) || ! $exam->isVisibleTo($student)) {
-            return response()->json(['logged' => false], 403);
-        }
-
-        $attempt = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNull('submitted_at')
-            ->latest()
-            ->first();
-
-        // No active attempt → nothing to log (already submitted / never started).
+        $attempts = $this->studentAttempts($exam);
+        $attempt = $this->activeAttempt(clone $attempts);
         if (! $attempt) {
-            return response()->json(['logged' => false, 'auto_ended' => false]);
+            return response()->json(['logged' => false, 'auto_ended' => false, 'status' => $this->hasSubmission($attempts) ? 'submitted' : 'closed']);
         }
 
         $type = (string) $request->input('type', 'window_blur');
-        if (! array_key_exists($type, ExamExitAttempt::TYPES)) {
-            $type = 'window_blur';
-        }
-
         $ua = (string) $request->userAgent();
         [$device, $browser] = $this->parseUserAgent($ua);
+        $event = [
+            'attempt_type' => array_key_exists($type, ExamExitAttempt::TYPES) ? $type : 'window_blur',
+            'device' => $device,
+            'browser' => $browser,
+            'ip_address' => $request->ip(),
+            'user_agent' => $ua,
+        ];
 
-        $autoEnded = false;
-        $threshold = $exam->max_exit_attempts ?: self::AUTO_END_THRESHOLD;
-
-        DB::transaction(function () use ($attempt, $exam, $student, $type, $ua, $device, $browser, $request, $threshold, &$autoEnded) {
-            $attempt->increment('exit_attempts_count');
-            $count = $attempt->exit_attempts_count;
-
-            $autoEnded = $count >= $threshold && $attempt->submitted_at === null;
-
-            ExamExitAttempt::create([
-                'student_exam_id' => $attempt->id,
-                'exam_id' => $exam->id,
-                'student_id' => $student->id,
-                'attempt_type' => $type,
-                'attempt_count' => $count,
-                'auto_ended' => $autoEnded,
-                'device' => $device,
-                'browser' => $browser,
-                'ip_address' => $request->ip(),
-                'user_agent' => $ua,
-                'occurred_at' => now(),
-            ]);
-
-            if ($autoEnded) {
-                $this->autoEndAttempt($exam, $attempt);
-            }
-        });
-
-        return response()->json([
-            'logged' => true,
-            'count' => $attempt->exit_attempts_count,
-            'threshold' => $threshold,
-            'auto_ended' => $autoEnded,
-        ]);
+        return response()->json($this->attempts->logExit(
+            $attempt->id, $this->token($request),
+            $this->closedReason($exam, $attempt) ? [] : $this->answers($request), (array) $request->input('revisions', []),
+            $event, $exam->max_exit_attempts ?: self::AUTO_END_THRESHOLD,
+        ));
     }
 
     /**
-     * === Anti-cheat (ac) ===
-     * Single-session heartbeat: the take page polls this with the token it was
-     * issued. A mismatch means a newer tab / device took over the attempt, so
-     * this client must lock itself out.
+     * Single session: a wrong token means a newer tab or device took over, so this page locks itself.
+     * Also gives the page the remaining time.
      */
     public function heartbeat(Request $request, Exam $exam): JsonResponse
     {
-        $student = auth()->user();
-
-        $attempt = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNull('submitted_at')
-            ->latest()
-            ->first();
-
-        if (! $attempt) {
-            // Attempt was submitted (possibly auto-ended) elsewhere.
-            return response()->json(['valid' => false, 'reason' => 'submitted']);
-        }
-
-        $token = (string) $request->input('token', '');
-        $valid = $token !== '' && hash_equals((string) $attempt->session_token, $token);
+        $attempts = $this->studentAttempts($exam);
+        $attempt = $this->activeAttempt(clone $attempts);
+        $token = $this->token($request);
+        $valid = $attempt && $token !== null && $token !== '' && hash_equals((string) $attempt->session_token, $token);
+        $latest = $attempt ?? $attempts->whereNotNull('submitted_at')->latest('submitted_at')->first();
 
         return response()->json([
             'valid' => $valid,
-            'reason' => $valid ? null : 'superseded',
+            'reason' => $valid ? null : ($attempt ? 'superseded' : 'submitted'),
+            'remaining_ms' => $latest?->remainingMs(),
         ]);
     }
 
-    /**
-     * Auto-submit an attempt that crossed the exit threshold. Grades whatever
-     * answers were saved (objective questions auto-grade, the rest stay manual)
-     * and flags the row as auto-ended.
-     */
-    private function autoEndAttempt(Exam $exam, StudentExam $attempt): void
+    /** Show the result of the submitted attempt. */
+    public function result(Exam $exam): View|RedirectResponse
     {
-        $exam->loadMissing('questions');
+        $attempt = $this->studentAttempts($exam)->whereNotNull('submitted_at')
+            ->with(['answers.question.sourceBankQuestion.passage', 'exam.subject'])
+            ->latest('submitted_at')->first();
 
-        $attempt->submit();
-        $attempt->forceFill(['auto_ended' => true])->save();
-
-        $needsManual = $exam->questions->contains(fn ($q) => ! $q->isAutoGradable());
-        if (! $needsManual) {
-            $attempt->markAsGraded();
-        } else {
-            $attempt->calculateScore();
+        if (! $attempt) {
+            return redirect()->route('student.exams.show', $exam);
         }
-        app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examAttemptChanged($exam, $attempt->student_id);
+
+        $student = auth()->user();
+
+        return view('student.exam-result', compact('exam', 'attempt', 'student'));
+    }
+
+    /** Checks access, then closes the student's overdue attempt before anything else looks at it. */
+    private function studentAttempts(Exam $exam): HasMany
+    {
+        $student = auth()->user();
+        abort_unless(in_array($exam->class_id, $student->enrolledClassIds(), true) && $exam->isVisibleTo($student),
+            403, 'هذا الاختبار غير متاح لصفك.');
+
+        $this->attempts->finishOverdue($exam->id, $student->id);
+
+        return $exam->studentExams()->where('student_id', $student->id);
+    }
+
+    private function activeAttempt(HasMany $attempts): ?StudentExam
+    {
+        return $attempts->whereNull('submitted_at')->where('status', 'in_progress')->latest()->first();
+    }
+
+    private function hasSubmission(HasMany $attempts): bool
+    {
+        return $attempts->whereNotNull('submitted_at')->exists();
+    }
+
+    private function token(Request $request): ?string
+    {
+        $token = $request->input('token');
+
+        return $token === null ? null : (is_string($token) ? $token : '');
+    }
+
+    private function answers(Request $request): array
+    {
+        // JSON carries the exact form values, including CRLF and surrounding whitespace.
+        return $request->isJson()
+            ? (array) (json_decode($request->getContent(), true)['answers'] ?? [])
+            : (array) $request->input('answers', []);
+    }
+
+    private function submissionResponse(Request $request, Exam $exam, string $status): JsonResponse|RedirectResponse
+    {
+        $submitted = $status === 'submitted';
+        $url = route($submitted ? 'student.exams.result' : 'student.exams.show', $exam);
+        session()->flash($submitted ? 'status' : 'error', $submitted ? 'تم تسليم الاختبار بنجاح.' : 'تم فتح هذا الاختبار في جلسة أحدث.');
+
+        return $request->expectsJson() ? response()->json(compact('status', 'url')) : redirect($url);
+    }
+
+    /** Why the exam cannot be taken now, or null. A timed attempt ends by its own deadline, not here. */
+    private function closedReason(Exam $exam, ?StudentExam $attempt): ?string
+    {
+        if (! $exam->is_published || $exam->status === 'cancelled') {
+            return 'هذا الاختبار غير متاح حالياً.';
+        }
+
+        return $exam->end_time && now()->gt($exam->end_time) && $attempt?->deadline() === null
+            ? 'انتهى وقت هذا الاختبار.' : null;
     }
 
     /**
@@ -332,54 +282,5 @@ class StudentExamController extends Controller
         };
 
         return [$device, $browser];
-    }
-
-    /**
-     * Show the result of a submitted attempt.
-     */
-    public function result(Exam $exam): View|RedirectResponse
-    {
-        $student = auth()->user();
-
-        if (! in_array($exam->class_id, $student->enrolledClassIds(), true) || ! $exam->isVisibleTo($student)) {
-            abort(403, 'هذا الاختبار غير متاح لصفك.');
-        }
-
-        $attempt = $exam->studentExams()
-            ->where('student_id', $student->id)
-            ->whereNotNull('submitted_at')
-            ->with(['answers.question.sourceBankQuestion.passage', 'exam.subject'])
-            ->latest('submitted_at')
-            ->first();
-
-        if (! $attempt) {
-            return redirect()->route('student.exams.show', $exam);
-        }
-
-        return view('student.exam-result', compact('exam', 'attempt', 'student'));
-    }
-
-    /**
-     * Shared access guard: the exam must belong to the student's class and be
-     * open. Returns a redirect/abort when blocked, otherwise null.
-     */
-    private function guard(Exam $exam, $student): ?RedirectResponse
-    {
-        if (! in_array($exam->class_id, $student->enrolledClassIds(), true) || ! $exam->isVisibleTo($student)) {
-            abort(403, 'هذا الاختبار غير متاح لصفك.');
-        }
-
-        if (! $exam->is_published || $exam->status === 'cancelled') {
-            return redirect()->route('student.exams')
-                ->with('error', 'هذا الاختبار غير متاح حالياً.');
-        }
-
-        $now = now();
-        if ($exam->end_time && $now->gt($exam->end_time)) {
-            return redirect()->route('student.exams')
-                ->with('error', 'انتهى وقت هذا الاختبار.');
-        }
-
-        return null;
     }
 }

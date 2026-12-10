@@ -997,6 +997,7 @@ Route::middleware(['auth', 'role:student'])->prefix('student')->name('student.')
     Route::get('exams/{exam}', [\App\Http\Controllers\StudentExamController::class, 'show'])->name('exams.show');
     Route::post('exams/{exam}/start', [\App\Http\Controllers\StudentExamController::class, 'start'])->name('exams.start');
     Route::post('exams/{exam}/submit', [\App\Http\Controllers\StudentExamController::class, 'submit'])->name('exams.submit');
+    Route::post('exams/{exam}/answers', [\App\Http\Controllers\StudentExamController::class, 'saveAnswers'])->name('exams.answers');
     // === Anti-cheat (ac) — exit-attempt beacon + single-session heartbeat ===
     Route::post('exams/{exam}/exit-attempt', [\App\Http\Controllers\StudentExamController::class, 'logExit'])->name('exams.exit-attempt');
     Route::post('exams/{exam}/heartbeat', [\App\Http\Controllers\StudentExamController::class, 'heartbeat'])->name('exams.heartbeat');

@@ -511,6 +511,8 @@ class ExamController extends Controller implements HasMiddleware
         $gradeReports = $this->gradeReportsForExam($exam)
             ->with(['columns' => fn ($q) => $q->where('type', 'numeric')])->get();
 
+        app(\App\Services\ExamAttempts::class)->finishOverdue($exam->id);
+
         $exam->load(['questions', 'studentExams' => function ($query) {
             $query->with(['student', 'answers.question.sourceBankQuestion.passage', 'exitAttempts' => function ($q) {
                 $q->orderBy('occurred_at');
@@ -592,15 +594,35 @@ class ExamController extends Controller implements HasMiddleware
             abort(403, 'ليس لديك صلاحية إعادة فتح الاختبار.');
         }
 
-        $studentExam->forceFill([
-            'submitted_at' => null,
-            'auto_ended' => false,
-            'status' => 'in_progress',
-            'exit_attempts_count' => 0,
-            'session_token' => null,
-            'started_at' => $studentExam->started_at ?? now(),
-        ])->save();
-        app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examAttemptChanged($exam, $studentExam->student_id);
+        $reopened = DB::transaction(function () use ($exam, $studentExam) {
+            $attempt = StudentExam::where('exam_id', $exam->id)->lockForUpdate()->findOrFail($studentExam->id);
+            $now = now();
+            $clock = $attempt->clock_started_at;
+            if ($clock && $attempt->submitted_at) {
+                $clock->addSeconds((int) $attempt->submitted_at->diffInSeconds($now, false));
+                $attempt->clock_started_at = $clock;
+                $attempt->setRelation('exam', $exam);
+                if ($attempt->deadline()?->lte($now)) {
+                    return false;
+                }
+            }
+            $attempt->update([
+                'submitted_at' => null,
+                'auto_ended' => false,
+                'time_ended' => false,
+                'status' => 'in_progress',
+                'exit_attempts_count' => 0,
+                'session_token' => null,
+                'started_at' => $attempt->started_at ?? $now,
+            ]);
+            app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examAttemptChanged($exam, $attempt->student_id);
+
+            return true;
+        });
+
+        if (! $reopened) {
+            return back()->with('error', 'لا يمكن إعادة فتح الاختبار لأن تاريخ انتهائه قد مضى. أخّر «تاريخ الانتهاء» أولًا، ثم أعد فتح الاختبار.');
+        }
 
         return back()->with('success', 'تم إعادة فتح الاختبار للطالب. يمكنه الآن استكمال الاختبار.');
     }

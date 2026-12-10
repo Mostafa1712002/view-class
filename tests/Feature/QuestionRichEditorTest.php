@@ -135,9 +135,11 @@ class QuestionRichEditorTest extends TestCase
         $this->assertSame(['options' => ['أ', $option], 'correct' => 1], $source->answer_data);
 
         foreach ([
+            '2026_05_25_130002_ac_add_session_token_to_student_exams_table',
             '2026_07_11_130000_add_gender_to_classes_table',
             '2026_11_19_100002_create_exam_students_table',
             '2026_11_19_371000_create_points_tables',
+            '2026_12_10_800000_add_exam_timer_columns',
         ] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }

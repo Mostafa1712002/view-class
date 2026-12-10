@@ -19,6 +19,10 @@
         <div class="alert alert-success">{{ session('status') }}</div>
     @endif
 
+    @if($attempt->time_ended)
+        <p class="alert alert-info">انتهى وقت الاختبار، وسُلِّمت إجاباتك المحفوظة تلقائيًا.</p>
+    @endif
+
     <div class="card mb-4">
         <div class="card-body">
             <h5 class="mb-1">{{ $exam->title }}</h5>
@@ -80,3 +84,10 @@
     @endif
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    try { localStorage.removeItem('exam-draft-{{ $attempt->id }}'); }
+    catch (error) { /* Storage is optional. */ }
+</script>
+@endpush

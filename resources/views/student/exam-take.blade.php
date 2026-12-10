@@ -2,6 +2,18 @@
 
 @section('title', $exam->title)
 
+@if($attempt)
+@push('styles')
+<style>
+    /* "hidden" on these would stop the sticky bar */
+    html, body { overflow-x: clip !important; }
+    .app-content { overflow: clip !important; }
+    #exam-status { position: sticky; top: 56px; z-index: 10; }
+    #exam-timer { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+</style>
+@endpush
+@endif
+
 @section('content')
 <div class="container-fluid">
     <div class="d-flex justify-content-between align-items-center mb-4">
@@ -59,12 +71,21 @@
         {{-- Active attempt: render the questions form --}}
         <form method="POST" action="{{ route('student.exams.submit', $exam) }}" id="exam-form">
             @csrf
+            <input type="hidden" name="token" value="{{ $sessionToken }}">
+            <div id="exam-status" class="d-flex flex-wrap align-items-center gap-2 bg-white border rounded shadow-sm p-2 mb-3">
+                <span id="exam-timer" class="badge text-dark" role="timer" dir="ltr" aria-label="الوقت المتبقي" hidden></span>
+                <span id="exam-save-state" class="small" aria-live="polite">تُحفظ إجاباتك تلقائيًا</span>
+            </div>
             @foreach($exam->questions as $index => $question)
                 @php $passage = $question->sourcePassage(); @endphp
                 @if ($passage && $passage->id !== ($shownPassageId ?? null))
                     @include('partials.qb-passage', ['passageText' => $passage->passage_text, 'passageImage' => $passage->passage_image])
                 @endif
-                @php $shownPassageId = $passage?->id; @endphp
+                @php
+                    $shownPassageId = $passage?->id;
+                    $saved = $savedAnswers->get($question->id)?->answer;
+                    $normalize = fn ($value) => trim(preg_replace('/\r\n|\r|\n/', "\r\n", $value));
+                @endphp
                 <div class="card mb-3">
                     <div class="card-body">
                         <div class="d-flex justify-content-between">
@@ -83,6 +104,7 @@
                                 <div class="form-check">
                                     <input class="form-check-input" type="radio"
                                            name="answers[{{ $question->id }}]"
+                                           @checked($saved !== null && $normalize($saved) === $normalize($opt))
                                            id="q{{ $question->id }}_{{ $loop->index }}"
                                            value="{{ \App\Support\RichText::isRich($opt) ? '#opt:'.$loop->index : $opt }}">
                                     <label class="form-check-label" for="q{{ $question->id }}_{{ $loop->index }}">{!! \App\Support\RichText::html($opt) !!}</label>
@@ -91,28 +113,29 @@
                         @elseif($question->type === 'true_false')
                             <div class="form-check">
                                 <input class="form-check-input" type="radio" name="answers[{{ $question->id }}]"
+                                       @checked($saved === 'صح')
                                        id="q{{ $question->id }}_true" value="صح">
                                 <label class="form-check-label" for="q{{ $question->id }}_true">صح</label>
                             </div>
                             <div class="form-check">
                                 <input class="form-check-input" type="radio" name="answers[{{ $question->id }}]"
+                                       @checked($saved === 'خطأ')
                                        id="q{{ $question->id }}_false" value="خطأ">
                                 <label class="form-check-label" for="q{{ $question->id }}_false">خطأ</label>
                             </div>
                         @elseif($question->type === 'short_answer')
                             <input type="text" class="form-control" name="answers[{{ $question->id }}]"
-                                   placeholder="اكتب إجابتك">
+                                   maxlength="20000" placeholder="اكتب إجابتك" value="{{ $saved }}">
                         @else
                             <textarea class="form-control" rows="4" name="answers[{{ $question->id }}]"
-                                      placeholder="اكتب إجابتك"></textarea>
+                                      maxlength="20000" placeholder="اكتب إجابتك">{{ "\n".$saved }}</textarea>
                         @endif
                     </div>
                 </div>
             @endforeach
 
             <div class="d-flex justify-content-end mb-5">
-                <button type="submit" class="btn btn-success" id="exam-submit-btn"
-                        onclick="return confirm('هل أنت متأكد من تسليم الاختبار؟');">
+                <button type="submit" class="btn btn-success" id="exam-submit-btn">
                     <i class="bi bi-check-circle me-1"></i>تسليم الاختبار
                 </button>
             </div>
@@ -137,139 +160,353 @@
 (function () {
     'use strict';
 
-    var examId      = {{ $exam->id }};
-    var sessionTok  = @json($sessionToken);
-    var csrfToken   = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-    var exitUrl     = "{{ route('student.exams.exit-attempt', $exam) }}";
-    var beatUrl     = "{{ route('student.exams.heartbeat', $exam) }}";
-    var resultUrl   = "{{ route('student.exams.result', $exam) }}";
-    var threshold   = {{ $exam->max_exit_attempts ?: \App\Http\Controllers\StudentExamController::AUTO_END_THRESHOLD }};
+    var token = @json($sessionToken);
+    var csrf = document.querySelector('meta[name="csrf-token"]').content;
+    var saveUrl = {{ \Illuminate\Support\Js::from(route('student.exams.answers', $exam)) }};
+    var beatUrl = {{ \Illuminate\Support\Js::from(route('student.exams.heartbeat', $exam)) }};
+    var exitUrl = {{ \Illuminate\Support\Js::from(route('student.exams.exit-attempt', $exam)) }};
+    var resultUrl = {{ \Illuminate\Support\Js::from(route('student.exams.result', $exam)) }};
+    var threshold = {{ $exam->max_exit_attempts ?: \App\Http\Controllers\StudentExamController::AUTO_END_THRESHOLD }};
+    var storageKey = 'exam-draft-{{ $attempt->id }}';
+    var revision = {{ $revisionSeed }};
+    var stored = @json($savedAnswers->map(fn ($answer) => (int) $answer->revision)->all());
+    var pending = {};
+    var textDue = {};
+    var form = document.getElementById('exam-form');
+    var bar = document.getElementById('exam-status');
+    var timer = document.getElementById('exam-timer');
+    var saveState = document.getElementById('exam-save-state');
+    var fields = form.querySelectorAll('[name^="answers["]');
+    var button = document.getElementById('exam-submit-btn');
+    var remaining = @json($attempt->remainingMs());
+    var deadline = remaining === null ? null : performance.now() + remaining;
+    var clockRequest = 0;
+    var appliedClock = 0;
+    var saving = false;
+    var submitting = false;
+    var tries = 0;
+    var expired = false;
+    var locked = false;
+    var finished = false;
+    var lastExit = -Infinity;
+    var saveTimer;
+    var failure = 'لم تُحفظ إجابتك الأخيرة بعد، وستُعاد المحاولة تلقائيًا.';
+    var sessionExpired = 'انتهت جلسة الدخول. حدّث الصفحة وسجّل الدخول من جديد، فإجاباتك محفوظة على هذا الجهاز.';
 
-    var form        = document.getElementById('exam-form');
-    var overlay     = document.getElementById('exam-lock-overlay');
-    var lockTitle   = document.getElementById('exam-lock-title');
-    var lockMsg     = document.getElementById('exam-lock-message');
-    var lockBack    = document.getElementById('exam-lock-back');
+    function headerOffset() {
+        var header = document.querySelector('.header-navbar.fixed-top');
+        if (header) { bar.style.top = Math.ceil(header.getBoundingClientRect().bottom) + 'px'; }
+    }
+    headerOffset();
+    window.addEventListener('resize', headerOffset);
+    if ('ResizeObserver' in window) {
+        var header = document.querySelector('.header-navbar.fixed-top');
+        if (header) { new ResizeObserver(headerOffset).observe(header); }
+    }
 
-    var submitting  = false;   // set true while the student deliberately submits
-    var locked      = false;   // exam locked (superseded by another session / auto-ended)
-    var lastBeacon  = 0;       // throttle so a single blur doesn't spam the log
+    function setState(message) {
+        if (saveState.textContent !== message) { saveState.textContent = message; }
+    }
 
-    function lockExam(title, msg, showBack) {
-        if (locked) { return; }
-        locked = true;
-        if (title) { lockTitle.textContent = title; }
-        if (msg)   { lockMsg.textContent = msg; }
-        if (showBack) { lockBack.style.display = 'inline-block'; }
-        overlay.style.display = 'flex';
-        // disable the form so no further answers / submit are possible
-        if (form) {
-            form.querySelectorAll('input, textarea, button, select').forEach(function (el) {
-                el.disabled = true;
+    function readDraft() {
+        try { return JSON.parse(localStorage.getItem(storageKey)) || {}; }
+        catch (error) { return {}; }
+    }
+
+    function updateDraft(confirmed) {
+        try {
+            var draft = readDraft();
+            Object.keys(confirmed).forEach(function (id) {
+                if (draft[id] && draft[id].revision <= confirmed[id]) { delete draft[id]; }
             });
+            Object.keys(pending).forEach(function (id) {
+                if (!draft[id] || draft[id].revision <= pending[id].revision) { draft[id] = pending[id]; }
+            });
+            if (Object.keys(draft).length) { localStorage.setItem(storageKey, JSON.stringify(draft)); }
+            else { localStorage.removeItem(storageKey); }
+        } catch (error) { /* Keep the in-memory draft when storage is unavailable. */ }
+    }
+
+    function questionId(field) {
+        return field.name.slice(8, -1);
+    }
+
+    function formValue(field) {
+        return field.value.replace(/\r\n|\r|\n/g, '\r\n');
+    }
+
+    var draft = readDraft();
+    Array.prototype.forEach.call(fields, function (field) {
+        var id = questionId(field);
+        var edit = draft[id];
+        if (!edit || edit.revision <= (stored[id] || 0)) { return; }
+        if (field.type === 'radio') {
+            field.checked = formValue(field) === edit.value;
+            if (!field.checked) { return; }
+        } else {
+            field.value = edit.value;
+        }
+        pending[id] = edit;
+        revision = Math.max(revision, edit.revision + 1);
+    });
+    updateDraft(stored);
+
+    function payload(readyOnly) {
+        var data = { token: token, answers: {}, revisions: {} };
+        var now = performance.now();
+        Object.keys(pending).forEach(function (id) {
+            if (readyOnly && textDue[id] > now) { return; }
+            data.answers[id] = pending[id].value;
+            data.revisions[id] = pending[id].revision;
+        });
+        return data;
+    }
+
+    function post(url, data, keepalive, wait) {
+        var body = JSON.stringify(data);
+        var controller = !keepalive && 'AbortController' in window ? new AbortController() : null;
+        var timeout = controller && setTimeout(function () { controller.abort(); }, wait || 10000);
+        return fetch(url, {
+            method: 'POST',
+            signal: controller ? controller.signal : undefined,
+            keepalive: !!keepalive && body.length <= 65536 && new Blob([body]).size <= 65536,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: body
+        }).then(function (response) {
+            if (!response.ok) { throw response.status; }
+            return response.json();
+        }).then(function (data) {
+            clearTimeout(timeout);
+            return data;
+        }, function (error) {
+            clearTimeout(timeout);
+            throw error;
+        });
+    }
+
+    function disableForm(disabled) {
+        button.disabled = disabled;
+        Array.prototype.forEach.call(fields, function (field) { field.disabled = disabled; });
+    }
+
+    function lockExam(title, message, showBack) {
+        locked = true;
+        document.getElementById('exam-lock-title').textContent = title;
+        document.getElementById('exam-lock-message').textContent = message;
+        document.getElementById('exam-lock-back').style.display = showBack ? 'inline-block' : 'none';
+        document.getElementById('exam-lock-overlay').style.display = 'flex';
+        disableForm(true);
+    }
+
+    function complete(url, delay) {
+        if (finished) { return; }
+        finished = true;
+        locked = true;
+        try { localStorage.removeItem(storageKey); } catch (error) { /* Storage is optional. */ }
+        if (delay) { setTimeout(function () { window.location = url; }, delay); }
+        else { window.location = url; }
+    }
+
+    function superseded() {
+        lockExam('جلسة جديدة للاختبار', 'تم فتح هذا الاختبار في جلسة أحدث. هذه الجلسة لم تعد صالحة.', true);
+    }
+
+    function closed(response) {
+        lockExam('الاختبار غير متاح', response.message, true);
+    }
+
+    // The server read the time between sending and now, so only move the deadline when it is outside that range.
+    function correctClock(data, request, sentAt) {
+        if (request < appliedClock || (data.remaining_ms !== null && typeof data.remaining_ms !== 'number')) { return; }
+        appliedClock = request;
+        if (data.remaining_ms === null) { deadline = null; }
+        else {
+            var latest = performance.now() + data.remaining_ms;
+            deadline = Math.max(sentAt + data.remaining_ms, Math.min(deadline === null ? latest : deadline, latest));
+        }
+        tick();
+    }
+
+    function tick() {
+        timer.hidden = deadline === null;
+        if (deadline === null) { return; }
+        var left = Math.max(0, deadline - performance.now());
+        var seconds = Math.ceil(left / 1000);
+        var hours = Math.floor(seconds / 3600);
+        var minutes = Math.floor(seconds / 60) % 60;
+        var display = (hours ? hours + ':' : '') + ('0' + minutes).slice(-2) + ':' + ('0' + seconds % 60).slice(-2);
+        if (timer.textContent !== display) { timer.textContent = display; }
+        timer.className = 'badge ' + (left < 60000 ? 'bg-danger text-white' : left < 300000 ? 'bg-warning text-dark' : 'bg-light text-dark');
+        // Half a second later, so the request never reaches the server before its own deadline.
+        if (performance.now() >= deadline + 500 && !locked) {
+            expired = true;
+            var data = payload(false);
+            lockExam('انتهى وقت الاختبار', 'جارٍ تسليم إجاباتك المحفوظة…', false);
+            if (!submitting) { submit(data); }
         }
     }
 
-    // --- Exit-attempt beacon -------------------------------------------------
-    function reportExit(type, useBeacon) {
-        if (locked || submitting) { return; }
-        var now = Date.now();
-        if (now - lastBeacon < 800) { return; } // de-dupe rapid-fire events
-        lastBeacon = now;
-
-        var payload = 'type=' + encodeURIComponent(type) + '&_token=' + encodeURIComponent(csrfToken);
-
-        // keepalive lets the request survive page navigation / unload
-        fetch(exitUrl, {
-            method: 'POST',
-            keepalive: true,
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'X-CSRF-TOKEN': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: payload
-        }).then(function (r) { return r.json(); })
-          .then(function (data) {
-              if (data && data.auto_ended) {
-                  lockExam('تم إنهاء الاختبار تلقائياً',
-                           'تجاوزت الحد المسموح به لمحاولات الخروج (' + threshold + '). تم تسليم الاختبار.',
-                           true);
-                  setTimeout(function () { window.location = resultUrl; }, 2500);
-              }
-          }).catch(function () { /* swallow: best-effort logging */ });
+    function save() {
+        if (saving || submitting || locked) { return; }
+        var data = payload(true);
+        if (!Object.keys(data.answers).length) { return; }
+        var request = ++clockRequest;
+        var sentAt = performance.now();
+        saving = true;
+        setState('جارٍ الحفظ…');
+        post(saveUrl, data).then(function (response) {
+            if (finished) { return; }
+            if (response.status === 'submitted') { complete(resultUrl); return; }
+            if (locked && !expired) { return; }
+            if (response.status === 'superseded') {
+                if (!expired) { superseded(); }
+                return;
+            }
+            if (response.status === 'closed') { closed(response); return; }
+            if (response.status !== 'saved') { throw new Error(); }
+            Object.keys(data.revisions).forEach(function (id) {
+                if (pending[id] && pending[id].revision === data.revisions[id]) {
+                    delete pending[id];
+                    delete textDue[id];
+                }
+            });
+            updateDraft(data.revisions);
+            setState(Object.keys(pending).length ? 'جارٍ الحفظ…' : 'حُفظت جميع الإجابات');
+            correctClock(response, request, sentAt);
+            saving = false;
+            save();
+        }).catch(function (error) {
+            saving = false;
+            if (!locked) { setState(error === 401 || error === 419 ? sessionExpired : failure); }
+        });
     }
 
-    // --- Detection: tab change / window blur --------------------------------
+    function edit(event) {
+        var field = event.target;
+        if (field.name.indexOf('answers[') !== 0 || locked || submitting) { return; }
+        var choice = field.type === 'radio';
+        if (choice !== (event.type === 'change')) { return; }
+        var id = questionId(field);
+        pending[id] = { value: formValue(field), revision: revision++ };
+        textDue[id] = performance.now() + (choice ? 0 : 800);
+        updateDraft({});
+        setState('جارٍ الحفظ…');
+        if (choice) { save(); }
+        else {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(save, 800);
+        }
+    }
+
+    function submit(data) {
+        if (finished) { return; }
+        var sentAt = performance.now();
+        submitting = true;
+        disableForm(true);
+        // At time end retry fast while the server still accepts answers, then wait longer for a slow connection.
+        post(form.action, data, false, expired ? Math.min(3000 * ++tries, 15000) : 15000).then(function (response) {
+            if (response.status === 'submitted' && response.url) { complete(response.url); return; }
+            if (response.status === 'closed') { closed(response); return; }
+            if (response.status === 'superseded' && response.url) { window.location = response.url; return; }
+            throw new Error();
+        }).catch(function (error) {
+            if (finished) { return; }
+            if (expired) {
+                if (error === 401 || error === 419) {
+                    document.getElementById('exam-lock-message').textContent = sessionExpired;
+                }
+                setTimeout(function () { submit(data); }, Math.max(0, 3000 - (performance.now() - sentAt)));
+            } else {
+                submitting = false;
+                if (locked) { return; }
+                disableForm(false);
+                setState('تعذّر التسليم. تحقق من الاتصال ثم حاول مرة أخرى.');
+                tick();
+            }
+        });
+    }
+
+    form.addEventListener('input', edit);
+    form.addEventListener('change', edit);
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (locked || submitting) { return; }
+        var question = 'هل أنت متأكد من تسليم الاختبار؟';
+        (window.vcConfirm ? window.vcConfirm({ title: question }) : Promise.resolve({ isConfirmed: window.confirm(question) })).then(function (result) {
+            if (result.isConfirmed && !locked && !submitting) { submit(payload(false)); }
+        });
+    });
+
+    function reportExit(type) {
+        if (locked || submitting) { return; }
+        tick();
+        if (locked) { return; }
+        var now = performance.now();
+        if (now - lastExit < 800) { return; }
+        lastExit = now;
+        var data = payload(false);
+        data.type = type;
+        post(exitUrl, data, true).then(function (response) {
+            if (response.auto_ended) {
+                lockExam('تم إنهاء الاختبار تلقائياً',
+                    'تجاوزت الحد المسموح به لمحاولات الخروج (' + threshold + '). تم تسليم الاختبار.', true);
+                complete(resultUrl, 2500);
+            } else if (response.status === 'submitted') { complete(resultUrl); }
+        }).catch(function () { /* The local draft remains available for the next save. */ });
+    }
+
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') { reportExit('tab_hidden'); }
     });
     window.addEventListener('blur', function () { reportExit('window_blur'); });
-
-    // --- Detection: leaving the page (don't allow leaving until submit) -----
-    window.addEventListener('beforeunload', function (e) {
-        if (submitting || locked) { return; }
-        reportExit('beforeunload', true);
-        e.preventDefault();
-        e.returnValue = '';
-        return '';
+    window.addEventListener('beforeunload', function (event) {
+        reportExit('beforeunload');
+        if (locked || submitting) { return; }
+        event.preventDefault();
+        event.returnValue = '';
     });
-
-    // --- Prevent Back button -------------------------------------------------
     history.pushState(null, '', location.href);
     window.addEventListener('popstate', function () {
-        if (submitting || locked) { return; }
+        if (locked || submitting) { return; }
         reportExit('back_navigation');
-        history.pushState(null, '', location.href);
+        if (!locked) { history.pushState(null, '', location.href); }
     });
 
-    // --- Multi-tab guard (same browser) via BroadcastChannel ----------------
     if ('BroadcastChannel' in window) {
-        var chan = new BroadcastChannel('exam-' + examId);
-        // announce that this tab now owns the exam
-        chan.postMessage({ claim: sessionTok });
-        chan.onmessage = function (ev) {
-            if (ev.data && ev.data.claim && ev.data.claim !== sessionTok) {
-                // another tab in this browser claimed the exam → this one is stale
+        var channel = new BroadcastChannel('exam-{{ $exam->id }}');
+        channel.postMessage({ claim: token });
+        channel.onmessage = function (event) {
+            if (!locked && !submitting && event.data && event.data.claim && event.data.claim !== token) {
                 reportExit('multi_tab');
-                lockExam('الاختبار مفتوح في تبويب آخر',
-                         'لا يُسمح بفتح الاختبار في أكثر من تبويب. أكمل الاختبار في التبويب الآخر.',
-                         true);
+                superseded();
             }
         };
     }
 
-    // --- Single-session heartbeat (cross-device) ----------------------------
+    var beating = false;
     function heartbeat() {
-        if (locked || submitting) { return; }
-        fetch(beatUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'X-CSRF-TOKEN': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: 'token=' + encodeURIComponent(sessionTok) + '&_token=' + encodeURIComponent(csrfToken)
-        }).then(function (r) { return r.json(); })
-          .then(function (data) {
-              if (data && data.valid === false) {
-                  if (data.reason === 'submitted') {
-                      lockExam('انتهى الاختبار', 'تم تسليم هذا الاختبار بالفعل.', true);
-                      setTimeout(function () { window.location = resultUrl; }, 2000);
-                  } else {
-                      lockExam('جلسة جديدة للاختبار',
-                               'تم فتح هذا الاختبار في جلسة أحدث. هذه الجلسة لم تعد صالحة.',
-                               true);
-                  }
-              }
-          }).catch(function () { /* ignore transient errors */ });
+        if (beating || locked) { return; }
+        beating = true;
+        var request = ++clockRequest;
+        var sentAt = performance.now();
+        post(beatUrl, { token: token }).then(function (response) {
+            beating = false;
+            if (locked) { return; }
+            if (response.valid) { correctClock(response, request, sentAt); }
+            else if (response.reason === 'submitted') { complete(resultUrl); }
+            else if (response.reason === 'superseded') { superseded(); }
+        }).catch(function (error) {
+            beating = false;
+            if (error === 401 || error === 419) { setState(sessionExpired); }
+        });
     }
-    setInterval(heartbeat, 5000);
 
-    // --- Allow leaving only via deliberate submit ---------------------------
-    if (form) {
-        form.addEventListener('submit', function () { submitting = true; });
-    }
+    window.addEventListener('online', save);
+    setInterval(save, 3000);
+    setInterval(heartbeat, 5000);
+    setInterval(tick, 200);
+    tick();
+    save();
 })();
 </script>
 @endpush

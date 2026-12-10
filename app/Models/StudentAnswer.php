@@ -11,12 +11,14 @@ class StudentAnswer extends Model
         'student_exam_id',
         'question_id',
         'answer',
+        'revision',
         'marks_obtained',
         'is_correct',
         'feedback',
     ];
 
     protected $casts = [
+        'revision' => 'integer',
         'marks_obtained' => 'decimal:2',
         'is_correct' => 'boolean',
     ];

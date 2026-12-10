@@ -23,6 +23,7 @@ Schedule::command('attendance:send-daily-absence-messages')->hourly();
 
 // البرامج التعليمية الخاصة (#368) — finalize attempts whose server deadline has passed.
 Schedule::command('special-programs:finalize-overdue')->everyFiveMinutes();
+Schedule::command('exams:finish-overdue')->everyMinute();
 
 if (config('awwal_plus.sync')) {
     Schedule::command('awwal-plus:sync --trigger=schedule')->everyFiveMinutes()->withoutOverlapping();
