@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Exam;
 use App\Models\GradeReport;
+use App\Models\Notification;
 use App\Models\StudentGradeValue;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Modules\Users\Controllers\Concerns\ResolvesTeacherStudents;
@@ -285,8 +286,6 @@ class ExamController extends Controller
             ...$this->termRules(),
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
-            'total_marks' => 'required|numeric|min:1',
-            'pass_marks' => 'nullable|numeric|min:0',
             'duration_minutes' => 'nullable|integer|min:1',
             'start_time' => 'nullable|date',
             'end_time' => 'nullable|date|after:start_time',
@@ -313,6 +312,8 @@ class ExamController extends Controller
             $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
         }
 
+        // Both follow the questions (Exam::syncMarks).
+        $validated['total_marks'] = $validated['pass_marks'] = 0;
         $validated['teacher_id'] = Auth::id();
         $validated['shuffle_questions'] = $request->boolean('shuffle_questions');
         $validated['shuffle_answers'] = $request->boolean('shuffle_answers');
@@ -377,8 +378,6 @@ class ExamController extends Controller
             ...$this->termRules($exam),
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
-            'total_marks' => 'required|numeric|min:1',
-            'pass_marks' => 'nullable|numeric|min:0',
             'duration_minutes' => 'nullable|integer|min:1',
             'start_time' => 'nullable|date',
             'end_time' => 'nullable|date|after:start_time',
@@ -406,6 +405,7 @@ class ExamController extends Controller
         $exam->update($validated);
         $exam->targetStudents()->sync($studentIds);
         app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examChanged($exam);
+        $this->notifyStudents($exam);
 
         return redirect()->route($this->routePrefix() . '.show', $exam)
             ->with('success', 'تم تحديث الاختبار بنجاح.');
@@ -436,8 +436,31 @@ class ExamController extends Controller
             'is_published' => true,
             'status' => 'scheduled',
         ]);
+        $this->notifyStudents($exam);
 
         return back()->with('success', 'تم نشر الاختبار بنجاح.');
+    }
+
+    /** In-app notice, once per student and exam, to those who can now see the exam in their list. */
+    private function notifyStudents(Exam $exam): void
+    {
+        if (! $exam->is_published || ! in_array($exam->status, ['scheduled', 'active'], true) || $exam->end_time?->isPast()) {
+            return;
+        }
+
+        // Straight on the pivot, like Exam::scopeVisibleToStudent.
+        $targets = DB::table('exam_students')->where('exam_id', $exam->id)->pluck('student_id');
+        $students = $this->classStudentsQuery($exam->class_id, null)
+            ->when($targets->isNotEmpty(), fn ($q) => $q->whereKey($targets))
+            ->get(['users.id']);
+
+        DB::transaction(function () use ($exam, $students) {
+            foreach ($students as $student) {
+                if (DB::table('exam_notified_students')->insertOrIgnore(['exam_id' => $exam->id, 'student_id' => $student->id])) {
+                    Notification::sendExamPublished($student, $exam);
+                }
+            }
+        });
     }
 
     /**

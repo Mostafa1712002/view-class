@@ -59,13 +59,6 @@
         </div>
     </div>
 
-    @if($totalMarks != $exam->total_marks)
-        <div class="alert alert-warning">
-            <i class="bi bi-exclamation-triangle me-1"></i>
-            <strong>تنبيه:</strong> مجموع درجات الأسئلة ({{ number_format($totalMarks, 1) }}) لا يتطابق مع الدرجة الكلية للاختبار ({{ number_format($exam->total_marks, 1) }})
-        </div>
-    @endif
-
     {{-- Questions List --}}
     <div class="card">
         <div class="card-body">

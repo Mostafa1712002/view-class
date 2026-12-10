@@ -106,7 +106,7 @@
                         </div>
 
                         <div class="row">
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-12 mb-3">
                                 <label class="form-label">نوع الاختبار <span class="text-danger">*</span></label>
                                 <select name="type" class="form-select @error('type') is-invalid @enderror" required>
                                     @foreach(\App\Models\Exam::TYPES as $key => $label)
@@ -116,22 +116,6 @@
                                     @endforeach
                                 </select>
                                 @error('type')
-                                    <div class="invalid-feedback">{{ $message }}</div>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">الدرجة الكلية <span class="text-danger">*</span></label>
-                                <input type="number" name="total_marks" class="form-control @error('total_marks') is-invalid @enderror" value="{{ old('total_marks', $exam->total_marks) }}" min="1" step="0.5" required>
-                                @error('total_marks')
-                                    <div class="invalid-feedback">{{ $message }}</div>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">درجة النجاح</label>
-                                <input type="number" name="pass_marks" class="form-control @error('pass_marks') is-invalid @enderror" value="{{ old('pass_marks', $exam->pass_marks) }}" min="0" step="0.5">
-                                @error('pass_marks')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
                             </div>
@@ -166,7 +150,7 @@
 
                         <div class="row">
                             <div class="col-md-6 mb-3">
-                                <label class="form-label">وقت البدء</label>
+                                <label class="form-label">تاريخ البدء</label>
                                 <input type="datetime-local" name="start_time" class="form-control @error('start_time') is-invalid @enderror" value="{{ old('start_time', $exam->start_time?->format('Y-m-d\TH:i')) }}">
                                 @error('start_time')
                                     <div class="invalid-feedback">{{ $message }}</div>
@@ -174,7 +158,7 @@
                             </div>
 
                             <div class="col-md-6 mb-3">
-                                <label class="form-label">وقت الانتهاء</label>
+                                <label class="form-label">تاريخ الانتهاء</label>
                                 <input type="datetime-local" name="end_time" class="form-control @error('end_time') is-invalid @enderror" value="{{ old('end_time', $exam->end_time?->format('Y-m-d\TH:i')) }}">
                                 @error('end_time')
                                     <div class="invalid-feedback">{{ $message }}</div>

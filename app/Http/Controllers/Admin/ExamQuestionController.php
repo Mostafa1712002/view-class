@@ -476,8 +476,7 @@ class ExamQuestionController extends Controller
      */
     private function updateExamTotalMarks(Exam $exam): void
     {
-        $totalMarks = $exam->questions()->sum('marks');
-        $exam->update(['total_marks' => $totalMarks]);
+        $exam->syncMarks();
         app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examChanged($exam);
     }
 }

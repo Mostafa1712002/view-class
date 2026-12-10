@@ -53,6 +53,9 @@ class Exam extends Model
         'grade_level' => 'integer',
     ];
 
+    /** Same limit as the «راسب» grade label (StudentExam::getGradeLabel). */
+    public const PASS_RATIO = 0.6;
+
     public const TYPES = [
         'quiz' => 'اختبار قصير',
         'midterm' => 'اختبار نصفي',
@@ -104,6 +107,19 @@ class Exam extends Model
     public function questions(): HasMany
     {
         return $this->hasMany(ExamQuestion::class)->orderBy('order');
+    }
+
+    /**
+     * The total is the sum of the question marks and the pass mark is PASS_RATIO of it.
+     * A pass mark set by hand on an older exam, or none at all, is left as it is.
+     */
+    public function syncMarks(): void
+    {
+        $passMark = fn ($total) => round($total * self::PASS_RATIO, 2);
+        $total = (float) $this->questions()->sum('marks');
+        $followsTotal = $this->pass_marks !== null && (float) $this->pass_marks === $passMark((float) $this->total_marks);
+
+        $this->update(['total_marks' => $total] + ($followsTotal ? ['pass_marks' => $passMark($total)] : []));
     }
 
     /** Specific students this exam is limited to; empty = every student of the class. */

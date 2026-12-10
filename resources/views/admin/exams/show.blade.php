@@ -102,11 +102,11 @@
                         <hr>
                         <div class="row">
                             <div class="col-md-6">
-                                <strong>وقت البدء:</strong>
+                                <strong>تاريخ البدء:</strong>
                                 {{ $exam->start_time ? $exam->start_time->format('Y-m-d H:i') : '-' }}
                             </div>
                             <div class="col-md-6">
-                                <strong>وقت الانتهاء:</strong>
+                                <strong>تاريخ الانتهاء:</strong>
                                 {{ $exam->end_time ? $exam->end_time->format('Y-m-d H:i') : '-' }}
                             </div>
                         </div>

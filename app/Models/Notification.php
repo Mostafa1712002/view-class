@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class Notification extends Model
 {
@@ -139,14 +140,22 @@ class Notification extends Model
         ]);
     }
 
-    public static function sendExamScheduled(User $student, string $subjectName, string $date): self
+    public static function sendExamPublished(User $student, Exam $exam): self
     {
+        $dates = implode(' و', array_filter([
+            $exam->start_time ? 'يبدأ في '.$exam->start_time->format('Y-m-d H:i') : null,
+            $exam->end_time ? 'ينتهي في '.$exam->end_time->format('Y-m-d H:i') : null,
+        ]));
+
         return self::create([
             'user_id' => $student->id,
             'type' => 'exam_scheduled',
-            'title' => 'اختبار قادم',
-            'body' => "تم جدولة اختبار {$subjectName} بتاريخ {$date}",
+            'title' => 'اختبار جديد: '.Str::limit($exam->title, 200),
+            'body' => 'لديك اختبار في مادة '.$exam->subject?->name.($dates ? '، '.$dates : '').'.',
             'color' => 'info',
+            'action_url' => route('student.exams'),
+            'action_text' => 'عرض الاختبارات',
+            'data' => ['exam_id' => $exam->id],
         ]);
     }
 
