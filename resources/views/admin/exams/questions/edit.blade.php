@@ -138,11 +138,11 @@
                             <label class="form-label">الإجابة الصحيحة <span class="text-danger">*</span></label>
                             <div class="d-flex gap-4">
                                 <div class="form-check">
-                                    <input type="radio" name="correct_answer_tf" value="true" class="form-check-input" id="tfTrue" {{ old('correct_answer_tf', $question->correct_answer) == 'true' ? 'checked' : '' }}>
+                                    <input type="radio" name="correct_answer_tf" value="true" class="form-check-input" id="tfTrue" @checked(\App\Models\ExamQuestion::truthValue(old('correct_answer_tf', $question->correct_answer)) === true)>
                                     <label class="form-check-label" for="tfTrue">صح</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="correct_answer_tf" value="false" class="form-check-input" id="tfFalse" {{ old('correct_answer_tf', $question->correct_answer) == 'false' ? 'checked' : '' }}>
+                                    <input type="radio" name="correct_answer_tf" value="false" class="form-check-input" id="tfFalse" @checked(\App\Models\ExamQuestion::truthValue(old('correct_answer_tf', $question->correct_answer)) === false)>
                                     <label class="form-check-label" for="tfFalse">خطأ</label>
                                 </div>
                             </div>

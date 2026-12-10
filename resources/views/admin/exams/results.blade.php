@@ -227,10 +227,10 @@
                                             <span class="text-muted">إجابة الطالب:</span>
                                             {!! \App\Support\RichText::html($answer->answer ?? 'لم يجب') !!}
                                         </div>
-                                        @if($answer->question->correct_answer)
+                                        @if($answer->question->correctAnswerText())
                                             <div class="mb-0 text-success">
                                                 <span class="text-muted">الإجابة الصحيحة:</span>
-                                                {!! \App\Support\RichText::html($answer->question->correct_answer) !!}
+                                                {!! \App\Support\RichText::html($answer->question->correctAnswerText()) !!}
                                             </div>
                                         @endif
                                         @if($answer->feedback)

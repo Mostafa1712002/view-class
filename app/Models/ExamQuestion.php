@@ -77,7 +77,34 @@ class ExamQuestion extends Model
             return false;
         }
 
+        // The student page sends «صح» / «خطأ», while questions store true / false.
+        if ($this->type === 'true_false') {
+            $correct = self::truthValue($this->correct_answer);
+
+            return $correct !== null && self::truthValue($answer) === $correct;
+        }
+
         return strtolower(trim($answer)) === strtolower(trim($this->correct_answer));
+    }
+
+    /** Read any stored or submitted form of a true/false answer; null when it is neither. */
+    public static function truthValue(?string $value): ?bool
+    {
+        return match (mb_strtolower(trim((string) $value))) {
+            'true', '1', 'صح', 'صحيح' => true,
+            'false', '0', 'خطأ', 'خطا' => false,
+            default => null,
+        };
+    }
+
+    /** The correct answer as readers see it: «صح» / «خطأ» instead of true / false. */
+    public function correctAnswerText(): ?string
+    {
+        return match ($this->type === 'true_false' ? self::truthValue($this->correct_answer) : null) {
+            true => 'صح',
+            false => 'خطأ',
+            null => $this->correct_answer,
+        };
     }
 
     public function getOptionsArray(): array

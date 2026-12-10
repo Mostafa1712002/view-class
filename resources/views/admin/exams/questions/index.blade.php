@@ -128,16 +128,16 @@
                                 </div>
                             @elseif($question->type === 'true_false')
                                 <div class="d-flex gap-4">
-                                    <span class="{{ $question->correct_answer === 'true' ? 'text-success fw-bold' : 'text-muted' }}">
-                                        @if($question->correct_answer === 'true')
+                                    <span class="{{ $question->correctAnswerText() === 'صح' ? 'text-success fw-bold' : 'text-muted' }}">
+                                        @if($question->correctAnswerText() === 'صح')
                                             <i class="bi bi-check-circle-fill me-1"></i>
                                         @else
                                             <i class="bi bi-circle me-1"></i>
                                         @endif
                                         صح
                                     </span>
-                                    <span class="{{ $question->correct_answer === 'false' ? 'text-success fw-bold' : 'text-muted' }}">
-                                        @if($question->correct_answer === 'false')
+                                    <span class="{{ $question->correctAnswerText() === 'خطأ' ? 'text-success fw-bold' : 'text-muted' }}">
+                                        @if($question->correctAnswerText() === 'خطأ')
                                             <i class="bi bi-check-circle-fill me-1"></i>
                                         @else
                                             <i class="bi bi-circle me-1"></i>

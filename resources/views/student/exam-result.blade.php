@@ -70,8 +70,8 @@
                             @endif
                         </div>
                         <div class="mb-1 small"><span class="text-muted">إجابتك:</span> {!! \App\Support\RichText::html($ans->answer ?: '—') !!}</div>
-                        @if($exam->show_results && $q->isAutoGradable() && $q->correct_answer)
-                            <div class="mb-0 small text-success"><span class="text-muted">الإجابة الصحيحة:</span> {!! \App\Support\RichText::html($q->correct_answer) !!}</div>
+                        @if($exam->show_results && $q->isAutoGradable() && $q->correctAnswerText())
+                            <div class="mb-0 small text-success"><span class="text-muted">الإجابة الصحيحة:</span> {!! \App\Support\RichText::html($q->correctAnswerText()) !!}</div>
                         @endif
                     </div>
                 @endforeach

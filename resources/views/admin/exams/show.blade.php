@@ -156,7 +156,7 @@
                             @elseif($question->type === 'true_false')
                                 <p class="text-success mb-2">
                                     <i class="bi bi-check-circle-fill me-1"></i>
-                                    الإجابة: {{ $question->correct_answer === 'true' ? 'صح' : 'خطأ' }}
+                                    الإجابة: {{ $question->correctAnswerText() ?: '—' }}
                                 </p>
                             @endif
 
