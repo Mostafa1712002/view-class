@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Modules\QuestionBankCore\Services\QbScopeService;
 use App\Support\FixedTermWeek;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 class QuestionBank extends Model
 {
@@ -152,6 +154,24 @@ class QuestionBank extends Model
                         });
                 });
         });
+    }
+
+    /**
+     * Banks of the same subject, grade and term: the only destinations a question may be copied to.
+     * A value the source itself lacks is not a constraint.
+     *
+     * @param  Collection<int, Subject>  $subjects
+     * @param  int|string|null  $term  fixed term number, or the term name when terms are dated
+     */
+    public function scopeMatchingClassification(Builder $query, Collection $subjects, ?int $grade, int|string|null $term): Builder
+    {
+        return $query
+            ->when($subjects->isNotEmpty(), fn (Builder $banks) => $banks->whereHas('subjects', fn (Builder $subject) => $subject
+                ->whereKey(app(QbScopeService::class)->sameSubjectIds($subjects))))
+            ->when($grade, fn (Builder $banks) => $banks->where('grade_level', $grade))
+            ->when($term, fn (Builder $banks) => FixedTermWeek::enabled()
+                ? $banks->where('term_number', $term)
+                : $banks->whereHas('term', fn (Builder $terms) => $terms->whereRaw('TRIM(name) = ?', [trim($term)])));
     }
 
     /**

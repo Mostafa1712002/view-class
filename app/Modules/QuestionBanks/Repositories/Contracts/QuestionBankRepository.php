@@ -5,6 +5,7 @@ namespace App\Modules\QuestionBanks\Repositories\Contracts;
 use App\Models\BankQuestion;
 use App\Models\QuestionBank;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 interface QuestionBankRepository
@@ -71,6 +72,12 @@ interface QuestionBankRepository
     public function reviewDestinations(): Collection;
 
     public function findReviewDestination(int $bankId): ?QuestionBank;
+
+    /** Review destinations with the question's subject, grade and term. */
+    public function reviewDestinationIdsFor(BankQuestion $question): array;
+
+    /** General and «الأول بلس» banks that questions of $source may be copied to. */
+    public function copyDestinations(QuestionBank $source): Builder;
 
     public function settingsSchools(): Collection;
 

@@ -14,6 +14,10 @@
         'visibility' => ['filter_visibility', ['private' => __('question_banks.visibility_private'), 'public' => __('question_banks.visibility_public')]],
         'copied' => ['awwal_plus_review.copied_filter', ['not_copied' => __('question_banks.awwal_plus_review.not_copied')]],
     ];
+    $destinationLabels = $destinations->mapWithKeys(fn ($bank) => [
+        $bank->id => implode(' - ', array_filter([$bank->name_ar, $bank->gradeLabel(), $bank->termLabel()])),
+    ]);
+    $destinationHints = \Illuminate\Support\Arr::only(__('question_banks.awwal_plus_review'), ['select_question_first', 'pick_destination', 'no_matching_destination']);
 @endphp
 
 @section('content')
@@ -75,11 +79,8 @@
                     <div class="d-flex align-items-end flex-wrap mb-3" style="gap:.5rem">
                         <div>
                             <label for="review-destination" class="form-label">@lang('question_banks.awwal_plus_review.destination')</label>
-                            <select id="review-destination" name="destination_bank_id" class="form-control" required>
-                                <option value="">@lang('question_banks.awwal_plus_review.pick_destination')</option>
-                                @foreach($destinations as $destination)
-                                    <option value="{{ $destination->id }}">{{ $destination->name_ar }}</option>
-                                @endforeach
+                            <select id="review-destination" name="destination_bank_id" class="form-control" required disabled>
+                                <option value="">@lang('question_banks.awwal_plus_review.select_question_first')</option>
                             </select>
                         </div>
                         <button type="submit" id="review-copy" class="btn btn-primary" disabled>
@@ -100,7 +101,6 @@
                             <th>@lang('question_banks.awwal_plus_review.type')</th>
                             <th>@lang('question_banks.col_school')</th>
                             <th style="min-width:10rem">@lang('question_banks.awwal_plus_review.bank')</th>
-                            <th>@lang('question_banks.col_subject')</th>
                             <th>@lang('question_banks.col_grade')</th>
                             <th>@lang('question_banks.col_term')</th>
                             <th>@lang('question_banks.col_creator')</th>
@@ -113,9 +113,10 @@
                             <tr>
                                 <td>
                                     <input type="checkbox" name="question_ids[]" value="{{ $question->id }}"
-                                           data-subject="{{ $question->subject_id ?: ($question->bank->subjects->first()?->id ?? '') }}"
-                                           data-grade="{{ $question->grade_id ?? $question->bank->grade_level ?? '' }}"
+                                           data-subject="{{ $question->effectiveSubject()?->id }}"
+                                           data-grade="{{ $question->effectiveGrade() }}"
                                            data-term="{{ $fixedTerms ? $question->effectiveTermNumber() : $termName }}"
+                                           data-destinations="{{ implode(',', $destinationIds[$question->id]) }}"
                                            aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
                                 </td>
                                 <td>
@@ -131,8 +132,7 @@
                                     {{ $question->bank->name_ar }}
                                     <span class="badge badge-{{ $question->bank->visibility === 'public' ? 'info' : 'secondary' }}">@lang('question_banks.visibility_'.$question->bank->visibility)</span>
                                 </td>
-                                <td>{{ $question->subject?->name ?? ($question->bank->subjects->pluck('name')->join('، ') ?: '—') }}</td>
-                                <td>{{ $grades[$question->grade_id ?? $question->bank->grade_level] ?? '—' }}</td>
+                                <td>{{ $grades[$question->effectiveGrade()] ?? '—' }}</td>
                                 <td>{{ $termName !== '' ? $termName : '—' }}</td>
                                 <td>{{ $question->creator->name ?? $question->creator->username ?? '—' }}</td>
                                 <td>{{ $question->created_at?->format('Y-m-d') }}</td>
@@ -144,7 +144,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="11" class="text-center text-muted">@lang('question_banks.owner_review_empty')</td></tr>
+                            <tr><td colspan="10" class="text-center text-muted">@lang('question_banks.owner_review_empty')</td></tr>
                         @endforelse
                         </tbody>
                     </table>
@@ -218,6 +218,18 @@
     if (selectAll) {
         const rows = Array.from(document.querySelectorAll('#review-copy-form input[name="question_ids[]"]'));
         const copy = document.getElementById('review-copy');
+        const destination = document.getElementById('review-destination');
+        const banks = @json($destinationLabels);
+        const destinationText = @json($destinationHints);
+        // The target bank opens only after a question is picked, with the banks the server matched to it.
+        function syncDestinations() {
+            const row = rows.find(item => item.checked);
+            const ids = row?.dataset.destinations ? row.dataset.destinations.split(',') : [];
+            const current = destination.value;
+            const hint = !row ? 'select_question_first' : (ids.length ? 'pick_destination' : 'no_matching_destination');
+            destination.replaceChildren(new Option(destinationText[hint], ''), ...ids.map(id => new Option(banks[id], id, false, id === current)));
+            destination.disabled = ids.length === 0;
+        }
         const mixedModal = document.getElementById('review-mixed-modal');
         const mixedReasons = document.getElementById('review-mixed-reasons');
         const mixedText = @json(__('question_banks.awwal_plus_review.mixed_reasons'));
@@ -247,7 +259,8 @@
             const selected = rows.filter(row => row.checked).length;
             selectAll.checked = selected === rows.length;
             selectAll.indeterminate = selected > 0 && selected < rows.length;
-            copy.disabled = selected === 0;
+            syncDestinations();
+            copy.disabled = destination.disabled;
         }
         selectAll.addEventListener('change', () => {
             const reference = rows.find(row => row.checked) || rows[0];

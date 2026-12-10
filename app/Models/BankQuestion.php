@@ -161,6 +161,17 @@ class BankQuestion extends Model
         return $this->belongsTo(AcademicTerm::class, 'semester_id');
     }
 
+    /** The question's own subject, else its bank's. */
+    public function effectiveSubject(): ?Subject
+    {
+        return $this->subject ?? $this->bank?->subjects->first();
+    }
+
+    public function effectiveGrade(): ?int
+    {
+        return $this->grade_id ?? $this->bank?->grade_level;
+    }
+
     public function effectiveTermNumber(): ?int
     {
         if (! FixedTermWeek::enabled()) {

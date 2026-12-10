@@ -280,12 +280,13 @@ class AwwalPlusPermissionsTest extends TestCase
         $teacher = $this->createTeacher();
         $sourceSchool = School::factory()->create();
         $source = $this->bank($sourceSchool);
-        $owner = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public']);
+        $owner = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public', 'grade_level' => 5]);
         $public = $this->bank($sourceSchool, ['visibility' => 'public']);
         $program = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public', 'category_type' => 'special_program']);
         $super = $this->createSuperAdmin();
         $subject = Subject::create(['name' => 'Review subject', 'school_id' => $sourceSchool->id, 'is_active' => true]);
         $source->subjects()->attach($subject);
+        $owner->subjects()->attach($subject);
         $question = $this->question($source, $super, ['question_code' => 'RQ-1', 'grade_id' => 5, 'reviewed_by' => $super->id, 'reviewed_at' => now()]);
         $question->answers()->create(['answer_text' => 'Example answer', 'is_correct' => true]);
         $passage = Passage::create(['question_bank_id' => $source->id, 'passage_text' => 'Source passage']);

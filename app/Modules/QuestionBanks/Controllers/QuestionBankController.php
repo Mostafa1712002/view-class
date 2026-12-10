@@ -158,8 +158,8 @@ class QuestionBankController extends Controller
         $singleSubjectId = $data['subject_id'] ?? null;
         if ($singleSubjectId) {
             $subject = Subject::find($singleSubjectId);
-            $derivedNameAr = $subject ? ('بنك أسئلة ' . $subject->name) : ($data['name_ar'] ?? '');
-            $derivedNameEn = $subject?->name_en ? ('Question Bank — ' . $subject->name_en) : ($data['name_en'] ?? null);
+            $derivedNameAr = $subject?->name ?? ($data['name_ar'] ?? '');
+            $derivedNameEn = $subject?->name_en ?: ($data['name_en'] ?? null);
         } else {
             $derivedNameAr = $data['name_ar'] ?? '';
             $derivedNameEn = $data['name_en'] ?? null;
@@ -259,8 +259,8 @@ class QuestionBankController extends Controller
             }
 
             $payload = [
-                'name_ar'                 => 'بنك أسئلة ' . $subject->name,
-                'name_en'                 => $subject->name_en ? 'Question Bank — ' . $subject->name_en : null,
+                'name_ar'                 => $subject->name,
+                'name_en'                 => $subject->name_en ?: null,
                 'school_id'               => $schoolId,
                 'is_library'              => false,
                 'visibility'              => $data['visibility'],
@@ -439,22 +439,15 @@ class QuestionBankController extends Controller
         $dest = QuestionBank::findOrFail((int) $data['destination_bank_id']);
         abort_if($dest->id === $src->id, 422);
         abort_unless($dest->is_owner_bank || $dest->visibility === QuestionBank::VISIBILITY_PUBLIC, 422, __('question_banks.copy_dest_invalid'));
+        if (! $this->banks->copyDestinations($src)->whereKey($dest->id)->exists()) {
+            return redirect()->back()->withErrors(['destination_bank_id' => __('question_banks.copy_dest_mismatch')]);
+        }
 
         $result = $this->banks->copyQuestions($data['question_ids'], $dest, auth()->id(), $src->id);
 
         return redirect()
             ->back()
             ->with('success', __('question_banks.flash_questions_copied', ['count' => $result['copied'], 'bank' => $dest->name_ar]));
-    }
-
-    /** Destination banks a super-admin may promote INTO: public + owner banks. */
-    public function promotionTargets(): \Illuminate\Support\Collection
-    {
-        return QuestionBank::query()
-            ->where('is_library', false)
-            ->where(fn ($q) => $q->where('is_owner_bank', true)->orWhere('visibility', QuestionBank::VISIBILITY_PUBLIC))
-            ->orderBy('name_ar')
-            ->get(['id', 'name_ar', 'name_en', 'is_owner_bank', 'visibility']);
     }
 
     // ---- Phase 4: cross-tenant access request + approval ----

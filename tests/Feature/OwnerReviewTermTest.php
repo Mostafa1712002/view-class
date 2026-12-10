@@ -24,7 +24,8 @@ class OwnerReviewTermTest extends AwwalPlusPermissionsTest
         $subject = Subject::factory()->create(['school_id' => $school->id]);
         $bank = $this->bank($school, ['semester_id' => $first->id, 'grade_level' => 5]);
         $otherBank = $this->bank($otherSchool, ['semester_id' => $matching->id, 'grade_level' => 5]);
-        $owner = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public']);
+        $owner = $this->bank(null, ['is_owner_bank' => true, 'visibility' => 'public', 'semester_id' => $matching->id, 'grade_level' => 5]);
+        $owner->subjects()->attach($subject);
         $creator = $this->createSuperAdmin();
         $attributes = ['subject_id' => $subject->id];
 

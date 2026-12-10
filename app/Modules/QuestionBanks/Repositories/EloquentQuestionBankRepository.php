@@ -440,6 +440,29 @@ class EloquentQuestionBankRepository implements QuestionBankRepository
         return $this->reviewDestinationQuery()->find($bankId);
     }
 
+    public function reviewDestinationIdsFor(BankQuestion $question): array
+    {
+        return $this->reviewDestinationQuery()->matchingClassification(
+            collect([$question->effectiveSubject()])->filter(),
+            $question->effectiveGrade(),
+            FixedTermWeek::enabled() ? $question->effectiveTermNumber() : $question->effectiveTermName(),
+        )->pluck('id')->all();
+    }
+
+    public function copyDestinations(QuestionBank $source): Builder
+    {
+        return QuestionBank::query()
+            ->where('is_library', false)
+            ->whereKeyNot($source->id)
+            ->where(fn (Builder $banks) => $banks->where('is_owner_bank', true)
+                ->orWhere('visibility', QuestionBank::VISIBILITY_PUBLIC))
+            ->matchingClassification(
+                $source->subjects,
+                $source->grade_level,
+                FixedTermWeek::enabled() ? $source->term_number : $source->term?->name,
+            );
+    }
+
     private function reviewDestinationQuery(): Builder
     {
         return QuestionBank::query()->where('is_owner_bank', true)->where('is_library', false)

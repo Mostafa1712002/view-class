@@ -21,7 +21,7 @@
                 <option value="">— @lang('question_banks.subject_for_bank') —</option>
                 @foreach($subjectOptions as $subject)
                     <option value="{{ $subject->id }}" data-grades="{{ implode(',', (array) $subject->grade_levels) }}"
-                            data-name="{{ $subject->name }}"
+                            data-name="{{ $subject->name }}" data-name-en="{{ $subject->name_en }}"
                             @selected($selectedSubjectId == $subject->id)>
                         {{ $subject->name }}@if($subject->name_en) ({{ $subject->name_en }})@endif
                     </option>
@@ -186,9 +186,9 @@ jQuery(function ($) {
         function syncName() {
             var opt = subSel.options[subSel.selectedIndex];
             if (opt && opt.value) {
-                nameAr.value = 'بنك أسئلة ' + (opt.dataset.name || opt.text.split('(')[0].trim());
-                if (nameEn && opt.dataset.nameEn) {
-                    nameEn.value = 'Question Bank — ' + opt.dataset.nameEn;
+                nameAr.value = opt.dataset.name;
+                if (nameEn) {
+                    nameEn.value = opt.dataset.nameEn;
                 }
             }
         }

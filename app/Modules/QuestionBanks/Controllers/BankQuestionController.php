@@ -131,19 +131,11 @@ class BankQuestionController extends Controller
         // or owner («منصة الأول») bank.
         $promotionTargets = collect();
         if (auth()->user()?->isSuperAdmin()) {
-            $subjectNames = $bank->subjects->pluck('name');
-            $promotionTargets = QuestionBank::query()
+            $promotionTargets = $this->banks->copyDestinations($bank)
                 ->with('school:id,name')
                 ->when(! FixedTermWeek::enabled(), fn ($q) => $q->with('term:id,name'))
-                ->when($subjectNames->isNotEmpty(), fn ($q) => $q->whereHas('subjects',
-                    fn ($subjects) => $subjects->whereIn('subjects.name', $subjectNames)))
-                ->when($bank->grade_level !== null, fn ($q) => $q->where('grade_level', $bank->grade_level))
-                ->where('is_library', false)
-                ->where('id', '!=', $bank->id)
-                ->where(fn ($q) => $q->where('is_owner_bank', true)->orWhere('visibility', 'public'))
-                ->orderBy('name_ar')
-                ->get(['id', 'name_ar', 'is_owner_bank', 'visibility', 'grade_level', 'external_platform', 'external_id',
-                    FixedTermWeek::enabled() ? 'term_number' : 'semester_id', 'school_id']);
+                ->orderBy('name_ar')->orderBy('id')
+                ->get();
         }
 
         $access = new AwwalPlusAccess;

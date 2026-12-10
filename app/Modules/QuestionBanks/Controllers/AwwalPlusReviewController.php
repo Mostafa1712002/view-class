@@ -41,7 +41,15 @@ final class AwwalPlusReviewController extends Controller
                 fn ($grade) => $school->stage === null || $grade['level'] === $school->stage)),
         ]);
 
+        $destinationIds = [];
+        foreach ($questions as $question) {
+            $destinationIds[$this->selectionGroup($question)] ??= $this->banks->reviewDestinationIdsFor($question);
+        }
+
         return view('admin.question-banks.owner-review', [
+            'destinationIds' => $questions->getCollection()->mapWithKeys(fn (BankQuestion $question) => [
+                $question->id => $destinationIds[$this->selectionGroup($question)],
+            ]),
             'questions' => $questions,
             'filters' => $filters,
             'schools' => $schools,
@@ -74,21 +82,19 @@ final class AwwalPlusReviewController extends Controller
             'question_ids.*' => ['required', 'integer', 'min:1'],
             'destination_bank_id' => ['required', 'integer'],
         ]);
-        $selectionGroups = BankQuestion::with('bank.subjects')
+        $questions = BankQuestion::with(['subject', 'bank.subjects'])
             ->when(! FixedTermWeek::enabled(), fn ($query) => $query->with(['semester', 'bank.term']))
-            ->whereKey($data['question_ids'])->get()
-            ->map(fn (BankQuestion $question) => [
-                (string) ($question->subject_id ?: ($question->bank?->subjects->first()?->id ?? '')),
-                (string) ($question->grade_id ?? $question->bank?->grade_level ?? ''),
-                FixedTermWeek::enabled() ? $question->effectiveTermNumber() : $question->effectiveTermName(),
-            ])->uniqueStrict();
+            ->whereKey($data['question_ids'])->get();
 
-        if ($selectionGroups->count() > 1) {
+        if ($questions->map($this->selectionGroup(...))->uniqueStrict()->count() > 1) {
             return back()->withErrors(['question_ids' => __('question_banks.awwal_plus_review.mixed_selection')]);
         }
 
         $destination = $this->banks->findReviewDestination($data['destination_bank_id']);
         abort_if(! $destination, 422, __('question_banks.awwal_plus_review.invalid_destination'));
+        if ($questions->isNotEmpty() && ! in_array($destination->id, $this->banks->reviewDestinationIdsFor($questions->first()), true)) {
+            return back()->withErrors(['destination_bank_id' => __('question_banks.copy_dest_mismatch')]);
+        }
 
         $result = $this->banks->copyQuestions($data['question_ids'], $destination, $request->user()->id);
         $messages = [__('question_banks.awwal_plus_review.copied', ['copied' => $result['copied'], 'bank' => $destination->name_ar])];
@@ -105,5 +111,15 @@ final class AwwalPlusReviewController extends Controller
         }
 
         return $response;
+    }
+
+    /** Questions are copied together only when they share a subject, a grade and a term. */
+    private function selectionGroup(BankQuestion $question): string
+    {
+        return implode('|', [
+            $question->effectiveSubject()?->id,
+            $question->effectiveGrade(),
+            FixedTermWeek::enabled() ? $question->effectiveTermNumber() : $question->effectiveTermName(),
+        ]);
     }
 }

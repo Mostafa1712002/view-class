@@ -326,12 +326,21 @@
             </div>
         </div>
 
-        @if(auth()->user()?->isSuperAdmin() && $promotionTargets->isNotEmpty())
+        @if(auth()->user()?->isSuperAdmin() && $promotionTargets->isEmpty())
+            <p class="text-muted small px-3">@lang('question_banks.promote_no_dest')</p>
+        @elseif(auth()->user()?->isSuperAdmin())
         <div class="d-flex align-items-center mb-2 flex-wrap" style="gap:.5rem;">
-            <select id="qbPromoteDest" class="form-control" style="max-width:340px;">
+            <select id="qbPromoteDest" class="form-control" style="max-width:420px;" aria-label="@lang('question_banks.promote_pick_dest')">
                 <option value="">@lang('question_banks.promote_pick_dest')</option>
                 @foreach($promotionTargets as $t)
-                    <option value="{{ $t->id }}">{{ $t->name_ar }} - {{ $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier) }} - {{ implode(' · ', array_filter([$t->gradeLabel(), $t->termLabel()])) ?: '—' }} - {{ $t->school?->name ?? '—' }}</option>
+                    <option value="{{ $t->id }}">{{ implode(' - ', array_filter([
+                        $t->name_ar,
+                        $t->tier === 'owner' ? __('question_banks.scope_owner') : __('question_banks.visibility_'.$t->tier),
+                        $t->tier === 'owner' ? null : $t->school?->name,
+                        // Only needed when this bank has no grade or term to match on.
+                        $bank->grade_level ? null : $t->gradeLabel(),
+                        $bank->termLabel() ? null : $t->termLabel(),
+                    ])) }}</option>
                 @endforeach
             </select>
             <button type="button" class="btn btn-primary" onclick="qbPromoteSelected()">

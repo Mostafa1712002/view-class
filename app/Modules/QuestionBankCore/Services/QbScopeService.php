@@ -208,6 +208,27 @@ class QbScopeService
     }
 
     /**
+     * Every subject, in any school, that is the same subject: linked to the same ready subject or sharing its name.
+     *
+     * @param Collection<int, Subject> $subjects
+     */
+    public function sameSubjectIds(Collection $subjects): Collection
+    {
+        if ($subjects->isEmpty()) {
+            return collect();
+        }
+
+        $roots = $this->skillSubjectIds($subjects)->flip();
+        $all = Subject::query()->get(['id', 'name', 'template_subject_id']);
+        $name = fn (Subject $subject) => PlusSubjectRules::normalizeName($subject->name);
+        $names = $all->filter(fn (Subject $subject) => $roots->has($subject->id))->map($name)->flip();
+
+        return $all->filter(fn (Subject $subject) => $roots->has($subject->id)
+            || $roots->has($subject->template_subject_id ?? 0)
+            || $names->has($name($subject)))->pluck('id')->values();
+    }
+
+    /**
      * Human label for a school's student-gender (school type: بنين / بنات / مشترك).
      */
     public function schoolTypeLabel(?string $gender): string
