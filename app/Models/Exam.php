@@ -191,7 +191,7 @@ class Exam extends Model
 
     public function isAvailable(): bool
     {
-        if (!$this->is_published || $this->status !== 'active') {
+        if (!$this->is_published || !in_array($this->status, ['scheduled', 'active'], true)) {
             return false;
         }
 

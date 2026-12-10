@@ -20,6 +20,11 @@ class StudentExam extends Model
         'percentage',
         'status',
         'session_token',
+        'last_seen_at',
+        'left_at',
+        'page_session',
+        'last_exit_event',
+        'refresh_count',
         'exit_attempts_count',
         'auto_ended',
         'attempt_number',
@@ -28,6 +33,10 @@ class StudentExam extends Model
 
     protected $casts = [
         'started_at' => 'datetime',
+        'last_seen_at' => 'datetime',
+        'left_at' => 'datetime',
+        'last_exit_event' => 'integer',
+        'refresh_count' => 'integer',
         'clock_started_at' => 'datetime',
         'time_ended' => 'boolean',
         'submitted_at' => 'datetime',
@@ -39,6 +48,12 @@ class StudentExam extends Model
     ];
 
     public const GRACE_SECONDS = 10;
+
+    public const PAGE_RETURN_SECONDS = 15;
+
+    public const UNREPORTED_CLOSE_SECONDS = 60;
+
+    public const FREE_REFRESHES = 3;
 
     public const STATUSES = [
         'not_started' => 'لم يبدأ',

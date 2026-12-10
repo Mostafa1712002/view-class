@@ -13,7 +13,7 @@ class ExamsFinishOverdue extends Command
 
     public function handle(ExamAttempts $attempts): int
     {
-        $this->info('finalized: '.$attempts->finishOverdue());
+        $this->info('finalized: '.$attempts->finishOverdue(settleExits: true));
 
         return self::SUCCESS;
     }

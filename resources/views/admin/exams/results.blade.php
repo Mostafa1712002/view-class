@@ -280,7 +280,7 @@
     <div class="card mt-4">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="bi bi-shield-exclamation me-1"></i>سجل محاولات الخروج / الغش</h5>
-            <span class="badge bg-danger">{{ $allExitAttempts->count() }} محاولة</span>
+            <span class="badge bg-danger">{{ $allExitAttempts->where('attempt_type', '!=', 'refresh')->count() }} محاولة</span>
         </div>
         <div class="card-body">
             @if($allExitAttempts->count() > 0)

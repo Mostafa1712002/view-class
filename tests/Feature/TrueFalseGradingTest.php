@@ -31,6 +31,7 @@ class TrueFalseGradingTest extends TestCase
             '2026_11_19_100002_create_exam_students_table',
             '2026_11_19_371000_create_points_tables',
             '2026_12_10_800000_add_exam_timer_columns',
+            '2026_12_11_800000_add_exam_presence_columns',
         ] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }

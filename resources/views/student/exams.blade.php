@@ -39,10 +39,7 @@
                             $now = now();
                             $alreadySubmitted = isset($submittedExamIds) && $submittedExamIds->contains($exam->id);
                             $hasStarted = ! $exam->start_time || $now->gte($exam->start_time);
-                            $canEnter = $hasStarted
-                                && $exam->status === 'active'
-                                && ! $alreadySubmitted
-                                && $exam->questions()->count() > 0;
+                            $canEnter = ! $hasStarted || ($exam->isAvailable() && $exam->questions()->exists());
                         @endphp
                         <div class="border rounded p-3 mb-3">
                             <div class="d-flex justify-content-between align-items-start">
@@ -72,10 +69,8 @@
                                     <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>تم التسليم</span>
                                 @elseif($canEnter)
                                     <a href="{{ route('student.exams.show', $exam) }}" class="btn btn-sm btn-primary">
-                                        <i class="bi bi-pencil-square me-1"></i>دخول الاختبار
+                                        <i class="bi bi-pencil-square me-1"></i>{{ $hasStarted ? 'دخول الاختبار' : 'انتظار بدء الاختبار' }}
                                     </a>
-                                @elseif(! $hasStarted)
-                                    <span class="badge bg-secondary"><i class="bi bi-hourglass-split me-1"></i>لم يبدأ بعد</span>
                                 @else
                                     <span class="badge bg-warning text-dark"><i class="bi bi-clock-history me-1"></i>غير متاح حالياً</span>
                                 @endif

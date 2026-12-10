@@ -31,12 +31,17 @@ class ExamExitAttempt extends Model
         'occurred_at' => 'datetime',
     ];
 
+    public const PAGE_EXIT_TYPES = ['tab_hidden', 'window_blur', 'beforeunload', 'multi_tab', 'back_navigation'];
+
     public const TYPES = [
         'tab_hidden' => 'تغيير التبويب',
         'window_blur' => 'فقدان تركيز النافذة',
         'beforeunload' => 'محاولة مغادرة الصفحة',
         'multi_tab' => 'فتح تبويب آخر',
         'back_navigation' => 'محاولة الرجوع',
+        'refresh' => 'تحديث الصفحة',
+        'repeated_refresh' => 'تحديث متكرر للصفحة',
+        'other_session' => 'فتح الاختبار من جلسة أخرى',
     ];
 
     public function studentExam(): BelongsTo

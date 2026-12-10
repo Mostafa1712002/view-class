@@ -64,7 +64,8 @@
             <i class="bi bi-shield-exclamation me-2"></i>
             <span>
                 هذا الاختبار محمي ضد الغش. لا تغادر الصفحة ولا تغيّر التبويب ولا تفتح الاختبار في نافذة أخرى.
-                تُسجَّل كل محاولة خروج، وبعد {{ $exam->max_exit_attempts ?: \App\Http\Controllers\StudentExamController::AUTO_END_THRESHOLD }} محاولات يتم إنهاء الاختبار تلقائياً.
+                تُسجَّل كل محاولة خروج، ويُنهى الاختبار تلقائيًا عند بلوغ الحد المسموح به ({{ $exam->max_exit_attempts ?: \App\Http\Controllers\StudentExamController::AUTO_END_THRESHOLD }}).
+                أول {{ \App\Models\StudentExam::FREE_REFRESHES }} تحديثات للصفحة لا تُحسب خروجًا، ويُحسب كل تحديث بعدها.
             </span>
         </div>
 
@@ -188,7 +189,12 @@
     var expired = false;
     var locked = false;
     var finished = false;
-    var lastExit = -Infinity;
+    var exitEvents = [];
+    var sendingExits = false;
+    var exitTimer;
+    var waitingExit;
+    var unloading = false;
+    var unloadTimer;
     var saveTimer;
     var failure = 'لم تُحفظ إجابتك الأخيرة بعد، وستُعاد المحاولة تلقائيًا.';
     var sessionExpired = 'انتهت جلسة الدخول. حدّث الصفحة وسجّل الدخول من جديد، فإجاباتك محفوظة على هذا الجهاز.';
@@ -264,7 +270,7 @@
 
     function post(url, data, keepalive, wait) {
         var body = JSON.stringify(data);
-        var controller = !keepalive && 'AbortController' in window ? new AbortController() : null;
+        var controller = 'AbortController' in window ? new AbortController() : null;
         var timeout = controller && setTimeout(function () { controller.abort(); }, wait || 10000);
         return fetch(url, {
             method: 'POST',
@@ -437,33 +443,73 @@
         });
     });
 
+    function sendExits(leaving) {
+        if (!exitEvents.length || finished || (sendingExits && !leaving)) { return; }
+        var data = payload(false);
+        data.events = exitEvents.slice();
+        if (!leaving) { sendingExits = true; }
+        post(exitUrl, data, true).then(function (response) {
+            if (typeof response.logged !== 'boolean') { throw new Error(); }
+            var last = data.events[data.events.length - 1].event;
+            exitEvents = exitEvents.filter(function (event) { return event.event > last; });
+            if (response.auto_ended) {
+                lockExam('تم إنهاء الاختبار تلقائيًا',
+                    'بلغ عدد محاولات الخروج الحد المسموح به (' + threshold + ')، وسُلِّم الاختبار.', true);
+                complete(resultUrl, 2500);
+            } else if (response.status === 'submitted') {
+                complete(resultUrl);
+            }
+            if (!leaving) {
+                sendingExits = false;
+                sendExits(false);
+            }
+        }).catch(function () {
+            if (!leaving) { sendingExits = false; }
+        });
+    }
+
     function reportExit(type) {
         if (locked || submitting) { return; }
-        tick();
-        if (locked) { return; }
-        var now = performance.now();
-        if (now - lastExit < 800) { return; }
-        lastExit = now;
-        var data = payload(false);
-        data.type = type;
-        post(exitUrl, data, true).then(function (response) {
-            if (response.auto_ended) {
-                lockExam('تم إنهاء الاختبار تلقائياً',
-                    'تجاوزت الحد المسموح به لمحاولات الخروج (' + threshold + '). تم تسليم الاختبار.', true);
-                complete(resultUrl, 2500);
-            } else if (response.status === 'submitted') { complete(resultUrl); }
-        }).catch(function () { /* The local draft remains available for the next save. */ });
+        exitEvents.push({ type: type, event: revision++ });
+        sendExits(type === 'page_closed');
+    }
+
+    function scheduleExit(type, delay) {
+        if (locked || submitting) { return; }
+        if (type === 'window_blur' && (unloading || waitingExit || document.visibilityState === 'hidden')) { return; }
+        clearTimeout(exitTimer);
+        waitingExit = type;
+        exitTimer = setTimeout(function () {
+            waitingExit = null;
+            reportExit(type);
+        }, delay);
     }
 
     document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'hidden') { reportExit('tab_hidden'); }
+        if (document.visibilityState === 'hidden') {
+            scheduleExit('tab_hidden', 100);
+        } else {
+            heartbeat();
+        }
     });
-    window.addEventListener('blur', function () { reportExit('window_blur'); });
+    window.addEventListener('blur', function () {
+        scheduleExit('window_blur', 3000);
+    });
     window.addEventListener('beforeunload', function (event) {
-        reportExit('beforeunload');
         if (locked || submitting) { return; }
+        unloading = true;
+        clearTimeout(unloadTimer);
+        unloadTimer = setTimeout(function () { unloading = false; }, 1000);
         event.preventDefault();
         event.returnValue = '';
+    });
+    window.addEventListener('pagehide', function () {
+        clearTimeout(exitTimer);
+        waitingExit = null;
+        reportExit('page_closed');
+    });
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) { window.location.reload(); }
     });
     history.pushState(null, '', location.href);
     window.addEventListener('popstate', function () {
@@ -485,11 +531,12 @@
 
     var beating = false;
     function heartbeat() {
+        sendExits(false);
         if (beating || locked) { return; }
         beating = true;
         var request = ++clockRequest;
         var sentAt = performance.now();
-        post(beatUrl, { token: token }).then(function (response) {
+        post(beatUrl, { token: token, visible: document.visibilityState === 'visible' }).then(function (response) {
             beating = false;
             if (locked) { return; }
             if (response.valid) { correctClock(response, request, sentAt); }
@@ -501,7 +548,10 @@
         });
     }
 
-    window.addEventListener('online', save);
+    window.addEventListener('online', function () {
+        heartbeat();
+        save();
+    });
     setInterval(save, 3000);
     setInterval(heartbeat, 5000);
     setInterval(tick, 200);

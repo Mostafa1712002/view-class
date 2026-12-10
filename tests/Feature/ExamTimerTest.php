@@ -9,6 +9,7 @@ use App\Models\StudentExam;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\BuildsAwwalPlusQuestionSyncFixtures;
 use Tests\TestCase;
@@ -38,6 +39,7 @@ class ExamTimerTest extends TestCase
             '2026_11_19_100002_create_exam_students_table',
             '2026_11_19_371000_create_points_tables',
             '2026_12_10_800000_add_exam_timer_columns',
+            '2026_12_11_800000_add_exam_presence_columns',
         ] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }
@@ -46,7 +48,7 @@ class ExamTimerTest extends TestCase
         $this->class = ClassRoom::factory()->create();
         $this->student = $this->createStudent($this->class->section->school);
         $this->enroll($this->student);
-        $this->actingAs($this->student);
+        $this->actingAs($this->student)->withCookie(config('session.cookie'), Str::random(40));
 
         $this->exam = Exam::factory()->create([
             'class_id' => $this->class->id,

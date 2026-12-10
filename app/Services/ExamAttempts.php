@@ -2,11 +2,15 @@
 
 namespace App\Services;
 
+use App\Http\Controllers\StudentExamController;
+use App\Models\Exam;
 use App\Models\ExamQuestion;
 use App\Models\StudentExam;
 use App\Modules\Gamification\Hooks\ExamPointHooks;
 use App\Support\RichText;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -58,47 +62,235 @@ class ExamAttempts
         });
     }
 
-    public function logExit(int $attemptId, ?string $token, array $answers, array $revisions, array $event, int $threshold): array
+    public function start(Exam $exam, int $studentId): string
     {
-        return $this->locked($attemptId, function (StudentExam $attempt) use ($token, $answers, $revisions, $event, $threshold) {
+        try {
+            return DB::transaction(function () use ($exam, $studentId) {
+                $attempts = $exam->studentExams()->where('student_id', $studentId);
+                $rows = (clone $attempts)->lockForUpdate()->get();
+                if ($rows->contains(fn ($attempt) => $attempt->submitted_at !== null)) {
+                    return 'submitted';
+                }
+                if ($rows->contains('status', 'in_progress') || $exam->start_time?->isFuture()) {
+                    return 'show';
+                }
+                if ($rows->count() >= $exam->attempts_allowed) {
+                    return 'exhausted';
+                }
+
+                $now = now();
+                $attempts->create([
+                    'student_id' => $studentId,
+                    'started_at' => $now,
+                    'status' => 'in_progress',
+                    'attempt_number' => $rows->count() + 1,
+                    'clock_started_at' => $exam->duration_minutes ? $now : null,
+                ]);
+
+                return 'show';
+            }, 3);
+        } catch (UniqueConstraintViolationException) {
+            return 'show';
+        }
+    }
+
+    public function reopen(Exam $exam, int $attemptId): bool
+    {
+        return $this->locked($attemptId, function (StudentExam $attempt) use ($exam) {
+            abort_unless($attempt->exam_id === $exam->id, 404);
+            $now = now();
+            $clock = $attempt->clock_started_at;
+            if ($clock && $attempt->submitted_at) {
+                $clock->addSeconds((int) $attempt->submitted_at->diffInSeconds($now, false));
+                $attempt->clock_started_at = $clock;
+                $attempt->setRelation('exam', $exam);
+                if ($attempt->deadline()?->lte($now)) {
+                    return false;
+                }
+            }
+            $attempt->update([
+                'submitted_at' => null,
+                'auto_ended' => false,
+                'time_ended' => false,
+                'status' => 'in_progress',
+                'exit_attempts_count' => 0,
+                'session_token' => null,
+                'last_seen_at' => null,
+                'left_at' => null,
+                'page_session' => null,
+                'last_exit_event' => 0,
+                'refresh_count' => 0,
+                'started_at' => $attempt->started_at ?? $now,
+            ]);
+            app(ExamPointHooks::class)->examAttemptChanged($exam, $attempt->student_id);
+
+            return true;
+        });
+    }
+
+    public function open(StudentExam $attempt, string $session, array $details): StudentExam
+    {
+        return $this->locked($attempt->id, function (StudentExam $attempt) use ($session, $details) {
+            if ($attempt->submitted_at || $this->finishIfOverdue($attempt)) {
+                return $attempt;
+            }
+
+            $session = hash('sha256', $session);
+            $this->recordReturn($attempt, $session, $details);
+
+            if (! $attempt->submitted_at) {
+                $attempt->update([
+                    'session_token' => (string) Str::uuid(),
+                    'page_session' => $session,
+                    'last_seen_at' => now(),
+                    'left_at' => null,
+                ]);
+                $attempt->load('answers');
+            }
+
+            return $attempt;
+        });
+    }
+
+    /** A heartbeat may arrive after its page reported closing, so it never clears left_at: a page that returns reloads. */
+    public function heartbeat(int $attemptId, ?string $token, bool $visible): StudentExam
+    {
+        return $this->locked($attemptId, function (StudentExam $attempt) use ($token, $visible) {
+            if ($attempt->submitted_at || $this->finishIfOverdue($attempt) || $attempt->left_at || ! $visible || ! $this->validToken($attempt, $token)) {
+                return $attempt;
+            }
+
+            if (! $attempt->last_seen_at || $attempt->last_seen_at->lt(now()->subSeconds(10))) {
+                $attempt->forceFill(['last_seen_at' => now()]);
+                StudentExam::withoutTimestamps(fn () => $attempt->saveQuietly());
+            }
+
+            return $attempt;
+        });
+    }
+
+    private function recordReturn(StudentExam $attempt, ?string $session, array $details): void
+    {
+        if ($attempt->page_session === null || (! $attempt->left_at && ! $attempt->last_seen_at)) {
+            return;
+        }
+
+        $now = now();
+        if ($attempt->left_at && $now->gt($attempt->left_at->addSeconds(StudentExam::PAGE_RETURN_SECONDS))) {
+            $type = 'beforeunload';
+        } elseif ($attempt->page_session !== $session) {
+            $type = 'other_session';
+        } elseif (! $attempt->left_at && $now->gt($attempt->last_seen_at->addSeconds(StudentExam::UNREPORTED_CLOSE_SECONDS))) {
+            $type = 'beforeunload';
+        } else {
+            $attempt->increment('refresh_count');
+            $type = $attempt->refresh_count <= StudentExam::FREE_REFRESHES ? 'refresh' : 'repeated_refresh';
+        }
+
+        $this->recordExit($attempt, $type, $details);
+    }
+
+    public function logExit(int $attemptId, ?string $token, array $answers, array $revisions, array $events, array $details, bool $legacy): array
+    {
+        return $this->locked($attemptId, function (StudentExam $attempt) use ($token, $answers, $revisions, $events, $details, $legacy) {
             if ($attempt->submitted_at || $this->finishIfOverdue($attempt)) {
                 return ['logged' => false, 'auto_ended' => false, 'status' => 'submitted'];
             }
 
-            if ($this->validToken($attempt, $token)) {
+            $valid = $this->validToken($attempt, $token);
+            if ($valid && $answers) {
                 $this->saveAnswers($attempt, $answers, $revisions);
             }
 
-            $attempt->increment('exit_attempts_count');
-            $count = $attempt->exit_attempts_count;
-            $autoEnded = $count >= $threshold;
-            $attempt->exitAttempts()->create($event + [
-                'exam_id' => $attempt->exam_id,
-                'student_id' => $attempt->student_id,
-                'attempt_count' => $count,
-                'auto_ended' => $autoEnded,
-                'occurred_at' => now(),
-            ]);
+            $logged = false;
+            foreach ($events as $event) {
+                $type = $event['type'];
+                if (! $valid && $type !== 'multi_tab' && ! ($legacy && $token === null && $attempt->session_token === null)) {
+                    continue;
+                }
+                if (! $legacy) {
+                    if ($event['event'] <= $attempt->last_exit_event) {
+                        continue;
+                    }
+                    $attempt->update(['last_exit_event' => $event['event']]);
+                }
 
-            if ($autoEnded) {
-                $this->finish($attempt, true);
+                if ($type === 'page_closed') {
+                    if ($attempt->last_seen_at) {
+                        $attempt->update(['left_at' => now()]);
+                    }
+
+                    continue;
+                }
+                if ($type === 'tab_hidden') {
+                    $attempt->update(['last_seen_at' => null, 'left_at' => null]);
+                }
+                $this->recordExit($attempt, $type, $details);
+                $logged = true;
+                if ($attempt->submitted_at) {
+                    break;
+                }
             }
 
-            return ['logged' => true, 'count' => $count, 'threshold' => $threshold, 'auto_ended' => $autoEnded];
+            return [
+                'logged' => $logged,
+                'count' => (int) $attempt->exit_attempts_count,
+                'threshold' => $attempt->exam->max_exit_attempts ?: StudentExamController::AUTO_END_THRESHOLD,
+                'auto_ended' => $attempt->auto_ended,
+            ];
         });
     }
 
-    public function finishOverdue(?int $examId = null, ?int $studentId = null): int
+    private function recordExit(StudentExam $attempt, string $type, array $details = []): void
+    {
+        $counted = $type !== 'refresh';
+        if ($counted) {
+            $attempt->increment('exit_attempts_count');
+        }
+        $autoEnded = $counted && $attempt->exit_attempts_count >= ($attempt->exam->max_exit_attempts ?: StudentExamController::AUTO_END_THRESHOLD);
+        $attempt->exitAttempts()->create($details + [
+            'attempt_type' => $type,
+            'exam_id' => $attempt->exam_id,
+            'student_id' => $attempt->student_id,
+            'attempt_count' => $attempt->exit_attempts_count,
+            'auto_ended' => $autoEnded,
+            'occurred_at' => now(),
+        ]);
+
+        if ($autoEnded) {
+            $this->finish($attempt, true);
+        }
+    }
+
+    public function finishOverdue(?int $examId = null, ?int $studentId = null, bool $settleExits = false): int
     {
         $finished = 0;
-        $attempts = StudentExam::with('exam')->whereNull('submitted_at')->whereNotNull('clock_started_at')->where('status', 'in_progress')
+        $attempts = StudentExam::with('exam')->whereNull('submitted_at')->where('status', 'in_progress')
+            ->where(function ($query) use ($settleExits) {
+                $query->whereNotNull('clock_started_at');
+                if ($settleExits) {
+                    $query->orWhereNotNull('left_at');
+                }
+            })
             ->when($examId !== null, fn ($query) => $query->where('exam_id', $examId))
             ->when($studentId !== null, fn ($query) => $query->where('student_id', $studentId));
 
         foreach ($attempts->lazyById() as $candidate) {
             try {
-                if ($this->isOverdue($candidate)) {
-                    $finished += (int) $this->locked($candidate->id, fn (StudentExam $attempt) => $this->finishIfOverdue($attempt));
+                if ($this->isOverdue($candidate) || ($settleExits && $this->leftTooLong($candidate))) {
+                    $finished += (int) $this->locked($candidate->id, function (StudentExam $attempt) use ($settleExits) {
+                        if ($this->finishIfOverdue($attempt)) {
+                            return true;
+                        }
+                        if ($settleExits && ! $attempt->submitted_at && $attempt->status === 'in_progress' && $this->leftTooLong($attempt)) {
+                            $attempt->update(['last_seen_at' => null, 'left_at' => null]);
+                            $this->recordExit($attempt, 'beforeunload');
+
+                            return $attempt->submitted_at !== null;
+                        }
+
+                        return false;
+                    });
                 }
             } catch (Throwable $exception) {
                 report($exception);
@@ -106,6 +298,11 @@ class ExamAttempts
         }
 
         return $finished;
+    }
+
+    private function leftTooLong(StudentExam $attempt): bool
+    {
+        return $attempt->left_at && now()->gt($attempt->left_at->addSeconds(StudentExam::PAGE_RETURN_SECONDS));
     }
 
     private function locked(int $attemptId, callable $action): mixed

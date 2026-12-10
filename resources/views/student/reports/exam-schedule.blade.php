@@ -64,7 +64,7 @@
                                     @if($result->percentage !== null)
                                         <span class="text-muted ms-1">({{ round($result->percentage, 1) }}%)</span>
                                     @endif
-                                @elseif($exam->status === 'active')
+                                @elseif($exam->isAvailable())
                                     <a href="{{ route('student.exams.show', $exam->id) }}" class="btn btn-sm btn-primary">دخول الاختبار</a>
                                 @else
                                     <span class="text-muted">-</span>

@@ -39,3 +39,55 @@ Rows with status `not_started` and no clock (seeded reports data) are never touc
 
 ## Start
 Two starts at once → one attempt (unique index, caught). With a submitted attempt no new one is created: the page never allowed taking it, and with a timer it would be submitted empty and hide the real result.
+
+# Start time and exits
+
+## Before the start time
+With no open attempt and `start_time` in the future, `show()` returns `student.exam-waiting` (title, subject, duration, start time, countdown from the server's remaining time; the questions are never loaded) and `start()` creates nothing and redirects there. The page reloads itself at the start time plus a random 0-3 s, and every 2 minutes in case the teacher moved it. `start_time` null = no waiting. An attempt that is already open goes on, also if the teacher moves the start later.
+
+A published exam opens at its start time whether its status is `scheduled` or `active`: nothing switches the status by itself, and the exam page already works this way. The student's list follows the same rule (today it wants `active`). Before the start the list links to the waiting page.
+
+`show()` writes on GET once an attempt is open, so browser prefetch / prerender requests (`Sec-Purpose`, `Purpose` or `X-Moz` containing `prefetch`) get 503.
+
+The teachers' preview is the staff exam page (`admin.exams.show` / `teacher.exams.show`); it does not use these routes and stays as it is.
+
+## What counts as an exit
+| What happens | Result |
+|---|---|
+| Another tab or app (`tab_hidden`), window loses focus (`window_blur`), Back, exam opened in a second tab | counts, as before |
+| Page closes or reloads, and the same login session opens the exam again within 15 s | a refresh: the first 3 in an attempt are not counted, each later one counts |
+| Page closes and nobody is back within 15 s | counts once (at the return, or by the scheduler within a minute) |
+| Another login session or device opens the exam | counts, unless the student was away already and that was counted |
+| The student cancels the browser's "leave?" question | nothing |
+| Connection lost, page stays open | nothing; exits made meanwhile are sent when the connection is back |
+| Page opened again without the server having heard it close (connection lost, crash) | up to 60 s since the last sign of life = a refresh, as above; later = counts once |
+| Phone discards the page after the student switched apps (already counted) | not counted again |
+
+Every refresh is in the teacher's log, counted or not.
+
+## State on `student_exams` (additive migration)
+- `last_seen_at`: last sign of life of a visible page (written when older than 10 s, without model events or `updated_at`). `left_at`: the page closed and nobody is back yet. Both null with `page_session` set = away, and that absence is already counted.
+- `page_session`: sha256 of the Laravel session id that opened the page last.
+- `last_exit_event`: number of the last exit event handled (bigint, default 0). Numbers come from the page's `revision` counter; `revisionSeed` is also above `last_exit_event`, so a new page never starts below it.
+- `refresh_count`: refreshes in this attempt (default 0).
+
+## Server (`ExamAttempts`, always under the attempt lock)
+- `logExit`: saves the answers it carries (as now, valid token only), then takes a list of events `{type, event}` in order; an event whose number is not greater than `last_exit_event` is skipped (a repeated request never counts twice). From a page whose token is not the current one only `multi_tab` counts.
+  - `page_closed` (sent on `pagehide`): `left_at = now` if `last_seen_at` is set. No count yet.
+  - every other type counts at once. `tab_hidden` also sets `last_seen_at` and `left_at` to null.
+  - the old single `type` without a number (a page loaded before the release) works as before, counted at once.
+- `open(attempt, session)`: replaces the token rotation in `show()`. First opening only sets the state; otherwise the table above. Can reach the limit, then `show()` redirects to the result.
+- `heartbeat` with `visible: true` and a valid token: sets `last_seen_at`, unless `left_at` is set: it may have been sent just before the page closed, and a page that comes back reloads.
+- the scheduler command also settles open attempts with `left_at` older than 15 s: counts, then both null.
+- One private method counts an exit: counter, log row, limit, finish with `auto_ended`. Log types: `refresh` (uncounted, counter unchanged), `repeated_refresh`, `other_session`, `beforeunload` for a page that closed and did not come back in time.
+- Reopening by the teacher resets the five columns.
+
+## Page
+- `beforeunload`: sets `unloading` and asks the "leave?" question; sends nothing. If the page still runs 1 s later, `unloading` is cleared.
+- `pagehide`: drops waiting `tab_hidden` / blur reports and sends `page_closed` (keepalive) with the unsaved answers.
+- `visibilitychange` hidden is reported after 100 ms and `blur` after 3 s, so that a reload, whose `pagehide` may come after them, cancels them. They are reported even if the student is back by then. A blur while `unloading` is ignored; `tab_hidden` replaces a waiting blur.
+- `pageshow` with `persisted`: reload. Becoming visible and `online`: heartbeat at once.
+- Unsent events stay in a list, go out together in order, and are retried with each heartbeat until the server answers.
+
+## Teacher's results page
+The red badge counts only counted exits (`refresh` rows are left out); the table shows all rows with their labels.

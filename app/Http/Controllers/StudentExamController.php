@@ -7,12 +7,9 @@ use App\Models\ExamExitAttempt;
 use App\Models\StudentExam;
 use App\Services\ExamAttempts;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class StudentExamController extends Controller
@@ -22,8 +19,12 @@ class StudentExamController extends Controller
     public function __construct(private ExamAttempts $attempts) {}
 
     /** The intro, the questions of the open attempt, or a redirect to the result. */
-    public function show(Exam $exam): View|RedirectResponse
+    public function show(Request $request, Exam $exam): View|RedirectResponse
     {
+        foreach (['Sec-Purpose', 'Purpose', 'X-Moz'] as $header) {
+            abort_if(str_contains(strtolower((string) $request->header($header)), 'prefetch'), 503);
+        }
+
         $attempts = $this->studentAttempts($exam);
         $attempt = $this->activeAttempt(clone $attempts);
         if ($this->hasSubmission(clone $attempts)) {
@@ -33,6 +34,13 @@ class StudentExamController extends Controller
             return redirect()->route('student.exams')->with('error', $reason);
         }
 
+        if (! $attempt && $exam->start_time?->isFuture()) {
+            $exam->load('subject');
+            $remainingMs = max(0, (int) ceil(now()->diffInMilliseconds($exam->start_time, false)));
+
+            return view('student.exam-waiting', compact('exam', 'remainingMs'));
+        }
+
         $exam->load(['subject', 'questions.sourceBankQuestion.passage']);
         $student = auth()->user();
         $sessionToken = null;
@@ -40,22 +48,14 @@ class StudentExamController extends Controller
         $revisionSeed = now()->getTimestampMs();
 
         if ($attempt) {
-            $attempt = DB::transaction(function () use ($attempt) {
-                $locked = StudentExam::lockForUpdate()->findOrFail($attempt->id);
-                if (! $locked->submitted_at) {
-                    $locked->update(['session_token' => (string) Str::uuid()]);
-                    $locked->load('answers');
-                }
-
-                return $locked;
-            });
+            $attempt = $this->attempts->open($attempt, $request->session()->getId(), $this->exitDetails($request));
             if ($attempt->submitted_at) {
                 return redirect()->route('student.exams.result', $exam);
             }
 
             $sessionToken = $attempt->session_token;
             $savedAnswers = $attempt->answers->keyBy('question_id');
-            $revisionSeed = max($revisionSeed, (int) $savedAnswers->max('revision') + 1);
+            $revisionSeed = max($revisionSeed, (int) $savedAnswers->max('revision') + 1, $attempt->last_exit_event + 1);
         }
 
         return view('student.exam-take', compact('exam', 'attempt', 'student', 'sessionToken', 'savedAnswers', 'revisionSeed'));
@@ -65,34 +65,20 @@ class StudentExamController extends Controller
     public function start(Exam $exam): RedirectResponse
     {
         $attempts = $this->studentAttempts($exam);
-        $rows = (clone $attempts)->get();
-        $existing = $rows->firstWhere('status', 'in_progress');
-        if ($rows->contains(fn ($attempt) => $attempt->submitted_at !== null)) {
+        if ($this->hasSubmission(clone $attempts)) {
             return redirect()->route('student.exams.result', $exam);
         }
-        if ($reason = $this->closedReason($exam, $existing)) {
+        if ($reason = $this->closedReason($exam, $this->activeAttempt($attempts))) {
             return redirect()->route('student.exams')->with('error', $reason);
         }
 
-        if (! $existing) {
-            $attemptsTaken = $rows->count();
-            if ($attemptsTaken >= $exam->attempts_allowed) {
-                return redirect()->route('student.exams')
-                    ->with('error', 'لقد استنفدت عدد المحاولات المسموح بها لهذا الاختبار.');
-            }
-
-            $now = now();
-            try {
-                $attempts->create([
-                    'student_id' => auth()->id(),
-                    'started_at' => $now,
-                    'status' => 'in_progress',
-                    'attempt_number' => $attemptsTaken + 1,
-                    'clock_started_at' => $exam->duration_minutes ? $now : null,
-                ]);
-            } catch (UniqueConstraintViolationException) {
-                // A concurrent start already created this attempt.
-            }
+        $status = $this->attempts->start($exam, auth()->id());
+        if ($status === 'submitted') {
+            return redirect()->route('student.exams.result', $exam);
+        }
+        if ($status === 'exhausted') {
+            return redirect()->route('student.exams')
+                ->with('error', 'لقد استنفدت عدد المحاولات المسموح بها لهذا الاختبار.');
         }
 
         return redirect()->route('student.exams.show', $exam);
@@ -149,21 +135,25 @@ class StudentExamController extends Controller
             return response()->json(['logged' => false, 'auto_ended' => false, 'status' => $this->hasSubmission($attempts) ? 'submitted' : 'closed']);
         }
 
-        $type = (string) $request->input('type', 'window_blur');
-        $ua = (string) $request->userAgent();
-        [$device, $browser] = $this->parseUserAgent($ua);
-        $event = [
-            'attempt_type' => array_key_exists($type, ExamExitAttempt::TYPES) ? $type : 'window_blur',
-            'device' => $device,
-            'browser' => $browser,
-            'ip_address' => $request->ip(),
-            'user_agent' => $ua,
-        ];
+        $legacy = ! $request->has('events');
+        $events = [];
+        if ($legacy) {
+            $type = $request->input('type');
+            $events[] = ['type' => is_string($type) && in_array($type, ExamExitAttempt::PAGE_EXIT_TYPES, true) ? $type : 'window_blur'];
+        } else {
+            foreach ((array) $request->input('events', []) as $event) {
+                $type = $event['type'] ?? null;
+                $number = filter_var($event['event'] ?? null, FILTER_VALIDATE_INT);
+                if ($number > 0 && ($type === 'page_closed' || in_array($type, ExamExitAttempt::PAGE_EXIT_TYPES, true))) {
+                    $events[] = ['type' => $type, 'event' => $number];
+                }
+            }
+        }
 
         return response()->json($this->attempts->logExit(
             $attempt->id, $this->token($request),
             $this->closedReason($exam, $attempt) ? [] : $this->answers($request), (array) $request->input('revisions', []),
-            $event, $exam->max_exit_attempts ?: self::AUTO_END_THRESHOLD,
+            $events, $this->exitDetails($request), $legacy,
         ));
     }
 
@@ -176,12 +166,15 @@ class StudentExamController extends Controller
         $attempts = $this->studentAttempts($exam);
         $attempt = $this->activeAttempt(clone $attempts);
         $token = $this->token($request);
-        $valid = $attempt && $token !== null && $token !== '' && hash_equals((string) $attempt->session_token, $token);
+        if ($attempt) {
+            $attempt = $this->attempts->heartbeat($attempt->id, $token, $request->boolean('visible'));
+        }
+        $valid = $attempt && ! $attempt->submitted_at && $token !== null && $token !== '' && hash_equals((string) $attempt->session_token, $token);
         $latest = $attempt ?? $attempts->whereNotNull('submitted_at')->latest('submitted_at')->first();
 
         return response()->json([
             'valid' => $valid,
-            'reason' => $valid ? null : ($attempt ? 'superseded' : 'submitted'),
+            'reason' => $valid ? null : ($attempt && ! $attempt->submitted_at ? 'superseded' : 'submitted'),
             'remaining_ms' => $latest?->remainingMs(),
         ]);
     }
@@ -257,6 +250,19 @@ class StudentExamController extends Controller
 
         return $exam->end_time && now()->gt($exam->end_time) && $attempt?->deadline() === null
             ? 'انتهى وقت هذا الاختبار.' : null;
+    }
+
+    private function exitDetails(Request $request): array
+    {
+        $ua = (string) $request->userAgent();
+        [$device, $browser] = $this->parseUserAgent($ua);
+
+        return [
+            'device' => $device,
+            'browser' => $browser,
+            'ip_address' => $request->ip(),
+            'user_agent' => $ua,
+        ];
     }
 
     /**

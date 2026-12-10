@@ -594,31 +594,7 @@ class ExamController extends Controller implements HasMiddleware
             abort(403, 'ليس لديك صلاحية إعادة فتح الاختبار.');
         }
 
-        $reopened = DB::transaction(function () use ($exam, $studentExam) {
-            $attempt = StudentExam::where('exam_id', $exam->id)->lockForUpdate()->findOrFail($studentExam->id);
-            $now = now();
-            $clock = $attempt->clock_started_at;
-            if ($clock && $attempt->submitted_at) {
-                $clock->addSeconds((int) $attempt->submitted_at->diffInSeconds($now, false));
-                $attempt->clock_started_at = $clock;
-                $attempt->setRelation('exam', $exam);
-                if ($attempt->deadline()?->lte($now)) {
-                    return false;
-                }
-            }
-            $attempt->update([
-                'submitted_at' => null,
-                'auto_ended' => false,
-                'time_ended' => false,
-                'status' => 'in_progress',
-                'exit_attempts_count' => 0,
-                'session_token' => null,
-                'started_at' => $attempt->started_at ?? $now,
-            ]);
-            app(\App\Modules\Gamification\Hooks\ExamPointHooks::class)->examAttemptChanged($exam, $attempt->student_id);
-
-            return true;
-        });
+        $reopened = app(\App\Services\ExamAttempts::class)->reopen($exam, $studentExam->id);
 
         if (! $reopened) {
             return back()->with('error', 'لا يمكن إعادة فتح الاختبار لأن تاريخ انتهائه قد مضى. أخّر «تاريخ الانتهاء» أولًا، ثم أعد فتح الاختبار.');
