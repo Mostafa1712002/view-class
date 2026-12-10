@@ -24,7 +24,7 @@ class Meeting4BooksExamsTest extends TestCase
         $paths = [];
         foreach (['0001_01_01_000000_*', '2025_11_30_*', '2026_04_21_*', '2026_04_26_*',
             '2026_04_27_*', '2026_05_17_100001_create_school_branches*', '2026_05_17_100002_add_card51*', '2026_06_14_300000_*', '2026_07_11_*', '2026_07_25_000100_*',
-            '2026_05_25_130002_*', '2026_06_15_100000_*', '2026_05_18_120065_*', '2026_04_28_100001_*', '2026_11_19_1000*', '2026_11_30_230000_*'] as $pattern) {
+            '2026_05_25_130002_*', '2026_06_15_100000_*', '2026_05_18_120065_*', '2026_04_28_100001_*', '2026_11_19_1000*', '2026_11_30_230000_*', '2026_12_10_700000_*'] as $pattern) {
             $paths = array_merge($paths, glob(database_path('migrations/'.$pattern.'.php')));
         }
         sort($paths);
@@ -148,7 +148,7 @@ class Meeting4BooksExamsTest extends TestCase
         $payload = fn (array $ids) => [
             'title' => 'T', 'subject_id' => Subject::factory()->create(['school_id' => $school->id])->id, 'class_id' => $class->id,
             'grade_level' => 3, 'semester_id' => \App\Models\AcademicTerm::create(['academic_year_id' => AcademicYear::factory()->create(['school_id' => $school->id])->id, 'name' => 'ف1'])->id, 'type' => 'quiz', 'total_marks' => 10,
-            'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'target_mode' => 'students', 'student_ids' => $ids,
+            'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60, 'target_mode' => 'students', 'student_ids' => $ids,
         ];
 
         $this->actingAs($admin)->post(route('admin.exams.store'), $payload([$mine->id, $foreign->id]))->assertStatus(422);
@@ -171,7 +171,7 @@ class Meeting4BooksExamsTest extends TestCase
         $this->actingAs($admin)->post(route('admin.exams.store'), [
             'title' => 'T', 'subject_id' => Subject::factory()->create(['school_id' => $other->id])->id, 'class_id' => $class->id,
             'grade_level' => 3, 'semester_id' => \App\Models\AcademicTerm::create(['academic_year_id' => AcademicYear::factory()->create(['school_id' => $other->id])->id, 'name' => 'ف1'])->id, 'type' => 'quiz', 'total_marks' => 10,
-            'attempts_allowed' => 1, 'max_exit_attempts' => 3,
+            'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60,
         ])->assertSessionHasErrors(['subject_id', 'class_id', 'semester_id']);
         $this->assertSame(0, Exam::count());
     }

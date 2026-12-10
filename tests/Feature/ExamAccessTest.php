@@ -170,7 +170,7 @@ class ExamAccessTest extends TestCase
     {
         return $attributes + [
             'title' => 'Changed', 'subject_id' => $this->exam->subject_id, 'class_id' => $this->class->id, 'grade_level' => 3,
-            'term_number' => 1, 'type' => 'quiz', 'attempts_allowed' => 1, 'max_exit_attempts' => 3,
+            'term_number' => 1, 'type' => 'quiz', 'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60,
         ];
     }
 }

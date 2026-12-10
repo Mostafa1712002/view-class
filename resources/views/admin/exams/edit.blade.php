@@ -106,7 +106,7 @@
                         </div>
 
                         <div class="row">
-                            <div class="col-md-12 mb-3">
+                            <div class="col-md-6 mb-3">
                                 <label class="form-label">نوع الاختبار <span class="text-danger">*</span></label>
                                 <select name="type" class="form-select @error('type') is-invalid @enderror" required>
                                     @foreach(\App\Models\Exam::TYPES as $key => $label)
@@ -116,6 +116,17 @@
                                     @endforeach
                                 </select>
                                 @error('type')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">نسبة النجاح (%)@if($exam->pass_percentage !== null) <span class="text-danger">*</span>@endif</label>
+                                <input type="number" name="pass_percentage" class="form-control @error('pass_percentage') is-invalid @enderror" value="{{ old('pass_percentage', $exam->pass_percentage) }}" min="1" max="100" step="1" @required($exam->pass_percentage !== null)>
+                                @if($exam->pass_percentage === null)
+                                    <small class="text-muted">{{ $exam->pass_marks !== null ? 'درجة النجاح الحالية: '.(float) $exam->pass_marks.'. اترك الخانة فارغة للإبقاء على الدرجة الحالية.' : 'لم تُحدَّد درجة نجاح لهذا الاختبار. اترك الخانة فارغة لإبقائه بلا درجة نجاح.' }}</small>
+                                @endif
+                                @error('pass_percentage')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
                             </div>

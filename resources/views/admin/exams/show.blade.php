@@ -79,8 +79,8 @@
                                     <td>{{ number_format($exam->total_marks, 1) }}</td>
                                 </tr>
                                 <tr>
-                                    <th>درجة النجاح:</th>
-                                    <td>{{ $exam->pass_marks ? number_format($exam->pass_marks, 1) : '-' }}</td>
+                                    <th>{{ $exam->pass_percentage !== null ? 'نسبة النجاح' : 'درجة النجاح' }}:</th>
+                                    <td>@if($exam->pass_percentage !== null){{ $exam->pass_percentage }}% (درجة النجاح: {{ (float) $exam->pass_marks }})@else{{ $exam->pass_marks ? number_format($exam->pass_marks, 1) : '-' }}@endif</td>
                                 </tr>
                                 <tr>
                                     <th>المدة:</th>
@@ -313,7 +313,7 @@
                             </tr>
                             @if($statistics['pass_rate'] !== null)
                                 <tr>
-                                    <th>نسبة النجاح:</th>
+                                    <th>نسبة الطلاب الناجحين:</th>
                                     <td class="text-end">{{ number_format($statistics['pass_rate'], 1) }}%</td>
                                 </tr>
                             @endif

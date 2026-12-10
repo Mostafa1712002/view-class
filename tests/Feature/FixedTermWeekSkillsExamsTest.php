@@ -138,7 +138,7 @@ class FixedTermWeekSkillsExamsTest extends TestCase
         $class = ClassRoom::factory()->for(Section::factory()->for($school))->create(['academic_year_id' => $oldYear->id]);
         $subject = Subject::factory()->create(['school_id' => $school->id]);
         $payload = ['title' => 'اختبار الفصل', 'subject_id' => $subject->id, 'class_id' => $class->id, 'grade_level' => 3,
-            'type' => 'quiz', 'total_marks' => 10, 'attempts_allowed' => 1, 'max_exit_attempts' => 3];
+            'type' => 'quiz', 'total_marks' => 10, 'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60];
 
         $this->get(route('admin.exams.create'))->assertOk()->assertSee('name="term_number"', false)
             ->assertSee('الفصل الأول')->assertSee('الفصل الثاني')->assertDontSee('الفصل الثالث');

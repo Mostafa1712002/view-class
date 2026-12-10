@@ -25,6 +25,7 @@ class Exam extends Model
         'type',
         'total_marks',
         'pass_marks',
+        'pass_percentage',
         'duration_minutes',
         'start_time',
         'end_time',
@@ -41,6 +42,7 @@ class Exam extends Model
         'term_number' => 'integer',
         'total_marks' => 'decimal:2',
         'pass_marks' => 'decimal:2',
+        'pass_percentage' => 'integer',
         'duration_minutes' => 'integer',
         'start_time' => 'datetime',
         'end_time' => 'datetime',
@@ -54,7 +56,7 @@ class Exam extends Model
     ];
 
     /** Same limit as the «راسب» grade label (StudentExam::getGradeLabel). */
-    public const PASS_RATIO = 0.6;
+    public const DEFAULT_PASS_PERCENTAGE = 60;
 
     public const TYPES = [
         'quiz' => 'اختبار قصير',
@@ -71,6 +73,16 @@ class Exam extends Model
         'completed' => 'منتهي',
         'cancelled' => 'ملغي',
     ];
+
+    protected static function booted(): void
+    {
+        // Older exams without a percentage keep the pass mark they have, or none.
+        static::saving(function (Exam $exam) {
+            if ($exam->pass_percentage !== null) {
+                $exam->pass_marks = round((float) $exam->total_marks * $exam->pass_percentage / 100, 2);
+            }
+        });
+    }
 
     public function teacher(): BelongsTo
     {
@@ -117,17 +129,10 @@ class Exam extends Model
         return $this->hasMany(ExamQuestion::class)->orderBy('order');
     }
 
-    /**
-     * The total is the sum of the question marks and the pass mark is PASS_RATIO of it.
-     * A pass mark set by hand on an older exam, or none at all, is left as it is.
-     */
+    /** The total is the sum of the question marks; the pass mark follows it (see booted). */
     public function syncMarks(): void
     {
-        $passMark = fn ($total) => round($total * self::PASS_RATIO, 2);
-        $total = (float) $this->questions()->sum('marks');
-        $followsTotal = $this->pass_marks !== null && (float) $this->pass_marks === $passMark((float) $this->total_marks);
-
-        $this->update(['total_marks' => $total] + ($followsTotal ? ['pass_marks' => $passMark($total)] : []));
+        $this->update(['total_marks' => (float) $this->questions()->sum('marks')]);
     }
 
     /** Specific students this exam is limited to; empty = every student of the class. */

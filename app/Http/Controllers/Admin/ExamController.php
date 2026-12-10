@@ -30,7 +30,8 @@ class ExamController extends Controller implements HasMiddleware
 {
     use HasSchoolScope, ResolvesTeacherStudents;
 
-    private const FIXED_TERM_MESSAGES = [
+    private const MESSAGES = [
+        'pass_percentage.*' => 'أدخل نسبة النجاح رقمًا صحيحًا من 1 إلى 100.',
         'term_number.required' => 'اختر الفصل الدراسي.',
         'term_number.integer' => 'اختر الفصل الدراسي من القائمة.',
         'term_number.in' => 'اختر الفصل الدراسي من القائمة.',
@@ -296,6 +297,7 @@ class ExamController extends Controller implements HasMiddleware
             'class_id' => 'required|exists:classes,id',
             'grade_level' => 'required|integer|min:1|max:12',
             ...$this->termRules(),
+            'pass_percentage' => 'required|integer|between:1,100',
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
             'duration_minutes' => 'nullable|integer|min:1',
@@ -309,7 +311,7 @@ class ExamController extends Controller implements HasMiddleware
             'target_mode' => 'nullable|in:class,students',
             'student_ids' => 'nullable|array',
             'student_ids.*' => 'integer',
-        ], self::FIXED_TERM_MESSAGES);
+        ], self::MESSAGES);
         $studentIds = $this->resolveTargetStudents($request, (int) $validated['class_id']);
         unset($validated['target_mode'], $validated['student_ids']);
         if (FixedTermWeek::enabled()) {
@@ -324,8 +326,7 @@ class ExamController extends Controller implements HasMiddleware
             $validated['academic_year_id'] = AcademicTerm::whereKey($validated['semester_id'])->value('academic_year_id');
         }
 
-        // Both follow the questions (Exam::syncMarks).
-        $validated['total_marks'] = $validated['pass_marks'] = 0;
+        $validated['total_marks'] = 0; // follows the questions (Exam::syncMarks)
         $validated['teacher_id'] = Auth::id();
         $validated['shuffle_questions'] = $request->boolean('shuffle_questions');
         $validated['shuffle_answers'] = $request->boolean('shuffle_answers');
@@ -388,6 +389,8 @@ class ExamController extends Controller implements HasMiddleware
             'class_id' => 'required|exists:classes,id',
             'grade_level' => 'required|integer|min:1|max:12',
             ...$this->termRules($exam),
+            // Blank is only for older exams that never had a percentage: their pass mark stays.
+            'pass_percentage' => ($exam->pass_percentage === null ? 'nullable' : 'required').'|integer|between:1,100',
             'type' => 'required|in:quiz,midterm,final,assignment,homework',
             'description' => 'nullable|string',
             'duration_minutes' => 'nullable|integer|min:1',
@@ -401,7 +404,7 @@ class ExamController extends Controller implements HasMiddleware
             'target_mode' => 'nullable|in:class,students',
             'student_ids' => 'nullable|array',
             'student_ids.*' => 'integer',
-        ], self::FIXED_TERM_MESSAGES);
+        ], self::MESSAGES);
         $studentIds = $this->resolveTargetStudents($request, (int) $validated['class_id']);
         unset($validated['target_mode'], $validated['student_ids']);
         if (FixedTermWeek::enabled()) {

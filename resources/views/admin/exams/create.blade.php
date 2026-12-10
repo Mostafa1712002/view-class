@@ -108,7 +108,7 @@
                         </div>
 
                         <div class="row">
-                            <div class="col-md-12 mb-3">
+                            <div class="col-md-6 mb-3">
                                 <label class="form-label">نوع الاختبار <span class="text-danger">*</span></label>
                                 <select name="type" class="form-select @error('type') is-invalid @enderror" required>
                                     @foreach(\App\Models\Exam::TYPES as $key => $label)
@@ -118,6 +118,14 @@
                                     @endforeach
                                 </select>
                                 @error('type')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">نسبة النجاح (%) <span class="text-danger">*</span></label>
+                                <input type="number" name="pass_percentage" class="form-control @error('pass_percentage') is-invalid @enderror" value="{{ old('pass_percentage', \App\Models\Exam::DEFAULT_PASS_PERCENTAGE) }}" min="1" max="100" step="1" required>
+                                @error('pass_percentage')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
                             </div>
@@ -204,7 +212,7 @@
                         <div class="alert alert-info mt-3">
                             <i class="bi bi-info-circle me-1"></i>
                             <strong>ملاحظة:</strong> بعد إنشاء الاختبار، ستتمكن من إضافة الأسئلة.
-                            تُحسب الدرجة الكلية تلقائيًا من درجات الأسئلة، ودرجة النجاح 60% منها. ويصل إشعار إلى الطلاب المستهدفين عند نشر الاختبار.
+                            تُحسب الدرجة الكلية تلقائيًا من درجات الأسئلة، وتُحسب درجة النجاح منها بحسب نسبة النجاح. ويصل إشعار إلى الطلاب المستهدفين عند نشر الاختبار.
                         </div>
                     </div>
                 </div>

@@ -56,7 +56,7 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
 
         $this->post(route('admin.exams.store'), ['title' => 'T', 'subject_id' => $subject->id, 'class_id' => $class->id,
             'grade_level' => 3, 'semester_id' => $term->id, 'type' => 'quiz', 'total_marks' => 10,
-            'attempts_allowed' => 1, 'max_exit_attempts' => 3])->assertSessionHasNoErrors();
+            'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60])->assertSessionHasNoErrors();
 
         $exam = Exam::latest('id')->firstOrFail();
         $this->assertSame([3, $term->id, $term->academic_year_id], [$exam->grade_level, (int) $exam->semester_id, (int) $exam->academic_year_id]);

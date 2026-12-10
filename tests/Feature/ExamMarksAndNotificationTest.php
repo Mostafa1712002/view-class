@@ -39,10 +39,11 @@ class ExamMarksAndNotificationTest extends TestCase
         $this->actingAs($this->createSuperAdmin())->withSession(['scope.school_id' => $this->school->id, 'locale' => 'ar']);
     }
 
-    public function test_marks_come_from_the_questions_and_passing_is_sixty_percent(): void
+    public function test_marks_come_from_the_questions_and_the_pass_mark_follows_the_percentage(): void
     {
         $this->get(route('admin.exams.create'))->assertOk()
             ->assertDontSee('name="total_marks"', false)->assertDontSee('name="pass_marks"', false)
+            ->assertSee('name="pass_percentage"', false)->assertSee('value="60"', false)
             ->assertSee('تاريخ البدء')->assertSee('تاريخ الانتهاء')->assertDontSee('وقت البدء');
 
         $exam = $this->storeExam();
@@ -51,19 +52,32 @@ class ExamMarksAndNotificationTest extends TestCase
         $this->addQuestion($exam, 2);
         $this->assertMarks($exam, '7.00', '4.20');
 
-        $this->put(route('admin.exams.update', $exam), $this->payload(['title' => 'Renamed']))->assertSessionHasNoErrors();
-        $this->assertMarks($exam, '7.00', '4.20');
+        $this->put(route('admin.exams.update', $exam), $this->payload(['title' => 'Renamed', 'pass_percentage' => 50]))->assertSessionHasNoErrors();
+        $this->assertMarks($exam, '7.00', '3.50');
+        $this->addQuestion($exam, 3);
+        $this->assertMarks($exam, '10.00', '5.00');
+        $this->delete(route('admin.exams.questions.destroy', [$exam, $exam->questions()->where('marks', 5)->first()]));
+        $this->assertMarks($exam, '5.00', '2.50');
+
+        foreach ([0, 101, 49.5, '', 'x'] as $invalid) {
+            $this->post(route('admin.exams.store'), $this->payload(['pass_percentage' => $invalid]))->assertSessionHasErrors('pass_percentage');
+            $this->put(route('admin.exams.update', $exam), $this->payload(['pass_percentage' => $invalid]))->assertSessionHasErrors('pass_percentage');
+        }
+        $this->assertMarks($exam, '5.00', '2.50');
     }
 
     public function test_existing_exams_keep_their_own_pass_mark(): void
     {
         foreach ([[null, null], [5, '5.00']] as [$pass, $expected]) {
             $exam = $this->storeExam();
-            $exam->update(['total_marks' => 10, 'pass_marks' => $pass]);
-            $this->put(route('admin.exams.update', $exam), $this->payload())->assertSessionHasNoErrors();
+            $exam->update(['total_marks' => 10, 'pass_marks' => $pass, 'pass_percentage' => null]);
+            $this->get(route('admin.exams.edit', $exam))->assertOk()->assertSee('اترك الخانة فارغة');
+            $this->put(route('admin.exams.update', $exam), $this->payload(['pass_percentage' => '']))->assertSessionHasNoErrors();
             $this->assertMarks($exam, '10.00', $expected);
             $this->addQuestion($exam, 4);
             $this->assertMarks($exam, '4.00', $expected);
+            $this->put(route('admin.exams.update', $exam), $this->payload(['pass_percentage' => 75]))->assertSessionHasNoErrors();
+            $this->assertMarks($exam, '4.00', '3.00');
         }
     }
 
@@ -129,7 +143,7 @@ class ExamMarksAndNotificationTest extends TestCase
         return $attributes + [
             'title' => 'اختبار الوحدة', 'subject_id' => Subject::factory()->create(['school_id' => $this->school->id])->id,
             'class_id' => $this->class->id, 'grade_level' => 3, 'term_number' => 1, 'type' => 'quiz',
-            'attempts_allowed' => 1, 'max_exit_attempts' => 3,
+            'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60,
         ];
     }
 

@@ -94,7 +94,7 @@
                             : 0;
                     @endphp
                     <h2 class="mb-0">{{ number_format($passRate, 1) }}%</h2>
-                    <small>نسبة النجاح</small>
+                    <small>نسبة الطلاب الناجحين</small>
                 </div>
             </div>
         </div>

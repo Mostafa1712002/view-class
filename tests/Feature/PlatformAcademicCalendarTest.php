@@ -139,7 +139,7 @@ class PlatformAcademicCalendarTest extends TestCase
         $this->post(route('admin.exams.store'), [
             'title' => 'Platform term exam', 'subject_id' => $subject->id, 'class_id' => $class->id,
             'grade_level' => 3, 'semester_id' => $term->id, 'type' => 'quiz', 'total_marks' => 10,
-            'attempts_allowed' => 1, 'max_exit_attempts' => 3,
+            'attempts_allowed' => 1, 'max_exit_attempts' => 3, 'pass_percentage' => 60,
         ])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('exams', ['semester_id' => $term->id, 'academic_year_id' => $platform->id]);
     }
