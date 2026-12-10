@@ -290,6 +290,10 @@ class QuestionBankController extends Controller
         abort_unless((new AwwalPlusAccess)->canManageBank(auth()->user(), $bank), 403, __('question_banks.awwal_plus_write_forbidden'));
 
         $subjects = $this->subjectsForSchool($schoolId);
+        // A general bank's subject is not one of the school's own; without it the form would force a change.
+        if (($main = $bank->mainSubject()) && ! $subjects->contains($main)) {
+            $subjects->prepend($main);
+        }
         $teachers = $this->teachersForSchool($schoolId);
         $shareSchools = $this->schoolsForSharing();
         $vocab = $this->vocabulary();
@@ -330,7 +334,16 @@ class QuestionBankController extends Controller
             abort(403, __('question_banks.error_general_forbidden'));
         }
 
-        $subjectIds = ! empty($data['subject_id']) ? [(int) $data['subject_id']] : null;
+        // The form edits the main subject only: the bank's other links stay.
+        $subjectIds = null;
+        if (! empty($data['subject_id'])) {
+            $subjectIds = $bank->subjects->modelKeys();
+            $mainId = $bank->mainSubject()?->id;
+            if ((int) $data['subject_id'] !== $mainId) {
+                $subjectIds = array_values(array_unique([...array_diff($subjectIds, [$mainId]), (int) $data['subject_id']]));
+                $bank->subject_id = (int) $data['subject_id'];
+            }
+        }
         $memberRoles = $this->memberRolesFromRequest($data);
         $schoolIds = $locked && $bank->is_owner_bank ? null : ($becomingPublic ? ($data['school_ids'] ?? []) : []);
 

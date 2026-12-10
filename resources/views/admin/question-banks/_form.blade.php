@@ -12,7 +12,7 @@
         <div class="col-md-6 mb-3">
             <label class="form-label">@lang('question_banks.subject_for_bank') <span class="text-danger">*</span></label>
             @php
-                $storedSubjectId = $bank->exists ? $bank->subjects->first()?->id : null;
+                $storedSubjectId = $bank->exists ? $bank->mainSubject()?->id : null;
                 $selectedSubjectId = $plusLocked ? ($bank->subject_id ?? $storedSubjectId) : old('subject_id', $storedSubjectId);
                 $subjectOptions = $plusLocked ? $bank->subjects : $subjects;
             @endphp

@@ -97,9 +97,9 @@
     <div class="content-header-left col-12 mb-2">
         <div class="q-bank-title-row">
             <h2 class="content-header-title mb-0">{{ $bank->name_ar }}</h2>
-            @foreach($bank->subjects->take(1) as $s)
-                <span class="subj-chip">{{ $s->name }}</span>
-            @endforeach
+            @if($mainSubject = $bank->mainSubject())
+                <span class="subj-chip">{{ $mainSubject->name }}</span>
+            @endif
         </div>
         <div class="breadcrumb-wrapper">
             <ol class="breadcrumb">

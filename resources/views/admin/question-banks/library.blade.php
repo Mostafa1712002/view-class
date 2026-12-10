@@ -38,9 +38,9 @@
                                 @if($bank->name_en)<small class="text-muted d-block">{{ $bank->name_en }}</small>@endif
                             </td>
                             <td>
-                                @foreach($bank->subjects->take(1) as $s)
-                                    <span class="badge bg-light text-dark">{{ $s->name }}</span>
-                                @endforeach
+                                @if($subject = $bank->mainSubject())
+                                    <span class="badge bg-light text-dark">{{ $subject->name }}</span>
+                                @endif
                             </td>
                             <td>{{ $bank->questions_count }}</td>
                             <td>

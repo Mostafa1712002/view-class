@@ -213,6 +213,12 @@ class QuestionBank extends Model
         return $this->belongsToMany(Subject::class, 'question_bank_subjects');
     }
 
+    /** The subject the bank pages show and edit; a bank may be linked to others as well. */
+    public function mainSubject(): ?Subject
+    {
+        return $this->subjects->firstWhere('id', $this->subject_id) ?? $this->subjects->first();
+    }
+
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'question_bank_users')->withPivot('role');

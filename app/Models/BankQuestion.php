@@ -194,7 +194,7 @@ class BankQuestion extends Model
     /** The question's own subject, else its bank's. */
     public function effectiveSubject(): ?Subject
     {
-        return $this->subject ?? $this->bank?->subjects->first();
+        return $this->subject ?? $this->bank?->mainSubject();
     }
 
     public function effectiveGrade(): ?int
