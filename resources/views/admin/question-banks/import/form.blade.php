@@ -42,6 +42,7 @@
     <div class="card">
         <div class="card-body">
             <p class="text-muted">@lang('question_import.upload_help')</p>
+            <p class="text-muted" id="skills-note">@lang('question_import.guide.skills_note')</p>
             <form method="POST"
                   action="{{ route('admin.question-banks.questions.import.preview', $bank->id) }}"
                   enctype="multipart/form-data">

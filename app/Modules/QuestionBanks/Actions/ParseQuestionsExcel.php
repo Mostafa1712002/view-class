@@ -324,7 +324,7 @@ final class ParseQuestionsExcel
             } else {
                 $weekInvalid = true;
                 $accepted = FixedTermWeek::enabled() ? 'fixed_week' : 'week';
-                $add('not_accepted', 'week', ['accepted' => __("question_import.validation.accepted.$accepted")]);
+                $add('week_missing', 'week', ['accepted' => __("question_import.validation.accepted.$accepted")]);
             }
         }
         if (! $weekInvalid && ! isset($problems['skill']) && $row['skill'] !== null) {
@@ -333,14 +333,19 @@ final class ParseQuestionsExcel
             if (FixedTermWeek::enabled() && $weekId !== null) {
                 $skills = $skills->concat($skillsByWeek->get('', collect()));
             }
-            $exact = $skills->filter(fn ($skill) => trim($skill->name) === trim($row['skill']));
+            $skills = $skills->unique('id')->filter(fn ($skill) => trim($skill->name) !== '');
+            $value = trim($row['skill']);
+            $exact = $skills->filter(
+                fn ($skill) => trim($skill->name) === $value
+                    || QuestionBankClassification::numberedSkillLabel($skill) === $value,
+            );
             $matches = $exact->isNotEmpty() ? $exact : $skills->filter(
                 fn ($skill) => $this->normalize($skill->name) === $this->normalize($row['skill']),
             );
             if ($matches->count() === 1) {
                 $row['skill_id'] = $matches->first()->id;
             } elseif ($matches->isEmpty()) {
-                $add('not_accepted', 'skill', ['accepted' => __('question_import.validation.accepted.skill')]);
+                $add('skill_missing', 'skill');
             } else {
                 $add('skill_duplicate', 'skill');
             }

@@ -63,9 +63,12 @@ class QuestionImportController extends Controller
         $bank    = $this->resolveBank($bankId);
         $tmpPath = $generator->execute($bank, $this->activeSchoolId());
 
-        return response()->download($tmpPath, 'question_bank_import_template.xlsx', [
+        $response = response()->download($tmpPath, 'question_bank_import_template.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend(true);
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
     }
 
     /** Step 1 — parse the uploaded file, validate rows, persist preview, show preview view. */

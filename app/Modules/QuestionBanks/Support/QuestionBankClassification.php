@@ -22,6 +22,11 @@ final class QuestionBankClassification
         return FixedTermWeek::enabled() ? 'week_number' : 'week_id';
     }
 
+    public static function numberedSkillLabel(Skill $skill): string
+    {
+        return trim($skill->name).' (رقم '.$skill->id.')';
+    }
+
     public function weeks(): Collection
     {
         return $this->availableWeeks ??= $this->loadWeeks();

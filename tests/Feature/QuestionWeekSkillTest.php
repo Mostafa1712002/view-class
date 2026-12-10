@@ -146,10 +146,9 @@ class QuestionWeekSkillTest extends AwwalPlusPermissionsTest
             'accepted' => __('question_import.validation.accepted.text'),
         ]);
         $this->assertSame(['valid', 'invalid', 'invalid'], $rows->pluck('status')->all());
-        $this->assertSame([__('question_import.validation.not_accepted', [
+        $this->assertSame([__('question_import.validation.skill_missing', [
             'column' => 'المهارة',
             'value' => $skill->name,
-            'accepted' => __('question_import.validation.accepted.skill'),
         ])], $rows[3]['errors']);
         $this->assertSame([$textError], $rows[4]['errors']);
 

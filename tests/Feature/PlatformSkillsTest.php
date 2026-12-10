@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Permission;
+use App\Models\QuestionBank;
+use App\Models\QuestionImportError;
 use App\Models\School;
 use App\Models\Subject;
 use App\Modules\QuestionBankCore\Actions\Import\ParseSkillsExcel;
@@ -13,6 +15,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -26,6 +30,8 @@ class PlatformSkillsTest extends TestCase
     private const MIGRATION = '2026_12_09_300000_platform_skills_awwal_plus';
 
     private const ROUTE = 'admin.qb.skills.';
+
+    private const QUESTION_IMPORT = 'admin.question-banks.questions.import.';
 
     public function refreshDatabase(): void
     {
@@ -41,7 +47,7 @@ class PlatformSkillsTest extends TestCase
         foreach (['0001_01_01_000000_*', '2025_11_30_*', '2026_04_21_*', '2026_04_26_*', '2026_04_27_*',
             '2026_04_28_10000[123]_*', '2026_04_28_11000*', '2026_05_17_100001_*', '2026_05_17_100002_*',
             '2026_05_18_12006[123]_*', '2026_05_25_120000_su_*', '2026_05_25_120001_qb_*',
-            '2026_06_12_210001_*', '2026_06_14_300000_*',
+            '2026_06_12_21000[12]_*', '2026_06_14_300000_*',
             '2026_06_15_500001_qbcore_*', '2026_06_15_500003_qbcore_*', '2026_06_15_500004_qbcore_*',
             '2026_06_15_500006_qbcore_*', '2026_06_15_500008_qbcore_*', '2026_06_16_500001_qbcore_*',
             '2026_07_09_030000_*', '2026_07_11_*', '2026_07_25_000100_*', '2026_08_05_120000_*', '2026_11_30_210000_*',
@@ -256,6 +262,180 @@ class PlatformSkillsTest extends TestCase
         $preview(UploadedFile::fake()->createWithContent('empty.xlsx', file_get_contents($path)))->assertSessionHasErrors('file');
         $sheet->fromArray(['مهارة من النموذج', 3, 2, 4], null, 'A2');
         $preview($this->xlsx($sheet->getParent()))->assertOk()->assertViewHas('skillCount', 1)->assertViewHas('rows', fn ($rows) => count($rows) === 1);
+    }
+
+    public function test_question_template_reflects_changes_from_the_subject_skills_page(): void
+    {
+        [$bank, $subject] = $this->questionImportBank();
+        $data = [
+            'name' => 'مهارة جديدة',
+            'status' => 'active',
+            'subject_id' => $subject->id,
+            'term_number' => 1,
+            'weeks' => [2],
+            'grade_levels' => [3],
+        ];
+        $this->post(route(self::ROUTE.'store'), $data)->assertSessionHasNoErrors();
+        $skill = Skill::sole();
+        $assertSkills = function (array $expected) use ($bank) {
+            $book = $this->downloadQuestionTemplate($bank);
+            $lists = $book->getSheet(3);
+            $this->assertSame('الأسبوع 2', $lists->getCell('H1')->getValue());
+            $cells = $lists->rangeToArray('G2:Y'.$lists->getHighestRow(), returnCellRef: true);
+            $skills = array_filter(array_map(
+                fn ($row) => array_filter($row, fn ($value) => $value !== null),
+                $cells,
+            ));
+            $this->assertSame($expected === [] ? [] : [2 => $expected], $skills);
+        };
+        $assertSkills(['H' => $data['name']]);
+
+        $update = route(self::ROUTE.'update', $skill->id);
+        $data['name'] = 'اسم جديد';
+        $this->put($update, $data)->assertSessionHasNoErrors();
+        $assertSkills(['H' => $data['name']]);
+
+        $this->put($update, array_replace($data, ['status' => 'inactive']))->assertSessionHasNoErrors();
+        $assertSkills([]);
+
+        $this->put($update, $data)->assertSessionHasNoErrors();
+        $assertSkills(['H' => $data['name']]);
+        $this->delete(route(self::ROUTE.'destroy', $skill->id))->assertRedirect(route(self::ROUTE.'index'));
+        $assertSkills([]);
+
+        $preview = $this->post(route(self::ROUTE.'import.preview'), [
+            'file' => $this->skillsFile([['مهارة مستوردة', 3, 1, 2]]),
+            'subject_id' => $subject->id,
+        ])->assertOk();
+        $this->post(route(self::ROUTE.'import.confirm', $preview->viewData('batch')->id))
+            ->assertRedirect(route(self::ROUTE.'index'));
+        $assertSkills(['H' => 'مهارة مستوردة']);
+    }
+
+    public function test_old_question_template_rejects_stale_skills_and_unknown_weeks(): void
+    {
+        [$bank, $subject] = $this->questionImportBank();
+        foreach (['مهارة محذوفة', 'اسم قديم', 'مهارة صالحة', 'مهارة ستحذف'] as $name) {
+            $this->post(route(self::ROUTE.'store'), [
+                'name' => $name,
+                'status' => 'active',
+                'subject_id' => $subject->id,
+                'term_number' => 1,
+                'weeks' => [2],
+                'grade_levels' => [3],
+            ])->assertSessionHasNoErrors();
+        }
+        [$deleted, $renamed, $valid, $laterDeleted] = Skill::orderBy('id')->get()->all();
+        $book = $this->downloadQuestionTemplate($bank);
+        $this->delete(route(self::ROUTE.'destroy', $deleted->id))->assertRedirect(route(self::ROUTE.'index'));
+        $this->put(route(self::ROUTE.'update', $renamed->id), [
+            'name' => 'اسم محدث',
+            'status' => 'active',
+            'subject_id' => $subject->id,
+            'term_number' => 1,
+            'weeks' => [2],
+            'grade_levels' => [3],
+        ])->assertSessionHasNoErrors();
+        $skillCount = Skill::count();
+
+        $preview = $this->previewQuestions($bank, $book, [
+            ['الأسبوع 2', $deleted->name],
+            ['الأسبوع 2', $renamed->name],
+            ['الأسبوع 20', $valid->name],
+            ['الأسبوع 2', $valid->name],
+        ]);
+        $rows = $preview->viewData('rows');
+        $missing = fn ($value) => "عمود «المهارة»: كُتب «{$value}»، وهذه المهارة ليست ضمن المهارات الحالية للأسبوع المختار. تحقق من الأسبوع، أو حمّل أحدث نسخة من النموذج، ثم اختر المهارة من القائمة.";
+        $this->assertSame(['invalid', 'invalid', 'invalid', 'valid'], array_column($rows, 'status'));
+        $this->assertSame([
+            [$missing($deleted->name)],
+            [$missing($renamed->name)],
+            ['عمود «الأسبوع»: كُتب «الأسبوع 20»، والمقبول: أسبوع من القائمة، من «الأسبوع 1» إلى «الأسبوع 19». حمّل أحدث نسخة من النموذج، ثم اختر الأسبوع من القائمة.'],
+            [],
+        ], array_column($rows, 'errors'));
+        $this->post(route(self::QUESTION_IMPORT.'execute', [$bank, $preview->viewData('batch')->id]))
+            ->assertOk()->assertViewHas('result', fn ($result) => $result->imported === 1 && $result->failed === 3);
+        $this->assertSame($valid->id, (int) $bank->questions()->sole()->skill_id);
+        $this->assertSame($skillCount, Skill::count());
+
+        $preview = $this->previewQuestions($bank, $this->downloadQuestionTemplate($bank), [['الأسبوع 2', $laterDeleted->name]]);
+        $this->assertSame('valid', $preview->viewData('rows')[0]['status']);
+        $this->delete(route(self::ROUTE.'destroy', $laterDeleted->id))->assertRedirect(route(self::ROUTE.'index'));
+
+        $batch = $preview->viewData('batch');
+        $this->post(route(self::QUESTION_IMPORT.'execute', [$bank, $batch->id]))
+            ->assertOk()->assertViewHas('result', fn ($result) => $result->imported === 0 && $result->failed === 1);
+        $this->assertSame([$missing($laterDeleted->name)], QuestionImportError::where('import_batch_id', $batch->id)->sole()->errors);
+        $this->assertSame(1, $bank->questions()->count());
+        $this->assertSame($skillCount - 1, Skill::count());
+    }
+
+    public function test_question_template_numbers_repeated_skill_names_and_import_requires_a_choice(): void
+    {
+        [$bank, $subject] = $this->questionImportBank();
+        $name = 'مهارة مكررة';
+        $base = ['subject_id' => $subject->id, 'term_number' => 1, 'status' => 'active'];
+        $first = Skill::create($base + ['name' => $name]);
+        $second = Skill::create($base + ['name' => " $name "]);
+        $first->weeks()->create(['week_number' => 2]);
+        $second->weeks()->create(['week_number' => 2]);
+
+        $book = $this->downloadQuestionTemplate($bank);
+        $firstLabel = "$name (رقم {$first->id})";
+        $secondLabel = "$name (رقم {$second->id})";
+        $labels = $book->getSheet(3)->rangeToArray('H2:H4');
+        $this->assertEqualsCanonicalizing([[$firstLabel], [$secondLabel], [null]], $labels);
+
+        $preview = $this->previewQuestions($bank, $book, [['الأسبوع 2', $secondLabel], ['الأسبوع 2', $name]]);
+        $rows = $preview->viewData('rows');
+        $this->assertSame(['valid', 'invalid'], array_column($rows, 'status'));
+        $this->assertSame([
+            "عمود «المهارة»: كُتب «{$name}»، ويوجد أكثر من مهارة بهذا الاسم. حمّل أحدث نسخة من النموذج، ثم اختر المهارة من القائمة، ففيها رقم بجوار كل اسم مكرر.",
+        ], $rows[1]['errors']);
+        $this->post(route(self::QUESTION_IMPORT.'execute', [$bank, $preview->viewData('batch')->id]))
+            ->assertOk()->assertViewHas('result', fn ($result) => $result->imported === 1 && $result->failed === 1);
+        $this->assertSame($second->id, (int) $bank->questions()->sole()->skill_id);
+
+        $this->delete(route(self::ROUTE.'destroy', $first->id))->assertRedirect(route(self::ROUTE.'index'));
+        $preview = $this->previewQuestions($bank, $this->downloadQuestionTemplate($bank), [['الأسبوع 2', $secondLabel]]);
+        $this->assertSame('valid', $preview->viewData('rows')[0]['status']);
+        $this->assertSame($second->id, $preview->viewData('rows')[0]['skill_id']);
+    }
+
+    private function questionImportBank(): array
+    {
+        Storage::fake('local');
+        $school = School::factory()->create();
+        $this->actingAs($this->createSuperAdmin())->withSession(['scope.school_id' => $school->id, 'locale' => 'ar']);
+        $subject = Subject::factory()->create(['school_id' => null, 'grade_levels' => [3]]);
+        $bank = $this->bank($school, ['term_number' => 1, 'grade_level' => 3]);
+        $bank->subjects()->attach($subject->id);
+
+        return [$bank, $subject];
+    }
+
+    private function downloadQuestionTemplate(QuestionBank $bank): Spreadsheet
+    {
+        $response = $this->get(route(self::QUESTION_IMPORT.'template', $bank))
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $path = $response->baseResponse->getFile()->getPathname();
+        try {
+            return IOFactory::load($path);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    private function previewQuestions(QuestionBank $bank, Spreadsheet $book, array $classifications): TestResponse
+    {
+        $sheet = $book->getActiveSheet();
+        foreach ($classifications as $index => [$week, $skill]) {
+            $row = $index + 2;
+            $sheet->fromArray(['essay', 'سؤال '.$row], null, 'A'.$row);
+            $sheet->fromArray([$week, $skill], null, 'J'.$row);
+        }
+
+        return $this->post(route(self::QUESTION_IMPORT.'preview', $bank), ['file' => $this->xlsx($book)])->assertOk();
     }
 
     private function skillsFile(array $rows, ?array $header = null): UploadedFile

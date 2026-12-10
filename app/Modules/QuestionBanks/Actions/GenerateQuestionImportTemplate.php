@@ -157,13 +157,15 @@ final class GenerateQuestionImportTemplate
             if (FixedTermWeek::enabled()) {
                 $available = $available->concat($skills->get('', collect()));
             }
-            $names = $available->groupBy(fn ($skill) => trim($skill->name))
-                ->filter(fn ($matches, $name) => $name !== '' && $matches->count() === 1)
-                ->map(fn ($matches) => $matches->first()->name)->values();
-            foreach ($names as $row => $name) {
-                $lists->setCellValueExplicit([$column, $row + 2], $name, DataType::TYPE_STRING);
+            $available = $available->unique('id')->filter(fn ($skill) => trim($skill->name) !== '')->values();
+            $nameCounts = $available->countBy(fn ($skill) => trim($skill->name));
+            foreach ($available as $row => $skill) {
+                $label = $nameCounts[trim($skill->name)] > 1
+                    ? QuestionBankClassification::numberedSkillLabel($skill)
+                    : $skill->name;
+                $lists->setCellValueExplicit([$column, $row + 2], $label, DataType::TYPE_STRING);
             }
-            $maxSkills = max($maxSkills, $names->count());
+            $maxSkills = max($maxSkills, $available->count());
         }
         if ($maxSkills === 0) {
             return;
@@ -230,6 +232,7 @@ final class GenerateQuestionImportTemplate
             $line(($index + 1).'. '.$step);
         }
         $line($guide['legend']);
+        $line($guide['skills_note']);
         $line($guide['columns_title'], self::SECTION);
         $table(
             [$guide['col_name'], $guide['col_required'], $guide['col_accepts'], $guide['col_example']],

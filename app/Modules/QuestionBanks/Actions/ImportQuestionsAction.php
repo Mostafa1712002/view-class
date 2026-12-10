@@ -62,7 +62,7 @@ final class ImportQuestionsAction
             $datedWeek = FixedTermWeek::enabled() && isset($pr['week_id']);
             if (! $invalid && ($datedWeek || ($weekId !== null && ! $weeks->contains('id', $weekId)))) {
                 $accepted = FixedTermWeek::enabled() ? 'fixed_week' : 'week';
-                $errors[] = __('question_import.validation.not_accepted', [
+                $errors[] = __('question_import.validation.week_missing', [
                     'column' => __('question_import.columns.week', [], 'ar'),
                     'value' => $pr['week'] ?? $weekId ?? $pr['week_id'],
                     'accepted' => __("question_import.validation.accepted.$accepted"),
@@ -73,10 +73,9 @@ final class ImportQuestionsAction
                 $matchingSkills = $matchingSkills->concat($skillsByWeek->get('', collect()));
             }
             if (! $invalid && $skillId !== null && ! $matchingSkills->contains('id', $skillId)) {
-                $errors[] = __('question_import.validation.not_accepted', [
+                $errors[] = __('question_import.validation.skill_missing', [
                     'column' => __('question_import.columns.skill', [], 'ar'),
                     'value' => $pr['skill'] ?? $skillId,
-                    'accepted' => __('question_import.validation.accepted.skill'),
                 ]);
             }
             if ($invalid || $errors !== []) {
