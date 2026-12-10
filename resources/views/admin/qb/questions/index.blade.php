@@ -117,10 +117,6 @@
                         <input type="text" name="q" value="{{ $filters['q'] }}" class="form-control form-control-sm" placeholder="نص السؤال أو المهارة">
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label">كود السؤال</label>
-                        <input type="text" name="code" value="{{ $filters['code'] }}" class="form-control form-control-sm">
-                    </div>
-                    <div class="col-md-2">
                         <label class="form-label">بنك الأسئلة</label>
                         <select name="bank_id" class="form-select form-select-sm">
                             <option value="">الكل</option>
@@ -229,7 +225,6 @@
                         <thead>
                             <tr>
                                 <th>#</th>
-                                <th>كود</th>
                                 <th>المادة</th>
                                 <th>السؤال</th>
                                 <th>صورة</th>
@@ -247,11 +242,10 @@
                             @foreach($questions as $q)
                                 <tr>
                                     <td>{{ $q->id }}</td>
-                                    <td>{{ $q->question_code ?? '—' }}</td>
                                     <td>{{ optional($q->bank)->name_ar ? \Illuminate\Support\Str::limit($q->bank->name_ar, 18) : '—' }}</td>
                                     <td>
                                         <div class="qb-body">
-                                            {{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar ?? ''), 90) ?: '— (صورة)' }}
+                                            {{ \App\Support\RichText::excerpt($q->body_ar, 90) ?: '— (صورة)' }}
                                         </div>
                                     </td>
                                     <td>

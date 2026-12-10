@@ -84,9 +84,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <tr><td>question_code</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_code')</td></tr>
                             <tr><td>question_type</td><td><span class="text-danger">*</span></td><td>mcq | true_false | short | essay | matching | fill_blank</td></tr>
-                            <tr><td>question_content_type</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_content_type')</td></tr>
                             <tr><td>question_text</td><td><span class="text-danger">*</span></td><td>@lang('question_import.col_notes_text')</td></tr>
                             <tr><td>option_a … option_d</td><td>@lang('common.no')</td><td>@lang('question_import.col_notes_options')</td></tr>
                             <tr><td>correct_answer</td><td>@lang('common.no')</td><td>A|B|C|D أو true|false أو النص</td></tr>

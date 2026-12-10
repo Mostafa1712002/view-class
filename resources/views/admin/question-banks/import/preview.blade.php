@@ -73,7 +73,6 @@
                             <th>@lang('question_import.preview.col_row')</th>
                             <th>@lang('question_import.preview.col_status')</th>
                             <th>@lang('question_import.preview.col_type')</th>
-                            <th>@lang('questions.filters.content_type')</th>
                             <th>@lang('question_import.preview.col_text')</th>
                             <th>@lang('questions.filters.week')</th>
                             <th>@lang('questions.filters.skill')</th>
@@ -92,9 +91,8 @@
                                     </span>
                                 </td>
                                 <td>{{ $r['question_type'] ?? '' }}</td>
-                                <td>{{ $r['question_content_type'] ?? 'text' }}</td>
                                 <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                    {{ Str::limit($r['question_text'] ?? $r['question_code'] ?? '—', 60) }}
+                                    {{ Str::limit($r['question_text'] ?? '—', 60) }}
                                 </td>
                                 <td>{{ $r['week'] ?? '—' }}</td>
                                 <td>{{ $r['skill'] ?? '—' }}</td>

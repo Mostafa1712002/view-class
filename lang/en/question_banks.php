@@ -4,10 +4,11 @@ return [
     'awwal_plus_sync' => [
         'column' => 'Al Awwal Plus',
         'title' => 'Al Awwal Plus question sync',
-        'keyed_note' => 'Only approved multiple-choice and true/false questions are sent to Al Awwal Plus. Other types stay in Al Awwal.',
+        'keyed_note' => 'Only approved multiple-choice and true/false questions are sent to Al Awwal Plus. Other types stay in Al Awwal, and so do questions with formatting, tables or formulas, or images inside the answers. To send a question with an image, put the image at its original size before the text.',
         'unlinked_note' => 'This bank is not linked to Al Awwal Plus. Its questions stay in Al Awwal.',
         'bank_locked' => 'Linked to Al Awwal Plus',
         'bank_delete_forbidden' => 'A bank linked to Al Awwal Plus cannot be deleted.',
+        'kept_rich_warning' => 'The earlier version was kept in Al Awwal Plus because the local question now contains rich content.',
         'kept_warning' => 'The question was kept in Al Awwal Plus because it is in use (:reason).',
         'run_failed' => 'Question sync failed.',
         'not_imported' => 'The initial question import has not run yet.',
@@ -26,6 +27,7 @@ return [
         'badges' => [
             'linked' => 'Linked',
             'failed' => 'Push failed',
+            'rich_content' => 'Local only: rich content',
             'unsupported_type' => 'Local only: unsupported type',
             'not_approved' => 'Local only: not approved',
             'deleted_in_plus' => 'Archived: deleted in Al Awwal Plus',
@@ -45,6 +47,7 @@ return [
                 'failed' => 'Sync failed',
             ],
             'reason' => [
+                'rich_content' => 'Rich content',
                 'passage' => 'Passage question',
                 'special_subject' => 'Special-program subject',
                 'missing_subject' => 'Missing subject',

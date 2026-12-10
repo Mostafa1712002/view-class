@@ -81,32 +81,8 @@ class QuestionWeekSkillTest extends AwwalPlusPermissionsTest
         $this->get(route('admin.question-banks.questions.index', [$bank->id, 'week_id' => $nextWeek->id, 'skill_id' => $skill->id]))
             ->assertUnprocessable();
 
-        Storage::fake('public');
-        $this->post($store, ['type' => 'essay', 'question_content_type' => 'text', 'body_en' => 'English only'])
-            ->assertSessionHasErrors(['body_ar' => __('questions.errors.body_ar_required')])
-            ->assertSessionDoesntHaveErrors('attachment');
-        $image = ['type' => 'essay', 'question_content_type' => 'image'];
-        $this->post($store, $image)->assertSessionHasErrors(['question_code', 'attachment']);
-        $this->post($store, ['type' => 'essay', 'question_content_type' => 'mixed'])
-            ->assertSessionHasErrors(['body_ar', 'attachment'])->assertSessionDoesntHaveErrors('question_code');
-        $this->post($store, $base + ['question_content_type' => 'mixed'])
-            ->assertSessionHasErrors('attachment')->assertSessionDoesntHaveErrors('body_ar');
-        $this->post($store, ['type' => 'essay', 'question_content_type' => 'mixed', 'attachment' => UploadedFile::fake()->image('mixed.png')])
-            ->assertSessionHasErrors('body_ar')->assertSessionDoesntHaveErrors('attachment');
-        $this->post($store, $image + ['question_code' => 'IMG', 'attachment' => UploadedFile::fake()->create('question.pdf')])
-            ->assertSessionHasErrors('attachment');
-        $this->post($store, $image + ['question_code' => 'IMG', 'attachment' => UploadedFile::fake()->image('question.png'), 'is_full_image_question' => true])
-            ->assertSessionHasNoErrors();
-
-        $imageQuestion = BankQuestion::latest('id')->firstOrFail();
-        $this->assertFalse($imageQuestion->is_full_image_question);
-        $this->assertSame('image', $imageQuestion->question_content_type);
-        $update = route('admin.question-banks.questions.update', [$bank->id, $imageQuestion->id]);
-        $this->put($update, $image + ['question_code' => 'IMG', 'remove_attachment' => true])->assertSessionHasErrors('attachment');
-        $this->put($update, $image + ['question_code' => 'IMG'])->assertSessionHasNoErrors();
-        $this->put($update, $base + ['question_content_type' => 'mixed', 'question_code' => 'IMG'])->assertSessionHasNoErrors();
-        $this->assertSame('mixed', $imageQuestion->fresh()->question_content_type);
-        Storage::disk('public')->assertExists($imageQuestion->attachment_path);
+        $this->post($store, ['type' => 'essay', 'body_en' => 'English only'])
+            ->assertSessionHasErrors(['body_ar' => __('questions.errors.body_required')]);
 
         $otherSchool = School::factory()->create();
         $matchingSubject = Subject::factory()->create(['school_id' => $otherSchool->id, 'name' => $subject->name]);
@@ -148,16 +124,13 @@ class QuestionWeekSkillTest extends AwwalPlusPermissionsTest
             $workbook = IOFactory::load($path);
             $sheet = $workbook->getActiveSheet();
             $this->assertSame([
-                'question_code', 'question_type', 'question_content_type', 'question_text',
+                'question_type', 'question_text',
                 'option_a', 'option_b', 'option_c', 'option_d', 'correct_answer', 'difficulty', 'explanation', 'week', 'skill',
             ], $sheet->toArray()[0]);
             $sheet->fromArray([
-                ['OK', 'essay', 'text', 'نص عربي', null, null, null, null, null, null, null, $week->name, $skill->name],
-                ['WRONG-WEEK', 'essay', 'text', 'نص عربي', null, null, null, null, null, null, null, $nextWeek->name, $skill->name],
-                ['NO-TEXT', 'essay', 'text'],
-                ['NO-IMAGE', 'essay', 'image'],
-                ['NO-TEXT-OR-IMAGE', 'essay', 'mixed'],
-                ['MIXED-NO-IMAGE', 'essay', 'mixed', 'نص عربي'],
+                ['essay', 'نص عربي', null, null, null, null, null, null, null, $week->name, $skill->name],
+                ['essay', 'نص عربي', null, null, null, null, null, null, null, $nextWeek->name, $skill->name],
+                ['essay'],
             ], null, 'A2', true);
             (new Xlsx($workbook))->save($path);
             $preview = $this->post(route($routes.'preview', $bank), [
@@ -169,18 +142,14 @@ class QuestionWeekSkillTest extends AwwalPlusPermissionsTest
 
         $rows = collect($preview->viewData('rows'))->keyBy('rowNumber');
         $textError = __('questions.errors.body_ar_required');
-        $imageError = __('question_import.validation.image_unsupported');
-        $this->assertSame(['valid', 'invalid', 'invalid', 'invalid', 'invalid', 'invalid'], $rows->pluck('status')->all());
+        $this->assertSame(['valid', 'invalid', 'invalid'], $rows->pluck('status')->all());
         $this->assertSame([__('questions.errors.skill_week_mismatch')], $rows[3]['errors']);
         $this->assertSame([$textError], $rows[4]['errors']);
-        $this->assertSame([$imageError], $rows[5]['errors']);
-        $this->assertSame([$textError, $imageError], $rows[6]['errors']);
-        $this->assertSame([$imageError], $rows[7]['errors']);
 
         $this->post(route($routes.'execute', [$bank, $preview->viewData('batch')->id]))
-            ->assertOk()->assertViewHas('result', fn ($result) => $result->imported === 1 && $result->failed === 5);
+            ->assertOk()->assertViewHas('result', fn ($result) => $result->imported === 1 && $result->failed === 2);
         $question = $bank->questions()->sole();
-        $this->assertSame(['OK', $week->id, $skill->id], [$question->question_code, (int) $question->week_id, (int) $question->skill_id]);
+        $this->assertSame([null, $week->id, $skill->id], [$question->question_code, (int) $question->week_id, (int) $question->skill_id]);
     }
 
     /** The skills ride in a JSON attribute, so Arabic is \u-escaped there. */

@@ -6,7 +6,6 @@
 @php
     $isRtl = app()->getLocale() === 'ar';
     $typesList = ['true_false','mcq','essay','matching','fill_blank','short'];
-    $contentTypes = ['text','image','mixed'];
 @endphp
 
 @push('styles')
@@ -25,10 +24,6 @@
         background: rgba(212,175,55,.13); color: #7a5d12; font-weight: 600;
         border: 1px solid rgba(212,175,55,.35); padding: 5px 10px; border-radius: 999px;
         font-size: 11px; white-space: nowrap;
-    }
-    .badge-ctype {
-        background: #e0f2fe; color: #075985; font-size: 11px;
-        padding: 3px 8px; border-radius: 999px; white-space: nowrap;
     }
     .badge-diff-1 { background:#dcfce7; color:#166534; padding:4px 9px; border-radius:999px; font-size:11px; }
     .badge-diff-2 { background:#fef3c7; color:#92400e; padding:4px 9px; border-radius:999px; font-size:11px; }
@@ -81,7 +76,6 @@
 
     /* ── thumb ── */
     .q-thumb { max-height:60px; max-width:90px; object-fit:contain; border-radius:4px; border:1px solid #e2e8f0; cursor:pointer; }
-    .code-pill { font-size:12px; font-family:monospace; background:#f1f5f9; padding:2px 7px; border-radius:4px; color:#1e40af; font-weight:700; }
 
     /* ── full-image lightbox overlay ── */
     #imgLightbox {
@@ -223,11 +217,6 @@
                         <label class="form-label">@lang('questions.filters.search')</label>
                         <input type="search" name="q" value="{{ request('q') }}" class="form-control form-control-sm" placeholder="@lang('questions.filters.search')">
                     </div>
-                    {{-- Code search --}}
-                    <div class="col-xl-3 col-md-4 col-6 mb-2">
-                        <label class="form-label">@lang('questions.filters.code')</label>
-                        <input type="search" name="code" value="{{ request('code') }}" class="form-control form-control-sm" placeholder="Q-001">
-                    </div>
                     <div class="col-xl-3 col-md-4 col-12 mb-2">
                         <label class="form-label" for="filter-week">@lang('questions.filters.week')</label>
                         <select name="{{ $weekField }}" id="filter-week" class="custom-select custom-select-sm">
@@ -276,16 +265,6 @@
                             <option value="">@lang('questions.filters.all')</option>
                             @foreach($typesList as $t)
                                 <option value="{{ $t }}" {{ request('type') === $t ? 'selected' : '' }}>@lang('questions.types.'.$t)</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    {{-- Content type --}}
-                    <div class="col-xl-3 col-md-4 col-6 mb-2">
-                        <label class="form-label">@lang('questions.filters.content_type')</label>
-                        <select name="content_type" class="custom-select custom-select-sm">
-                            <option value="">@lang('questions.filters.all')</option>
-                            @foreach($contentTypes as $ct)
-                                <option value="{{ $ct }}" {{ request('content_type') === $ct ? 'selected' : '' }}>@lang('questions.content_type.'.$ct)</option>
                             @endforeach
                         </select>
                     </div>
@@ -367,14 +346,12 @@
                 <thead class="thead-light">
                     <tr>
                         <th scope="col">@lang('questions.columns.select')</th>
-                        <th scope="col">@lang('questions.columns.code')</th>
                         <th scope="col">@lang('questions.columns.body')</th>
                         <th scope="col">@lang('questions.columns.skill')</th>
                         <th scope="col">@lang('questions.columns.week')</th>
                         <th scope="col">@lang('questions.columns.difficulty')</th>
                         <th scope="col">@lang('questions.columns.points')</th>
                         <th scope="col">@lang('questions.columns.type')</th>
-                        <th scope="col">@lang('questions.columns.content_type')</th>
                         <th scope="col">@lang('questions.columns.status')</th>
                         @if($showPlusStatus)
                             <th scope="col">@lang('question_banks.awwal_plus_sync.column')</th>
@@ -386,31 +363,13 @@
                 </thead>
                 <tbody>
                     @forelse($questions as $q)
-                        @php
-                            $ctype = $q->question_content_type ?? 'text';
-                        @endphp
                         <tr>
                             {{-- Checkbox --}}
                             <td><input type="checkbox" class="q-row-check" aria-label="@lang('questions.columns.select')" value="{{ $q->id }}"></td>
 
-                            {{-- Code --}}
-                            <td>
-                                @if($q->question_code)
-                                    <span class="code-pill">{{ $q->question_code }}</span>
-                                @else
-                                    <span class="text-muted">—</span>
-                                @endif
-                            </td>
-
                             <td>
                                 <div class="q-body-preview">
-                                    @if($ctype !== 'text' && $q->attachment_path)
-                                        <img src="{{ asset('storage/' . $q->attachment_path) }}" loading="lazy"
-                                             class="q-thumb d-block mb-1" alt="" onclick="showImgLightbox(this.src)">
-                                    @endif
-                                    @if($ctype !== 'image')
-                                        {{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar ?? $q->body_en ?? ''), 140) }}
-                                    @endif
+                                    @include('partials.question-excerpt', ['question' => $q, 'limit' => 140, 'thumb' => 'q-thumb d-block mb-1', 'zoom' => true])
                                 </div>
                             </td>
                             <td>{{ $q->skill?->name ?? '—' }}</td>
@@ -427,11 +386,10 @@
 
                             <td>{{ rtrim(rtrim(number_format((float)$q->points, 2), '0'), '.') }}</td>
                             <td><span class="badge badge-type">@lang('questions.types.'.$q->type)</span></td>
-                            <td><span class="badge badge-ctype">@lang('questions.content_type.'.$ctype)</span></td>
                             <td><span class="badge badge-status-{{ $q->status }}">@lang('questions.status.'.$q->status)</span></td>
                             @if($showPlusStatus)
                                 @php
-                                    $plusBadge = match ($q->sync_status) {
+                                    $plusBadge = $q->hasRichContent() ? 'rich_content' : match ($q->sync_status) {
                                         'linked', 'failed', 'deleted_in_plus', 'moved', 'deleted_here' => $q->sync_status,
                                         default => $q->status === \App\Models\BankQuestion::STATUS_ARCHIVED ? 'archived' : match (\App\Support\AwwalPlus\AwwalPlusQuestionSync::localOnlyReason($q)) {
                                             'unsupported_type', 'passage', 'answer_image' => 'unsupported_type',
@@ -489,7 +447,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $showPlusStatus ? 14 : 13 }}" class="q-empty">
+                        <tr><td colspan="{{ $showPlusStatus ? 12 : 11 }}" class="q-empty">
                             <div class="icon"><x-svg-icon name="question-circle-fill" :size="48" class="ic-eval" /></div>
                             <div>@lang('questions.empty')</div>
                         </td></tr>

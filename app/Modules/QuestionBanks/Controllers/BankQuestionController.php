@@ -13,11 +13,14 @@ use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Support\AwwalPlus\AwwalPlusQuestionSync;
 use App\Support\FixedTermWeek;
+use App\Support\RichText;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 class BankQuestionController extends Controller
 {
@@ -55,19 +58,9 @@ class BankQuestionController extends Controller
             });
         }
 
-        // Question code search
-        if ($code = $request->get('code')) {
-            $query->where('question_code', 'like', "%{$code}%");
-        }
-
         // Type filter
         if ($type = $request->get('type')) {
             $query->where('type', $type);
-        }
-
-        // Content type filter (text / image / mixed)
-        if ($contentType = $request->get('content_type')) {
-            $query->where('question_content_type', $contentType);
         }
 
         // Difficulty filter
@@ -172,30 +165,46 @@ class BankQuestionController extends Controller
         $this->authorizeBankWrite($bank);
         $data = $this->validateQuestion($request, $bank);
 
-        $attachmentPath = null;
-        if ($request->hasFile('attachment')) {
-            $attachmentPath = $request->file('attachment')->store('bank-questions/'.$bank->id, 'public');
-        }
-
         $weekField = QuestionBankClassification::weekField();
         $question = $bank->questions()->create([
             $weekField => $data[$weekField] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
-            'question_code' => $data['question_code'] ?? null,
             'question_content_type' => $data['question_content_type'],
             'is_full_image_question' => false,
-            'body_ar' => $data['body_ar'] ?? '',
-            'answer_data' => $this->extractAnswerData($data, $request),
+            'body_ar' => $data['body_ar'],
+            'answer_data' => $this->extractAnswerData($data),
             'difficulty' => $data['difficulty'] ?? 1,
             'points' => $data['points'] ?? 1,
-            'attachment_path' => $attachmentPath,
+            'attachment_path' => $data['attachment_path'],
             'source' => 'manual',
             'status' => $data['status'] ?? 'approved',
             'created_by' => auth()->id(),
         ]);
 
         return $this->questionRedirect($bank, $question, 'success', 'questions.flash.created');
+    }
+
+    public function storeImage(Request $request, int $bankId): JsonResponse
+    {
+        $bank = $this->resolveBank($bankId);
+        $this->authorizeBankWrite($bank);
+
+        $request->validate(['file' => ['required', 'file', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240']], [
+            'file.required' => __('questions.errors.image_required'),
+            'file.file' => __('questions.errors.image_upload_type'),
+            'file.mimes' => __('questions.errors.image_upload_type'),
+            'file.uploaded' => __('questions.errors.image_upload_size'),
+            'file.max' => __('questions.errors.image_upload_size'),
+        ]);
+        $file = $request->file('file');
+        if (! @getimagesize($file->getPathname())) {
+            throw ValidationException::withMessages(['file' => __('questions.errors.image_upload_type')]);
+        }
+        $path = $file->store('bank-questions/'.$bank->id, 'public');
+        abort_if($path === false, 500);
+
+        return response()->json(['location' => '/storage/'.$path]);
     }
 
     public function edit(int $bankId, int $questionId): View
@@ -243,33 +252,20 @@ class BankQuestionController extends Controller
                 ->with('error', __('exam_bank.guard_used_published_edit_blocked'));
         }
 
-        $data = $this->validateQuestion($request, $bank, $question->id, $question);
-
-        $attachmentPath = $question->attachment_path;
-        if ($request->boolean('remove_attachment') && $attachmentPath) {
-            Storage::disk('public')->delete($attachmentPath);
-            $attachmentPath = null;
-        }
-        if ($request->hasFile('attachment')) {
-            if ($attachmentPath) {
-                Storage::disk('public')->delete($attachmentPath);
-            }
-            $attachmentPath = $request->file('attachment')->store('bank-questions/'.$bank->id, 'public');
-        }
+        $data = $this->validateQuestion($request, $bank, $question);
 
         $weekField = QuestionBankClassification::weekField();
         $question->update([
             $weekField => $data[$weekField] ?? null,
             'skill_id' => $data['skill_id'] ?? null,
             'type' => $data['type'],
-            'question_code' => $data['question_code'] ?? null,
             'question_content_type' => $data['question_content_type'],
-            'is_full_image_question' => false,
-            'body_ar' => $data['body_ar'] ?? '',
-            'answer_data' => $this->extractAnswerData($data, $request),
+            'is_full_image_question' => $data['same_body_and_image'] && $question->is_full_image_question,
+            'body_ar' => $data['body_ar'],
+            'answer_data' => $this->extractAnswerData($data),
             'difficulty' => $data['difficulty'] ?? 1,
             'points' => $data['points'] ?? 1,
-            'attachment_path' => $attachmentPath,
+            'attachment_path' => $data['attachment_path'],
             'status' => $data['status'] ?? 'approved',
         ]);
 
@@ -324,7 +320,7 @@ class BankQuestionController extends Controller
             ? ['semester_id', 'week_id']
             : ['term_number', 'week_number']));
         $copy->status = 'draft';
-        $copy->body_ar = $question->body_ar . ' — ' . __('questions.copy_suffix');
+        $copy->body_ar = RichText::append($question->body_ar ?? '', ' — '.__('questions.copy_suffix'));
         $copy->created_by = auth()->id();
         $copy->save();
 
@@ -353,11 +349,8 @@ class BankQuestionController extends Controller
         return $bank;
     }
 
-    private function validateQuestion(Request $request, QuestionBank $bank, ?int $ignoreId = null, ?BankQuestion $existing = null): array
+    private function validateQuestion(Request $request, QuestionBank $bank, ?BankQuestion $existing = null): array
     {
-        $hasExistingImage = $existing?->attachment_path && ! $request->boolean('remove_attachment');
-        $contentType = $this->resolveContentType($request->input('question_content_type'), $hasExistingImage || $request->hasFile('attachment'));
-        $isImage = $contentType === 'image';
         $classification = new QuestionBankClassification($bank, $this->activeSchoolId());
         $weeks = $classification->weeks();
         $weekField = QuestionBankClassification::weekField();
@@ -365,23 +358,13 @@ class BankQuestionController extends Controller
 
         $data = $request->validate([
             'type' => ['required', 'in:'.implode(',', BankQuestion::TYPES)],
-            'question_code' => [
-                $isImage ? 'required' : 'nullable',
-                'string', 'max:60',
-                // Codes must be unique within the same bank (#213).
-                Rule::unique('bank_questions', 'question_code')
-                    ->where(fn ($q) => $q->where('question_bank_id', $bank->id)->whereNull('deleted_at'))
-                    ->ignore($ignoreId),
-            ],
-            'question_content_type' => ['nullable', 'in:text,image,mixed'],
-            'body_ar' => [$isImage ? 'nullable' : 'required', 'string'],
+            'content_format' => ['nullable', 'in:html'],
+            'body_ar' => ['nullable', 'string'],
             'difficulty' => ['nullable', 'integer', 'min:1', 'max:3'],
             'points' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'status' => ['nullable', 'in:draft,pending_review,approved,rejected,archived'],
             $weekField => ['nullable', 'integer', Rule::in($weeks->pluck('id')->all())],
             'skill_id' => ['nullable', 'integer', Rule::in($classification->skills($selectedWeek, $existing?->skill_id)->pluck('id')->all())],
-            'attachment' => [Rule::requiredIf($contentType !== 'text' && ! $hasExistingImage), 'nullable', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240'],
-            'remove_attachment' => ['nullable', 'boolean'],
             'options_ar' => ['nullable', 'array'],
             'options_ar.*' => ['nullable', 'string'],
             'correct' => ['nullable'],
@@ -395,39 +378,92 @@ class BankQuestionController extends Controller
             'blanks.*' => ['nullable', 'string'],
             'short_answer' => ['nullable', 'string'],
         ], [
-            'body_ar.required'      => __('questions.errors.body_ar_required'),
-            'attachment.required'  => __('questions.errors.image_required'),
-            'question_code.required' => __('questions.errors.code_required_image'),
-            'question_code.unique'   => __('questions.errors.code_duplicate'),
             'week_id.in'             => 'الأسبوع المختار لا يتبع الفصل الدراسي للبنك.',
             'week_number.in'         => 'اختر الأسبوع من القائمة.',
             'skill_id.in'            => __('questions.errors.skill_week_mismatch'),
         ]);
-        $data['question_content_type'] = $contentType;
+        $html = ($data['content_format'] ?? null) === 'html';
+        $body = $this->editorValue($data['body_ar'] ?? null, $existing?->body_ar, 'body_ar', $html);
+        $attachment = $existing?->attachment_path;
+        if ($html) {
+            [$body, $attachment] = RichText::splitLeadingImage($body);
+            if ($attachment !== null && $existing?->body_ar !== null && ! RichText::isRich($existing->body_ar)) {
+                $body = RichText::fromEditor(RichText::toEditor($body), $existing->body_ar);
+            }
+        }
+        // The legacy image-only form and display can omit text stored beneath the attachment.
+        if ($body === '' && $attachment !== null && $attachment === $existing?->shownImage()
+            && $existing->question_content_type === 'image' && ! RichText::isRich($existing->body_ar)) {
+            $body = $existing->body_ar ?? '';
+        }
+        $this->validateContent($body, 'body_ar', $bank);
+        if ($body === '' && $attachment === null) {
+            throw ValidationException::withMessages(['body_ar' => __('questions.errors.body_required')]);
+        }
+
+        $sameBodyAndImage = $existing !== null && $body === ($existing->body_ar ?? '') && $attachment === $existing->attachment_path;
+        $data['same_body_and_image'] = $sameBodyAndImage;
+        $data['body_ar'] = $sameBodyAndImage ? $existing->body_ar : $body;
+        $data['attachment_path'] = $attachment;
+        $data['question_content_type'] = ($existing !== null && (! $html || $sameBodyAndImage))
+            ? $existing->question_content_type
+            : ($attachment === null ? 'text' : ($body === '' ? 'image' : 'mixed'));
+
+        if ($data['type'] === 'mcq') {
+            $options = [];
+            $correct = null;
+            $selected = $data['correct_index'] ?? $data['correct'] ?? null;
+            foreach ($data['options_ar'] ?? [] as $index => $value) {
+                $field = "options_ar.$index";
+                $old = $existing?->answer_data['options'][$index] ?? null;
+                $option = $this->editorValue($value, is_string($old) ? $old : null, $field, $html);
+                $this->validateContent($option, $field, $bank);
+                if (trim($option) === '') {
+                    continue;
+                }
+                if ((string) $index === $selected || $index === $selected) {
+                    $correct = count($options);
+                }
+                $options[] = $option;
+            }
+            if (count($options) < 2) {
+                throw ValidationException::withMessages(['options_ar' => __('questions.errors.options_min')]);
+            }
+            if ($correct === null) {
+                throw ValidationException::withMessages(['correct_index' => __('questions.errors.option_correct_required')]);
+            }
+            $data['mcq_answers'] = compact('options', 'correct');
+        }
 
         return $data;
     }
 
-    private function resolveContentType(mixed $explicit, bool $hasImage): string
+    /** Report rejected images against the editor field that contained them. */
+    private function editorValue(?string $value, ?string $old, string $field, bool $html): string
     {
-        return in_array($explicit, ['text', 'image', 'mixed'], true)
-            ? $explicit
-            : ($hasImage ? 'mixed' : 'text');
+        try {
+            return $html ? RichText::fromEditor($value, $old, rejectForeignImages: true) : RichText::fromPlain($value);
+        } catch (InvalidArgumentException) {
+            throw ValidationException::withMessages([$field => __('questions.errors.image_source')]);
+        }
     }
 
-    private function extractAnswerData(array $data, Request $request): ?array
+    private function validateContent(string $value, string $field, QuestionBank $bank): void
+    {
+        // The special-program pages show question text as plain text only.
+        if ($bank->category_type === QuestionBank::CATEGORY_SPECIAL_PROGRAM && RichText::isRich($value)) {
+            throw ValidationException::withMessages([$field => __('questions.errors.plain_only')]);
+        }
+        if (strlen($value) > 60000) {
+            throw ValidationException::withMessages([$field => __('questions.errors.content_bytes')]);
+        }
+    }
+
+    private function extractAnswerData(array $data): ?array
     {
         switch ($data['type']) {
             case 'mcq':
-                $options = array_values(array_filter(
-                    $data['options_ar'] ?? [],
-                    static fn ($v) => $v !== null && $v !== ''
-                ));
-                $correct = $data['correct_index'] ?? $data['correct'] ?? null;
-                return [
-                    'options' => $options,
-                    'correct' => is_numeric($correct) ? (int) $correct : null,
-                ];
+                return $data['mcq_answers'];
 
             case 'true_false':
                 return ['correct' => $data['correct'] ?? null];

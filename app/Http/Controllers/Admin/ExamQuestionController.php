@@ -13,6 +13,7 @@ use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Support\FixedTermWeek;
+use App\Support\RichText;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 
@@ -111,12 +112,24 @@ class ExamQuestionController extends Controller implements HasMiddleware
      */
     public function update(Request $request, Exam $exam, ExamQuestion $question)
     {
+        // A question copied with formatting is edited in the rich editor, where the answers are HTML.
+        if ($request->input('content_format') === 'html') {
+            $options = array_map(fn ($option) => RichText::fromEditor($option), (array) $request->input('options', []));
+            $request->merge([
+                'question' => RichText::fromEditor($request->input('question'), $question->question) ?: null,
+                'options' => $options,
+            ] + ($request->input('type') === 'multiple_choice'
+                ? ['correct_answer' => $options[$request->input('correct_option')] ?? null]
+                : []));
+        }
+        $fits = fn ($attribute, $value, $fail) => strlen((string) $value) <= 60000 ?: $fail(__('questions.errors.content_bytes'));
+
         $validated = $request->validate([
-            'question' => 'required|string',
+            'question' => [$question->image_path ? 'nullable' : 'required', 'string', $fits],
             'type' => 'required|in:multiple_choice,true_false,short_answer,essay',
             'marks' => 'required|numeric|min:0.5',
             'options' => 'nullable|array',
-            'options.*' => 'nullable|string',
+            'options.*' => ['nullable', 'string', $fits],
             'correct_answer' => 'nullable|string',
             'explanation' => 'nullable|string',
             'order' => 'required|integer|min:0',
@@ -128,7 +141,7 @@ class ExamQuestionController extends Controller implements HasMiddleware
             $validated['options'] = array_values($validated['options']);
         }
 
-        $question->update($validated);
+        $question->update(['question' => $validated['question'] ?? ''] + $validated);
 
         // Update exam total marks
         $this->updateExamTotalMarks($exam);

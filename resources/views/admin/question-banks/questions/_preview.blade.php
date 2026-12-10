@@ -1,6 +1,5 @@
 @php
     $answer  = $question->answer_data ?? [];
-    $ctype   = $question->question_content_type ?? 'text';
 @endphp
 <div class="preview-card">
     {{-- Meta row --}}
@@ -13,27 +12,24 @@
         @if($question->lesson)
             <div><b>@lang('questions.preview.lesson'):</b> {{ $question->lesson->name_ar }}</div>
         @endif
-        @if($question->question_code)
-            <div><b>@lang('questions.preview.code'):</b> <span style="font-family:monospace;background:#f1f5f9;padding:2px 6px;border-radius:4px;">{{ $question->question_code }}</span></div>
-        @endif
     </div>
 
     @if($question->passage)
         @include('partials.qb-passage', ['passageText' => $question->passage->passage_text, 'passageImage' => $question->passage->passage_image])
     @endif
 
-    @if($ctype !== 'text' && $question->attachment_path)
+    @if($question->shownImage())
         <div class="mb-3 text-center">
-            <img src="{{ asset('storage/' . $question->attachment_path) }}"
+            <img src="{{ asset('storage/' . $question->shownImage()) }}"
                  loading="lazy" class="img-fluid"
                  style="max-height:400px; object-fit:contain; border-radius:8px; border:1px solid #e2e8f0;" alt="">
         </div>
     @endif
-    @if($ctype !== 'image')
+    @if($question->shownBody() !== '')
         <div class="mb-3">
             <b>@lang('questions.preview.body'):</b>
             <div class="p-2 mt-1" style="background:#f8fafc; border-radius:8px;">
-                {!! nl2br(e($question->body_ar ?? $question->body_en ?? '')) !!}
+                {!! \App\Support\RichText::html($question->shownBody()) !!}
             </div>
         </div>
     @endif
@@ -49,7 +45,7 @@
             <ul class="ans-list">
                 @foreach($opts as $i => $opt)
                     <li class="{{ (string)$correct === (string)$i ? 'correct' : '' }}">
-                        <strong>{{ chr(65 + $i) }}.</strong> {{ $opt }}
+                        <strong>{{ chr(65 + $i) }}.</strong> {!! \App\Support\RichText::html($opt) !!}
                         @if((string)$correct === (string)$i)
                             <i class="la la-check ml-2"></i>
                         @endif

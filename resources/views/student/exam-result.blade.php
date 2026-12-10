@@ -54,12 +54,12 @@
                     @php $shownPassageId = $passage?->id; @endphp
                     <div class="border rounded p-3 mb-3">
                         <div class="d-flex justify-content-between align-items-start" style="gap:.75rem">
-                            <h6 class="mb-2 flex-grow-1">
+                            <h6 class="mb-2 flex-grow-1" style="min-width:0">
                                 {{ $loop->iteration }}.
                                 @if($q->image_path)
                                     <img src="{{ asset('storage/'.$q->image_path) }}" class="img-fluid d-block my-2" style="max-height:320px" alt="صورة السؤال">
                                 @endif
-                                {{ $q->question }}
+                                {!! \App\Support\RichText::html($q->question) !!}
                             </h6>
                             @if($ans->is_correct === true)
                                 <span class="badge bg-success badge-success flex-shrink-0 align-self-start">صحيحة</span>
@@ -69,9 +69,9 @@
                                 <span class="badge bg-secondary badge-secondary flex-shrink-0 align-self-start">بانتظار التصحيح</span>
                             @endif
                         </div>
-                        <p class="mb-1 small"><span class="text-muted">إجابتك:</span> {{ $ans->answer ?: '—' }}</p>
+                        <div class="mb-1 small"><span class="text-muted">إجابتك:</span> {!! \App\Support\RichText::html($ans->answer ?: '—') !!}</div>
                         @if($exam->show_results && $q->isAutoGradable() && $q->correct_answer)
-                            <p class="mb-0 small text-success"><span class="text-muted">الإجابة الصحيحة:</span> {{ $q->correct_answer }}</p>
+                            <div class="mb-0 small text-success"><span class="text-muted">الإجابة الصحيحة:</span> {!! \App\Support\RichText::html($q->correct_answer) !!}</div>
                         @endif
                     </div>
                 @endforeach

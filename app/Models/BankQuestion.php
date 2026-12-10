@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Support\AwwalPlus\AwwalPlusQuestionSync;
 use App\Support\FixedTermWeek;
+use App\Support\RichText;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -128,6 +129,35 @@ class BankQuestion extends Model
         static::saved($sync);
         static::deleted($sync);
         static::restored($sync);
+    }
+
+    /** The image shown above the text; a leftover attachment of a text question is not shown. */
+    public function shownImage(): ?string
+    {
+        return $this->question_content_type === 'text' ? null : $this->attachment_path;
+    }
+
+    /** Image questions of the old form may carry a text that was never shown. */
+    public function shownBody(): string
+    {
+        $body = $this->body_ar ?? $this->body_en ?? '';
+
+        return $this->question_content_type === 'image' && ! RichText::isRich($body) ? '' : $body;
+    }
+
+    public function hasRichContent(): bool
+    {
+        if (RichText::isRich($this->body_ar)) {
+            return true;
+        }
+
+        foreach ($this->answer_data['options'] ?? [] as $option) {
+            if (is_string($option) && RichText::isRich($option)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function replicateWithoutExternalLink(array $except): static

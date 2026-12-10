@@ -105,7 +105,7 @@ class QuestionController extends Controller
             ->with('success', 'تمت إضافة السؤال بنجاح.');
     }
 
-    public function edit(Request $request, int $questionId): View
+    public function edit(Request $request, int $questionId): View|RedirectResponse
     {
         abort_unless(auth()->user()->canDo('question_banks.edit'), 403);
 
@@ -113,11 +113,14 @@ class QuestionController extends Controller
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
         $this->authorizeQuestionModification($question, $question->bank);
+        if ($question->hasRichContent()) {
+            return redirect()->route('admin.question-banks.questions.edit', [$question->question_bank_id, $question->id]);
+        }
 
         return view('admin.qb.questions.edit', $this->formData($schoolId, $question));
     }
 
-    public function update(StoreQuestionRequest $request, int $questionId): RedirectResponse
+    public function update(int $questionId): RedirectResponse
     {
         abort_unless(auth()->user()->canDo('question_banks.edit'), 403);
 
@@ -125,6 +128,9 @@ class QuestionController extends Controller
         $question = $this->questions->findScoped($questionId, $schoolId);
         abort_if(! $question, 404);
         $this->authorizeQuestionModification($question, $question->bank);
+        if ($question->hasRichContent()) {
+            return redirect()->route('admin.question-banks.questions.edit', [$question->question_bank_id, $question->id]);
+        }
 
         // Guard: an approved question may only be edited by super/school admin.
         if ($question->status === BankQuestion::STATUS_APPROVED) {
@@ -134,6 +140,7 @@ class QuestionController extends Controller
             }
         }
 
+        $request = app(StoreQuestionRequest::class);
         $data = $request->validated();
         $data = $this->resolveAttachment($request, $question->bank, $data, $question);
         $data = $this->resolveAnswerImages($request, $question->bank, $data);

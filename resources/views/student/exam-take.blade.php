@@ -68,12 +68,12 @@
                 <div class="card mb-3">
                     <div class="card-body">
                         <div class="d-flex justify-content-between">
-                            <h6 class="mb-3">
+                            <h6 class="mb-3 flex-grow-1" style="min-width:0">
                                 <span class="badge bg-secondary me-2">{{ $index + 1 }}</span>
                                 @if($question->image_path)
                                     <img src="{{ asset('storage/'.$question->image_path) }}" class="img-fluid d-block my-2" alt="صورة السؤال">
                                 @endif
-                                {{ $question->question }}
+                                {!! \App\Support\RichText::html($question->question) !!}
                             </h6>
                             <span class="text-muted small">{{ $question->marks }} درجة</span>
                         </div>
@@ -84,8 +84,8 @@
                                     <input class="form-check-input" type="radio"
                                            name="answers[{{ $question->id }}]"
                                            id="q{{ $question->id }}_{{ $loop->index }}"
-                                           value="{{ $opt }}">
-                                    <label class="form-check-label" for="q{{ $question->id }}_{{ $loop->index }}">{{ $opt }}</label>
+                                           value="{{ \App\Support\RichText::isRich($opt) ? '#opt:'.$loop->index : $opt }}">
+                                    <label class="form-check-label" for="q{{ $question->id }}_{{ $loop->index }}">{!! \App\Support\RichText::html($opt) !!}</label>
                                 </div>
                             @endforeach
                         @elseif($question->type === 'true_false')

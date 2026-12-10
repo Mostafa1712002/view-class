@@ -77,7 +77,9 @@ final class AwwalPlusQuestionSync
             if ($result['status'] === 'failed') {
                 $messages[] = $result['message'];
             } elseif (($result['reason'] ?? null) === 'kept_in_plus') {
-                $messages[] = __('question_banks.awwal_plus_sync.kept_warning', ['reason' => $result['detail']]);
+                $messages[] = $result['detail'] === 'rich_content'
+                    ? __('question_banks.awwal_plus_sync.kept_rich_warning')
+                    : __('question_banks.awwal_plus_sync.kept_warning', ['reason' => $result['detail']]);
             }
         }
 
@@ -161,6 +163,7 @@ final class AwwalPlusQuestionSync
     {
         return match (true) {
             ! $copy->bank?->isKeyedToAwwalPlus() => 'not_keyed',
+            $copy->hasRichContent() => 'rich_content',
             $copy->trashed() => 'deleted',
             $copy->status !== BankQuestion::STATUS_APPROVED => 'not_approved',
             ! in_array($copy->type, ['mcq', 'true_false'], true) => 'unsupported_type',
@@ -384,15 +387,21 @@ final class AwwalPlusQuestionSync
         }
 
         $error = null;
-        try {
-            $plus = $this->subjects->plus();
-            $usage = $plus->transaction(fn () => $this->deleteUnusedQuestion($plus, $id));
-            $status = $usage === [] ? 'deleted_here' : 'kept_in_plus';
-            $reason = $usage === [] ? null : implode('، ', $usage);
-        } catch (Throwable $exception) {
-            $status = 'pending_delete';
-            $reason = $error = __('sprint4.questions.plus.delete_failed', ['error' => $this->subjects->shortError($exception)], 'ar');
-            self::reportFailure($exception);
+        if ($copy?->hasRichContent()) {
+            // Formatting here is no reason to take the question away from Plus.
+            $status = 'kept_in_plus';
+            $reason = 'rich_content';
+        } else {
+            try {
+                $plus = $this->subjects->plus();
+                $usage = $plus->transaction(fn () => $this->deleteUnusedQuestion($plus, $id));
+                $status = $usage === [] ? 'deleted_here' : 'kept_in_plus';
+                $reason = $usage === [] ? null : implode('، ', $usage);
+            } catch (Throwable $exception) {
+                $status = 'pending_delete';
+                $reason = $error = __('sprint4.questions.plus.delete_failed', ['error' => $this->subjects->shortError($exception)], 'ar');
+                self::reportFailure($exception);
+            }
         }
 
         $now = now();
@@ -403,7 +412,7 @@ final class AwwalPlusQuestionSync
         $copies->where('sync_status', 'deleted_here')->toBase()->update(['sync_error' => $error]);
 
         return $error === null
-            ? ['status' => 'local_only', 'reason' => $status] + ($usage === [] ? [] : ['detail' => $reason])
+            ? ['status' => 'local_only', 'reason' => $status] + ($status === 'kept_in_plus' ? ['detail' => $reason] : [])
             : ['status' => 'failed', 'message' => $error];
     }
 

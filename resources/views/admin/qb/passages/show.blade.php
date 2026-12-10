@@ -64,7 +64,7 @@
                         <h2 class="accordion-header">
                             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#pgq{{ $q->id }}">
                                 <span class="me-2 fw-bold">{{ $i + 1 }}.</span>
-                                {{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar ?? ''), 80) ?: '(سؤال صورة)' }}
+                                {{ \App\Support\RichText::excerpt($q->body_ar, 80) ?: '(سؤال صورة)' }}
                                 <span class="badge bg-light text-dark ms-2">{{ $types[$q->type] ?? $q->type }}</span>
                                 <span class="badge bg-secondary ms-1">{{ $stLabels[$q->status] ?? $q->status }}</span>
                             </button>
@@ -72,7 +72,7 @@
                         <div id="pgq{{ $q->id }}" class="accordion-collapse collapse" data-bs-parent="#pgQuestions">
                             <div class="accordion-body">
                                 @php $imgUrl = fn ($p) => $p ? \Illuminate\Support\Facades\Storage::disk('public')->url($p) : null; @endphp
-                                <p class="mb-2"><strong>نص السؤال:</strong> {{ $q->body_ar ?: '— (صورة كاملة)' }}</p>
+                                <div class="mb-2"><strong>نص السؤال:</strong> {!! \App\Support\RichText::html($q->body_ar ?: '— (صورة كاملة)') !!}</div>
                                 {{-- per-type answer summary (reads normalized rows so answer images show) --}}
                                 @if($q->type === 'mcq')
                                     <ul class="mb-2 list-unstyled">
@@ -80,7 +80,7 @@
                                             <li class="{{ $r->is_correct ? 'text-success fw-bold' : '' }} d-flex align-items-center gap-2 mb-1">
                                                 <span>{{ chr(65 + $oi) }}.</span>
                                                 @if($r->answer_image)<img src="{{ $imgUrl($r->answer_image) }}" style="max-width:90px;border-radius:6px;border:1px solid #e2e8f0;">@endif
-                                                <span>{{ $r->answer_text }}</span>
+                                                <span>{!! \App\Support\RichText::html($r->answer_text) !!}</span>
                                                 @if($r->is_correct)<span>✓</span>@endif
                                             </li>
                                         @endforeach

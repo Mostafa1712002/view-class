@@ -1151,3 +1151,31 @@ body.theme-light .table thead.ds-thead-gold th {
         padding: var(--space-2) var(--space-3);
     }
 }
+
+/* ── Formatted question and answer content ─────────────────────────────── */
+.rich-content { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+.rich-content img { max-width: 100%; height: auto; }
+.rich-content table { max-width: 100%; border-collapse: collapse; margin-bottom: .5rem; }
+.rich-content td, .rich-content th { border: 1px solid #cbd5e1; padding: .35rem .5rem; }
+.rich-content p { margin: 0 0 .5rem; }
+.rich-content > :last-child { margin-bottom: 0; }
+/* Answers sit beside a letter, a radio or a label. */
+li .rich-content, label .rich-content, span .rich-content { display: inline-block; vertical-align: top; }
+
+/* Answer list of the question form */
+.qa-list { counter-reset: qa; list-style: none; padding: 0; margin: 0; border: 1px solid #e2e8f0; border-radius: 8px; }
+.qa-list:not(:has(li)) { display: none; }
+.qa-row { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; counter-increment: qa; }
+.qa-row + .qa-row { border-top: 1px solid #e2e8f0; }
+.qa-row.is-editing { background: #fef9c3; }
+.qa-row::before { content: counter(qa); order: 1; min-width: 1.25rem; font-weight: 700; text-align: center; }
+.qa-row input[type=radio] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; }
+.qa-row .qa-content { order: 2; flex: 1; min-width: 0; }
+.qa-row .btn { order: 3; min-width: 2.5rem; min-height: 2.5rem; padding: .25rem; font-size: 1.15rem; }
+
+/* Formula window (inside the TinyMCE dialog, which resets its children) */
+.tox .tox-dialog .vc-formula-palette { display: flex; direction: ltr; flex-wrap: wrap; gap: .25rem; margin-bottom: .5rem; }
+.tox .vc-formula-palette button { min-width: 2.25rem; min-height: 2.25rem; padding: 0 .4rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; text-align: center; cursor: pointer; }
+.tox .vc-formula textarea { width: 100%; padding: .5rem; border: 1px solid #cbd5e1; border-radius: 6px; font-family: monospace; font-size: 1rem; direction: ltr; text-align: left; background: #fff; }
+.tox .vc-formula-preview { min-height: 4.5rem; padding: 1rem; margin-top: .5rem; border: 1px dashed #cbd5e1; border-radius: 6px; text-align: center; overflow-x: auto; }
+.tox .vc-formula-preview svg { display: inline-block; max-width: none; }

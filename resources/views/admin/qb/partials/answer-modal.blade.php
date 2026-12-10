@@ -41,7 +41,7 @@
                         @if($r->answer_image)
                             <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($r->answer_image) }}" style="max-width:120px;border-radius:6px;">
                         @endif
-                        {{ $r->answer_text }}
+                        {!! \App\Support\RichText::html($r->answer_text) !!}
                     </span>
                     @if($r->is_correct)
                         <span class="badge bg-success">الإجابة الصحيحة</span>

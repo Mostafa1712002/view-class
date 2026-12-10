@@ -61,7 +61,7 @@
     <div class="table-responsive">
         <table class="table pv-table">
             <thead><tr>
-                <th>الصف</th><th>الكود</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل</th>
+                <th>الصف</th><th>المادة</th><th>الصف الدراسي</th><th>الفصل</th>
                 <th>الأسبوع</th><th>المهارة</th><th>النوع</th><th>الصعوبة</th><th>الحالة</th><th>ملاحظات الخطأ</th>
             </tr></thead>
             <tbody>
@@ -70,7 +70,6 @@
                 @if (! empty($r['is_passage']))
                     <tr class="pv-row-{{ $st }} pv-passage">
                         <td>{{ $r['rowNumber'] }}</td>
-                        <td>{{ $r['raw']['question_code'] ?? '' }}</td>
                         <td colspan="8"><span class="pv-badge pv-b-passage">قطعة</span> {{ \Illuminate\Support\Str::limit($r['passage_text'] ?? '', 220) }}</td>
                         <td class="pv-err">{{ implode(' • ', $r['errors'] ?? []) }}</td>
                     </tr>
@@ -78,7 +77,6 @@
                 @endif
                 <tr class="pv-row-{{ $st }}">
                     <td>{{ $r['rowNumber'] }}@if (! empty($r['passage_row'])) <small class="text-muted">↳ {{ $r['passage_row'] }}</small>@endif</td>
-                    <td>{{ $r['raw']['question_code'] ?? '' }}</td>
                     <td>{{ $r['raw']['subject'] ?? '' }}</td>
                     <td>{{ $r['raw']['grade'] ?? '' }}</td>
                     <td>{{ $r['raw']['class'] ?? '' }}</td>

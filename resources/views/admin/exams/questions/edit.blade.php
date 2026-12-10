@@ -3,6 +3,10 @@
 @section('title', 'تعديل السؤال')
 
 @section('content')
+@php
+    use App\Support\RichText;
+    $rich = RichText::isRich($question->question) || collect($question->options)->contains(fn ($option) => RichText::isRich($option));
+@endphp
 <div class="container-fluid">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
         <div>
@@ -24,15 +28,23 @@
 
     <div class="card">
         <div class="card-body">
-            <form action="{{ route($routePrefix . '.questions.update', [$exam, $question]) }}" method="POST" id="questionForm">
+            <form action="{{ route($routePrefix . '.questions.update', [$exam, $question]) }}" method="POST" id="questionForm" @if($rich) data-rich-form @endif>
                 @csrf
                 @method('PUT')
+                @if($rich)<input type="hidden" name="content_format" value="html">@endif
 
                 <div class="row">
                     <div class="col-md-8">
                         <div class="mb-3">
                             <label class="form-label">نص السؤال <span class="text-danger">*</span></label>
-                            <textarea name="question" class="form-control @error('question') is-invalid @enderror" rows="3" required>{{ old('question', $question->question) }}</textarea>
+                            @if($question->image_path)
+                                <img src="{{ asset('storage/'.$question->image_path) }}" class="img-fluid d-block mb-2" style="max-height:320px" alt="صورة السؤال">
+                            @endif
+                            @if($rich)
+                                <textarea name="question" class="form-control @error('question') is-invalid @enderror" rows="6" data-rich-editor>{{ old('question', RichText::toEditor($question->question)) }}</textarea>
+                            @else
+                                <textarea name="question" class="form-control @error('question') is-invalid @enderror" rows="3" @required(! $question->image_path)>{{ old('question', $question->question) }}</textarea>
+                            @endif
                             @error('question')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
@@ -72,6 +84,14 @@
 
                         {{-- Multiple Choice Options --}}
                         <div id="multipleChoiceSection" class="mb-3">
+                            @if($rich)
+                                @include('partials.question-answers', [
+                                    'field' => 'options',
+                                    'correctField' => 'correct_option',
+                                    'options' => old('content_format') ? array_map(fn ($option) => RichText::fromEditor($option), (array) old('options', [])) : ($question->options ?? []),
+                                    'correct' => old('content_format') ? old('correct_option') : array_search($question->correct_answer, $question->options ?? [], true),
+                                ])
+                            @else
                             <label class="form-label">الخيارات <span class="text-danger">*</span></label>
                             <div id="optionsContainer">
                                 @php
@@ -110,6 +130,7 @@
                                 <i class="bi bi-plus me-1"></i>
                                 إضافة خيار
                             </button>
+                            @endif
                         </div>
 
                         {{-- True/False Options --}}
@@ -247,4 +268,5 @@
     });
 </script>
 @endpush
+@if($rich) @include('partials.question-editor') @endif
 @endsection

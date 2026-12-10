@@ -1,0 +1,7 @@
+# Tasks: rich editor for bank questions
+
+- [x] 1. RichText, sanitizer, saving, image upload, Plus rule, exam submit, Excel template + tests
+- [x] 2. Question form, answer list, every page that shows a question
+- [x] 3. Formula buttons
+- [x] 4. Browser check, desktop and phone
+- [ ] 5. Deploy demo, then rawaniedu

@@ -45,9 +45,7 @@ final class GenerateQuestionImportTemplate
         $sheet->setTitle('Questions');
 
         $headers = [
-            'question_code',
             'question_type',
-            'question_content_type',
             'question_text',
             'option_a',
             'option_b',
@@ -79,9 +77,7 @@ final class GenerateQuestionImportTemplate
 
         // Sample row for mcq
         $sample = [
-            'Q001',         // question_code
             'mcq',          // question_type
-            'text',         // question_content_type
             'ما هو عاصمة المملكة العربية السعودية؟', // question_text
             'الرياض',       // option_a
             'جدة',          // option_b
@@ -121,21 +117,19 @@ final class GenerateQuestionImportTemplate
             ['التعليمات', ''],
             ['', ''],
             ['1. افتح ورقة "Questions" وأضف أسئلتك بدءًا من الصف الثاني.', ''],
-            ['2. عمود question_code: كود مرجعي اختياري للسؤال (مثل: Q001).', ''],
-            ['3. عمود question_type: نوع السؤال. القيم المسموح بها في ورقة "Allowed Values".', ''],
-            ['4. عمود question_content_type: استخدم text. أضف الأسئلة التي تحتوي على صورة من نموذج إضافة السؤال.', ''],
-            ['5. عمود question_text: نص السؤال بالعربية، وهو إلزامي للأسئلة النصية والمختلطة.', ''],
-            ['6. أعمدة option_a إلى option_d: خيارات الإجابة لأسئلة الاختيار من متعدد (mcq).', ''],
-            ['7. عمود correct_answer:', ''],
+            ['2. عمود question_type: نوع السؤال. القيم المسموح بها في ورقة "Allowed Values".', ''],
+            ['3. عمود question_text: نص السؤال بالعربية، وهو إلزامي. أضف الأسئلة التي تحتوي على صورة من صفحة إضافة السؤال.', ''],
+            ['4. أعمدة option_a إلى option_d: خيارات الإجابة لأسئلة الاختيار من متعدد (mcq).', ''],
+            ['5. عمود correct_answer:', ''],
             ['   - لأسئلة mcq: أدخل A أو B أو C أو D.', ''],
             ['   - لأسئلة true_false: أدخل true أو false.', ''],
             ['   - لأسئلة short/essay: أدخل الإجابة النموذجية.', ''],
-            ['8. عمود difficulty: مستوى الصعوبة. القيم: سهل | متوسط | صعب.', ''],
-            ['9. عمود explanation: شرح الإجابة (اختياري).', ''],
+            ['6. عمود difficulty: مستوى الصعوبة. القيم: سهل | متوسط | صعب.', ''],
+            ['7. عمود explanation: شرح الإجابة (اختياري).', ''],
             [FixedTermWeek::enabled()
-                ? '10. عمود week: أدخل رقم الأسبوع من 1 إلى 19، مثل «3» أو «الأسبوع 3» (اختياري).'
-                : '10. عمود week: اسم الأسبوع كما يظهر في الفصل الدراسي للبنك (اختياري).', ''],
-            ['11. عمود skill: اسم المهارة كما يظهر في الأسبوع المحدد ومادة البنك (اختياري).', ''],
+                ? '8. عمود week: أدخل رقم الأسبوع من 1 إلى 19، مثل «3» أو «الأسبوع 3» (اختياري).'
+                : '8. عمود week: اسم الأسبوع كما يظهر في الفصل الدراسي للبنك (اختياري).', ''],
+            ['9. عمود skill: اسم المهارة كما يظهر في الأسبوع المحدد ومادة البنك (اختياري).', ''],
             ['', ''],
             ['ملاحظات مهمة:', ''],
             ['- لا تحذف الصف الأول (صف العناوين).', ''],
@@ -168,11 +162,6 @@ final class GenerateQuestionImportTemplate
             ['essay', 'مقالي'],
             ['matching', 'توصيل'],
             ['fill_blank', 'اكمل الفراغ'],
-            [null, null],
-            ['عمود question_content_type — القيم المسموح بها', null],
-            ['text', 'سؤال نصي'],
-            ['image', 'يتطلب صورة عبر نموذج إضافة السؤال'],
-            ['mixed', 'يتطلب نصًا وصورة عبر نموذج إضافة السؤال'],
             [null, null],
             ['عمود difficulty — القيم المسموح بها', null],
             ['سهل', '1'],

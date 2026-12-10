@@ -6,6 +6,7 @@ use App\Models\Exam;
 use App\Models\ExamExitAttempt;
 use App\Models\StudentAnswer;
 use App\Models\StudentExam;
+use App\Support\RichText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -139,6 +140,12 @@ class StudentExamController extends Controller
                 $value = $answers[$question->id] ?? null;
                 if (is_array($value)) {
                     $value = implode(', ', $value);
+                } elseif ($question->type === 'multiple_choice' && is_string($value)
+                    && preg_match('/^#opt:(0|[1-9][0-9]*)$/D', $value, $match)) {
+                    $option = $question->options[$match[1]] ?? null;
+                    if (is_string($option) && RichText::isRich($option)) {
+                        $value = $option;
+                    }
                 }
 
                 $answer = StudentAnswer::updateOrCreate(

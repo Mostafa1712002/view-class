@@ -120,8 +120,7 @@
                                            aria-label="@lang('question_banks.awwal_plus_review.select_question')" @disabled($destinations->isEmpty())>
                                 </td>
                                 <td>
-                                    {{ \Illuminate\Support\Str::limit(strip_tags($question->display_body ?: ($question->body_en ?? '')), 120) ?: '—' }}
-                                    @if($question->question_code)<div><code>{{ $question->question_code }}</code></div>@endif
+                                    @include('partials.question-excerpt', ['body' => $question->display_body ?: ($question->body_en ?? ''), 'limit' => 120])
                                     @if(isset($copiedIds[$question->id]))
                                         <span class="badge badge-success">@lang('question_banks.awwal_plus_review.copied_badge')</span>
                                     @endif

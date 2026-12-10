@@ -19,16 +19,18 @@ class HtmlSanitizer
     private const ALLOWED = [
         'p' => ['style'], 'br' => [], 'span' => ['style'], 'div' => ['style'],
         'strong' => [], 'b' => [], 'em' => [], 'i' => [], 'u' => [], 's' => [], 'sub' => [], 'sup' => [],
-        'h1' => [], 'h2' => [], 'h3' => [], 'h4' => [], 'h5' => [], 'h6' => [],
-        'ul' => [], 'ol' => ['start'], 'li' => [],
-        'blockquote' => [], 'pre' => [], 'code' => [], 'hr' => [],
+        'h1' => ['style'], 'h2' => ['style'], 'h3' => ['style'], 'h4' => ['style'], 'h5' => ['style'], 'h6' => ['style'],
+        'ul' => ['style'], 'ol' => ['start', 'style'], 'li' => ['style'],
+        'blockquote' => ['style'], 'pre' => [], 'code' => [], 'hr' => [],
         'a' => ['href', 'title', 'target', 'rel'],
-        'img' => ['src', 'alt', 'title', 'width', 'height'],
+        'img' => ['src', 'alt', 'title', 'width', 'height', 'style'],
         'table' => ['style', 'border', 'cellpadding', 'cellspacing', 'width'],
-        'thead' => [], 'tbody' => [], 'tfoot' => [],
+        'thead' => ['style'], 'tbody' => ['style'], 'tfoot' => ['style'],
         'tr' => ['style'],
         'th' => ['colspan', 'rowspan', 'style', 'scope'],
         'td' => ['colspan', 'rowspan', 'style'],
+        'col' => ['span', 'width', 'style'], 'colgroup' => ['span', 'style'],
+        'mark' => [], 'del' => [], 'ins' => [],
         'caption' => [], 'figure' => [], 'figcaption' => [],
     ];
 
@@ -41,6 +43,10 @@ class HtmlSanitizer
         'text-decoration', 'direction', 'margin', 'padding', 'font-size',
         'font-family', 'text-indent', 'line-height', 'width', 'height',
         'border', 'border-collapse', 'vertical-align',
+        'float', 'display', 'max-width', 'list-style-type',
+        'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+        'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'padding-inline-start',
+        'border-width', 'border-style', 'border-color',
     ];
 
     public static function clean(?string $html): string
@@ -114,7 +120,7 @@ class HtmlSanitizer
             $value = $attr->nodeValue;
 
             // Always strip event handlers and anything not whitelisted for this tag.
-            if (str_starts_with($name, 'on') || ! in_array($name, $allowedAttrs, true)) {
+            if (str_starts_with($name, 'on') || ($name !== 'dir' && ! in_array($name, $allowedAttrs, true))) {
                 $el->removeAttribute($attr->nodeName);
                 continue;
             }
@@ -142,7 +148,7 @@ class HtmlSanitizer
 
     private static function safeUrl(string $url): bool
     {
-        $url = trim($url);
+        $url = preg_replace('/[\x00-\x20\x7f]+/', '', $url);
         if ($url === '') {
             return false;
         }
@@ -163,11 +169,12 @@ class HtmlSanitizer
             }
             [$prop, $val] = array_map('trim', explode(':', $decl, 2));
             $prop = strtolower($prop);
-            if (! in_array($prop, self::ALLOWED_STYLE_PROPS, true)) {
+            if (! in_array($prop, self::ALLOWED_STYLE_PROPS, true)
+                || ($prop === 'display' && ! in_array(strtolower($val), ['block', 'inline', 'inline-block'], true))) {
                 continue;
             }
             // Drop values containing url()/expression()/javascript — CSS-based vectors.
-            if (preg_match('/url\s*\(|expression\s*\(|javascript:/i', $val)) {
+            if (str_contains($val, '\\') || preg_match('/url\s*\(|expression\s*\(|javascript:/i', $val)) {
                 continue;
             }
             $out[] = $prop . ':' . $val;

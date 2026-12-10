@@ -12,6 +12,9 @@ use App\Modules\QuestionBankCore\Actions\Import\ImportFromPreview;
 use App\Modules\QuestionBankCore\Actions\Import\ParseQuestionsExcel;
 use App\Modules\QuestionBankCore\Actions\Import\ResolveImportImage;
 use App\Modules\QuestionBankCore\Models\Passage;
+use App\Modules\QuestionBanks\Actions\GenerateQuestionImportTemplate;
+use App\Modules\QuestionBanks\Actions\ImportQuestionsAction;
+use App\Modules\QuestionBanks\Actions\ParseQuestionsExcel as ParseBankQuestionsExcel;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -194,6 +197,49 @@ class QuestionImportTest extends TestCase
         $this->assertSame([4, 4], [$rows[5]['passage_row'], $rows[6]['passage_row']]);
         $this->assertSame([1, 2], [$rows[5]['passage_sort'], $rows[6]['passage_sort']]);
         $this->assertSame([], preg_grep('/قطعة/u', $rows->pluck('errors')->flatten()->all()));
+    }
+
+    public function test_bank_template_omits_legacy_headers_and_old_workbooks_still_import(): void
+    {
+        $bank = $this->bank();
+        $template = (new GenerateQuestionImportTemplate)->execute($bank);
+        $legacyFile = tempnam(sys_get_temp_dir(), 'legacy_qb_');
+        try {
+            $workbook = IOFactory::load($template);
+            $this->assertSame(['Questions', 'Instructions', 'Allowed Values'], $workbook->getSheetNames());
+            $sheet = $workbook->getSheetByName('Questions');
+            $this->assertSame([
+                'question_type', 'question_text', 'option_a', 'option_b', 'option_c', 'option_d',
+                'correct_answer', 'difficulty', 'explanation', 'week', 'skill',
+            ], $sheet->rangeToArray('A1:K1')[0]);
+            $parser = app(ParseBankQuestionsExcel::class);
+            $sample = $parser->execute(new UploadedFile($template, 'questions.xlsx', null, null, true), $bank);
+            $this->assertSame('valid', $sample[0]['status']);
+
+            $sheet->fromArray([
+                ['question_code', 'question_type', 'question_content_type', 'question_text', 'option_a', 'option_b',
+                    'option_c', 'option_d', 'correct_answer', 'difficulty', 'explanation', 'week', 'skill'],
+                ['OLD-1', 'mcq', 'text', 'أقل من', 'أ', 'ب', 'ج', 'د', 'B', 'سهل', '', '', ''],
+                ['OLD-2', 'essay', 'mixed', 'نص مع صورة'],
+            ], null, 'A1');
+            (new Xlsx($workbook))->save($legacyFile);
+            $rows = $parser->execute(new UploadedFile($legacyFile, 'old.xlsx', null, null, true), $bank);
+            $this->assertSame('valid', $rows[0]['status']);
+            $this->assertSame('mixed', $rows[1]['question_content_type']);
+            $this->assertSame([__('question_import.validation.image_unsupported')], $rows[1]['errors']);
+            $batch = QuestionImportBatch::create([
+                'question_bank_id' => $bank->id, 'school_id' => $bank->school_id, 'original_filename' => 'old.xlsx',
+                'status' => 'previewed', 'preview_data' => $rows,
+            ]);
+            app(ImportQuestionsAction::class)
+                ->executeFromPreview($rows, $batch, $bank->school_id);
+
+            $question = $bank->questions()->sole();
+            $this->assertSame(['OLD-1', 'text', 'أقل من'], [$question->question_code, $question->question_content_type, $question->body_ar]);
+        } finally {
+            unlink($template);
+            unlink($legacyFile);
+        }
     }
 
     /** Hermetic DNS: every host resolves to $ips. */

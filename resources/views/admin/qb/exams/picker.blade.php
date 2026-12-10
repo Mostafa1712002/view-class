@@ -59,7 +59,6 @@
             <select name="type" class="form-select form-select-sm"><option value="">الكل</option>
                 @foreach ($typeLabel as $k => $v)<option value="{{ $k }}" @selected($filters['type']==$k)>{{ $v }}</option>@endforeach
             </select></div>
-        <div class="col-md-2"><label class="form-label">كود السؤال</label><input type="text" name="code" value="{{ $filters['code'] }}" class="form-control form-control-sm"></div>
         <div class="col-md-2 d-flex align-items-end gap-1">
             <button class="btn btn-primary btn-sm">تصفية</button>
             <a href="{{ route('admin.qb.exams.picker', $exam->id) }}" class="btn btn-outline-secondary btn-sm">تفريغ</a>
@@ -80,11 +79,11 @@
         @else
             <div class="table-responsive">
                 <table class="table pk-table">
-                    <thead><tr><th style="width:36px"></th><th>الكود</th><th>السؤال</th><th>البنك</th><th>النوع</th><th>الصعوبة</th><th>الدرجة</th></tr></thead>
+                    <thead><tr><th style="width:36px"></th><th>السؤال</th><th>البنك</th><th>النوع</th><th>الصعوبة</th><th>الدرجة</th></tr></thead>
                     <tbody>
                     @foreach ($bankQuestions as $q)
                         @if ($q->passage && $q->passage_id !== ($shownPassageId ?? null))
-                            <tr class="table-info"><td></td><td colspan="6"><span class="badge bg-primary">قطعة</span> {{ \Illuminate\Support\Str::limit($q->passage->passage_text, 160) }}</td></tr>
+                            <tr class="table-info"><td></td><td colspan="5"><span class="badge bg-primary">قطعة</span> {{ \Illuminate\Support\Str::limit($q->passage->passage_text, 160) }}</td></tr>
                         @endif
                         @php $shownPassageId = $q->passage_id; @endphp
                         @php $added = in_array($q->id, $alreadyIds, true); @endphp
@@ -96,8 +95,7 @@
                                     <input type="checkbox" name="bank_question_ids[]" value="{{ $q->id }}" class="form-check-input">
                                 @endif
                             </td>
-                            <td>{{ $q->question_code ?? '—' }}</td>
-                            <td class="pk-body">{{ \Illuminate\Support\Str::limit(strip_tags($q->body_ar ?? $q->body_en ?? ''), 110) }}</td>
+                            <td class="pk-body">@include('partials.question-excerpt', ['question' => $q, 'body' => $q->body_ar ?? $q->body_en ?? '', 'limit' => 110])</td>
                             <td>{{ $q->bank->name_ar ?? '' }}</td>
                             <td><span class="pk-badge">{{ $typeLabel[$q->type] ?? $q->type }}</span></td>
                             <td>{{ [1=>'سهل',2=>'متوسط',3=>'صعب'][$q->difficulty] ?? $q->difficulty }}</td>

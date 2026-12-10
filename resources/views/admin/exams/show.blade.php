@@ -135,7 +135,10 @@
                                 <span class="badge bg-secondary">السؤال {{ $index + 1 }}</span>
                                 <span class="badge bg-info">{{ $question->type_label }}</span>
                             </div>
-                            <p class="mb-2">{{ $question->question }}</p>
+                            @if($question->image_path)
+                                <img src="{{ asset('storage/'.$question->image_path) }}" class="img-fluid d-block mb-2" style="max-height:320px" alt="صورة السؤال">
+                            @endif
+                            <div class="mb-2">{!! \App\Support\RichText::html($question->question) !!}</div>
 
                             @if($question->type === 'multiple_choice' && $question->options)
                                 <ul class="list-unstyled mb-2">
@@ -146,7 +149,7 @@
                                             @else
                                                 <i class="bi bi-circle me-1"></i>
                                             @endif
-                                            {{ $option }}
+                                            {!! \App\Support\RichText::html($option) !!}
                                         </li>
                                     @endforeach
                                 </ul>

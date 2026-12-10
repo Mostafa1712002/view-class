@@ -106,7 +106,7 @@
                                 <img src="{{ asset('storage/'.$question->image_path) }}" class="img-fluid d-block mb-2" alt="صورة السؤال">
                             @endif
                             @if(filled($question->question))
-                                <p class="mb-2 font-weight-bold">{{ $question->question }}</p>
+                                <div class="mb-2 font-weight-bold">{!! \App\Support\RichText::html($question->question) !!}</div>
                             @endif
 
                             @if($question->type === 'multiple_choice' && $question->options)
@@ -120,7 +120,7 @@
                                                     <i class="bi bi-circle text-muted me-2"></i>
                                                 @endif
                                                 <span class="{{ $question->correct_answer === $option ? 'text-success fw-bold' : '' }}">
-                                                    {{ chr(65 + $index) }}. {{ $option }}
+                                                    {{ chr(65 + $index) }}. {!! \App\Support\RichText::html($option) !!}
                                                 </span>
                                             </div>
                                         </div>

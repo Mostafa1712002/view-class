@@ -63,7 +63,7 @@
                     @php $shownPassageId = $snap['passage_id'] ?? null; @endphp
                     <tr>
                         <td>{{ $i + 1 }}</td>
-                        <td>{{ \Illuminate\Support\Str::limit(strip_tags($q->body ?? ''), 120) }}</td>
+                        <td>{{ \App\Support\RichText::excerpt($q->body, 120) }}</td>
                         <td>{{ $typeLabel[$q->question_type] ?? $q->question_type }}</td>
                         <td>{{ $q->marks }}</td>
                         <td>{{ $q->bank_question_id ? '#'.$q->bank_question_id : '—' }}</td>

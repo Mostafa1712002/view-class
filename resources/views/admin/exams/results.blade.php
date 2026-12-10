@@ -190,68 +190,73 @@
                                         </div>
                                     </td>
                                 </tr>
-
-                                {{-- Answers Modal --}}
-                                <div class="modal fade" id="answersModal{{ $studentExam->id }}" tabindex="-1">
-                                    <div class="modal-dialog modal-lg">
-                                        <div class="modal-content">
-                                            <div class="modal-header">
-                                                <h5 class="modal-title">إجابات {{ $studentExam->student->name ?? 'الطالب' }}</h5>
-                                                <button type="button" class="btn-close" data-dismiss="modal" data-bs-dismiss="modal"></button>
-                                            </div>
-                                            <div class="modal-body">
-                                                @php $shownPassageId = null; @endphp
-                                                @foreach($studentExam->answers as $answer)
-                                                    @php $passage = $answer->question->sourcePassage(); @endphp
-                                                    @if ($passage && $passage->id !== $shownPassageId)
-                                                        @include('partials.qb-passage', ['passageText' => $passage->passage_text, 'passageImage' => $passage->passage_image])
-                                                    @endif
-                                                    @php $shownPassageId = $passage?->id; @endphp
-                                                    <div class="border rounded p-3 mb-3">
-                                                        <div class="d-flex justify-content-between mb-2">
-                                                            <span class="badge bg-secondary">السؤال {{ $loop->iteration }}</span>
-                                                            <span class="badge {{ $answer->is_correct ? 'bg-success' : ($answer->is_correct === false ? 'bg-danger' : 'bg-warning') }}">
-                                                                {{ $answer->marks_obtained ?? 0 }} / {{ $answer->question->marks }}
-                                                            </span>
-                                                        </div>
-                                                        <p class="mb-2"><strong>{{ $answer->question->question }}</strong></p>
-                                                        <p class="mb-1">
-                                                            <span class="text-muted">إجابة الطالب:</span>
-                                                            {{ $answer->answer ?? 'لم يجب' }}
-                                                        </p>
-                                                        @if($answer->question->correct_answer)
-                                                            <p class="mb-0 text-success">
-                                                                <span class="text-muted">الإجابة الصحيحة:</span>
-                                                                {{ $answer->question->correct_answer }}
-                                                            </p>
-                                                        @endif
-                                                        @if($answer->feedback)
-                                                            <hr>
-                                                            <p class="mb-0 text-info">
-                                                                <i class="bi bi-chat-dots me-1"></i>
-                                                                {{ $answer->feedback }}
-                                                            </p>
-                                                        @endif
-                                                    </div>
-                                                @endforeach
-
-                                                @if($studentExam->teacher_feedback)
-                                                    <div class="alert alert-info">
-                                                        <strong>ملاحظات المعلم:</strong>
-                                                        {{ $studentExam->teacher_feedback }}
-                                                    </div>
-                                                @endif
-                                            </div>
-                                            <div class="modal-footer">
-                                                <button type="button" class="btn btn-secondary" data-dismiss="modal" data-bs-dismiss="modal">إغلاق</button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
                             @endforeach
                         </tbody>
                     </table>
                 </div>
+
+                {{-- Answers windows: outside the table, because a question may contain a table itself --}}
+                @foreach($exam->studentExams->sortByDesc('percentage') as $index => $studentExam)
+                <div class="modal fade" id="answersModal{{ $studentExam->id }}" tabindex="-1">
+                    <div class="modal-dialog modal-lg">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title">إجابات {{ $studentExam->student->name ?? 'الطالب' }}</h5>
+                                <button type="button" class="btn-close" data-dismiss="modal" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                @php $shownPassageId = null; @endphp
+                                @foreach($studentExam->answers as $answer)
+                                    @php $passage = $answer->question->sourcePassage(); @endphp
+                                    @if ($passage && $passage->id !== $shownPassageId)
+                                        @include('partials.qb-passage', ['passageText' => $passage->passage_text, 'passageImage' => $passage->passage_image])
+                                    @endif
+                                    @php $shownPassageId = $passage?->id; @endphp
+                                    <div class="border rounded p-3 mb-3">
+                                        <div class="d-flex justify-content-between mb-2">
+                                            <span class="badge bg-secondary">السؤال {{ $loop->iteration }}</span>
+                                            <span class="badge {{ $answer->is_correct ? 'bg-success' : ($answer->is_correct === false ? 'bg-danger' : 'bg-warning') }}">
+                                                {{ $answer->marks_obtained ?? 0 }} / {{ $answer->question->marks }}
+                                            </span>
+                                        </div>
+                                        @if($answer->question->image_path)
+                                            <img src="{{ asset('storage/'.$answer->question->image_path) }}" class="img-fluid d-block mb-2" style="max-height:320px" alt="صورة السؤال">
+                                        @endif
+                                        <div class="mb-2 font-weight-bold">{!! \App\Support\RichText::html($answer->question->question) !!}</div>
+                                        <div class="mb-1">
+                                            <span class="text-muted">إجابة الطالب:</span>
+                                            {!! \App\Support\RichText::html($answer->answer ?? 'لم يجب') !!}
+                                        </div>
+                                        @if($answer->question->correct_answer)
+                                            <div class="mb-0 text-success">
+                                                <span class="text-muted">الإجابة الصحيحة:</span>
+                                                {!! \App\Support\RichText::html($answer->question->correct_answer) !!}
+                                            </div>
+                                        @endif
+                                        @if($answer->feedback)
+                                            <hr>
+                                            <p class="mb-0 text-info">
+                                                <i class="bi bi-chat-dots me-1"></i>
+                                                {{ $answer->feedback }}
+                                            </p>
+                                        @endif
+                                    </div>
+                                @endforeach
+
+                                @if($studentExam->teacher_feedback)
+                                    <div class="alert alert-info">
+                                        <strong>ملاحظات المعلم:</strong>
+                                        {{ $studentExam->teacher_feedback }}
+                                    </div>
+                                @endif
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-dismiss="modal" data-bs-dismiss="modal">إغلاق</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                @endforeach
             @else
                 <div class="text-center py-5">
                     <i class="bi bi-clipboard-x display-1 text-muted"></i>

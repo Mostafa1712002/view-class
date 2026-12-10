@@ -1,13 +1,16 @@
 @php
     $isEdit = isset($question) && $question->exists;
-    $contentType = old('question_content_type', $question->question_content_type ?? 'text');
-    $hasStoredImage = $isEdit && $question->attachment_path;
-    $imageRequired = in_array($contentType, ['image', 'mixed'], true) && (! $hasStoredImage || old('remove_attachment'));
     $isRtl = app()->getLocale() === 'ar';
     $typesList = ['true_false','mcq','essay','matching','fill_blank','short'];
     $answer = $question->answer_data ?? [];
-    $mcqOptions = $answer['options'] ?? ['', '', '', ''];
-    $mcqCorrect = $answer['correct'] ?? null;
+    $oldIsHtml = old('content_format') === 'html';
+    $bodyHtml = $oldIsHtml
+        ? (string) old('body_ar')
+        : \App\Support\RichText::toEditor(old('body_ar', $question->shownBody()), $question->shownImage());
+    $mcqOptions = $oldIsHtml
+        ? array_map(fn ($option) => \App\Support\RichText::fromEditor($option), (array) old('options_ar', []))
+        : ($answer['options'] ?? []);
+    $mcqCorrect = $oldIsHtml ? old('correct_index') : ($answer['correct'] ?? null);
     $tfCorrect = $answer['correct'] ?? null;
     $essayAnswer = $answer['model_answer'] ?? null;
     $shortAnswer = $answer['model_answer'] ?? null;
@@ -34,11 +37,6 @@
         display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0;
     }
     .q-form .answer-row .opt-input { flex:1; }
-    .q-form .answer-row .correct-wrap {
-        display:flex; align-items:center; gap:4px; font-size:12px; color:#475569;
-        padding:6px 10px; border-radius:8px; border:1px solid #e2e8f0; cursor:pointer;
-    }
-    .q-form .answer-row .correct-wrap input { margin:0; }
     .q-form .answer-row .btn-rm { flex-shrink:0; }
     .q-form .pair-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
     .q-form .pair-row input { flex:1; }
@@ -48,13 +46,13 @@
         border-top:1px solid #e2e8f0; margin-top:18px;
     }
     .q-form details summary { cursor:pointer; padding:8px 10px; background:#f8fafc; border-radius:8px; font-weight:600; }
-    .q-form .attach-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 </style>
 @endpush
 
 <form action="{{ $isEdit ? route('admin.question-banks.questions.update', [$bank->id, $question->id]) : route('admin.question-banks.questions.store', $bank->id) }}"
-      method="POST" enctype="multipart/form-data" class="q-form">
+      method="POST" class="q-form" data-rich-form>
     @csrf
+    <input type="hidden" name="content_format" value="html">
     @if($isEdit) @method('PUT') @endif
 
     @if(config('awwal_plus.sync') && $bank->is_owner_bank)
@@ -130,81 +128,11 @@
         </div>
     </div>
 
-    {{-- Question code and content type --}}
-    <div class="form-row mt-1">
-        <div class="col-lg-3 col-md-4 col-6">
-            <label class="form-label" for="q-code">@lang('questions.form.code') <span class="text-danger" id="q-code-required" @if($contentType !== 'image') hidden @endif>*</span></label>
-            <input type="text" name="question_code" id="q-code" maxlength="60" @required($contentType === 'image')
-                   class="form-control @error('question_code') is-invalid @enderror"
-                   value="{{ old('question_code', $question->question_code ?? '') }}"
-                   placeholder="@lang('questions.form.code_placeholder')">
-            @error('question_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
-            <span class="helper">@lang('questions.form.code_help')</span>
-        </div>
-        <div class="col-lg-3 col-md-4 col-6">
-            <label class="form-label">@lang('questions.form.content_type')</label>
-            <select name="question_content_type" id="q-content-type" class="custom-select">
-                @foreach(['text','image','mixed'] as $ct)
-                    <option value="{{ $ct }}" {{ $contentType === $ct ? 'selected' : '' }}>
-                        @lang('questions.content_type.'.$ct)
-                    </option>
-                @endforeach
-            </select>
-        </div>
+    <div class="mt-3">
+        <label class="form-label" for="q-body-ar">@lang('questions.columns.body') <span class="text-danger">*</span></label>
+        <textarea name="body_ar" id="q-body-ar" rows="8" class="form-control" data-rich-editor>{{ $bodyHtml }}</textarea>
+        @error('body_ar')<div class="text-danger small">{{ $message }}</div>@enderror
     </div>
-
-    <div class="mt-3" id="q-attachment" @if($contentType === 'text') hidden @endif>
-        <label class="form-label" for="q-attachment-file">@lang('questions.form.attachment') <span class="text-danger" id="q-attachment-required" @if(! $imageRequired) hidden @endif>*</span></label>
-        <input type="file" name="attachment" id="q-attachment-file" accept="image/*"
-               class="form-control @error('attachment') is-invalid @enderror" style="max-width: 360px"
-               @required($imageRequired) @disabled($contentType === 'text')>
-        @error('attachment')<div class="invalid-feedback">{{ $message }}</div>@enderror
-        <span class="helper">@lang('questions.form.attachment_help')</span>
-        @if($hasStoredImage)
-            <a href="{{ asset('storage/'.$question->attachment_path) }}" target="_blank" class="btn btn-sm btn-outline-info">
-                <i class="la la-paperclip"></i> {{ basename($question->attachment_path) }}
-            </a>
-            <label class="d-block small">
-                <input type="checkbox" name="remove_attachment" id="q-remove-attachment" value="1" @checked(old('remove_attachment')) @disabled($contentType === 'text')>
-                @lang('questions.form.remove_attachment')
-            </label>
-        @endif
-    </div>
-
-    <div class="mt-3" id="q-body" @if($contentType === 'image') hidden @endif>
-        <label class="form-label" for="q-body-ar">@lang('questions.form.body_ar') <span class="text-danger">*</span></label>
-        <textarea name="body_ar" id="q-body-ar" rows="4" class="form-control @error('body_ar') is-invalid @enderror"
-                  @required($contentType !== 'image') @disabled($contentType === 'image')>{{ old('body_ar', $question->body_ar ?? '') }}</textarea>
-        @error('body_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
-    </div>
-
-    <script>
-    (function () {
-        var type = document.getElementById('q-content-type');
-        var code = document.getElementById('q-code');
-        var body = document.getElementById('q-body-ar');
-        var attachment = document.getElementById('q-attachment-file');
-        var remove = document.getElementById('q-remove-attachment');
-
-        function syncContentType() {
-            var needsText = type.value !== 'image';
-            var needsImage = type.value !== 'text';
-
-            code.required = type.value === 'image';
-            document.getElementById('q-code-required').hidden = !code.required;
-            document.getElementById('q-body').hidden = body.disabled = !needsText;
-            body.required = needsText;
-            document.getElementById('q-attachment').hidden = attachment.disabled = !needsImage;
-            attachment.required = needsImage && (!remove || remove.checked);
-            document.getElementById('q-attachment-required').hidden = !attachment.required;
-            if (remove) remove.disabled = !needsImage;
-        }
-
-        type.addEventListener('change', syncContentType);
-        if (remove) remove.addEventListener('change', syncContentType);
-        syncContentType();
-    })();
-    </script>
 
     <!-- Answer block — toggled by type -->
     <div id="answer-block">
@@ -215,27 +143,9 @@
 
         <!-- MCQ -->
         <div data-answer-for="mcq" class="answer-pane">
-            <div id="mcq-options">
-                @forelse($mcqOptions as $i => $opt)
-                    <div class="answer-row" data-opt-row>
-                        <div class="opt-letter">{{ chr(65 + $i) }}</div>
-                        <input type="text" name="options_ar[]" class="form-control opt-input"
-                               value="{{ old('options_ar.'.$i, $opt) }}"
-                               placeholder="@lang('questions.form.mcq.option_n') {{ $i + 1 }}">
-                        <label class="correct-wrap">
-                            <input type="radio" name="correct_index" value="{{ $i }}" {{ (string)$mcqCorrect === (string)$i ? 'checked' : '' }}>
-                            @lang('questions.form.mcq.correct')
-                        </label>
-                        <button type="button" class="btn btn-sm btn-outline-danger btn-rm" data-remove>
-                            <i class="la la-times"></i>
-                        </button>
-                    </div>
-                @empty
-                @endforelse
-            </div>
-            <button type="button" class="btn btn-sm btn-outline-primary" id="mcq-add">
-                <i class="la la-plus"></i> @lang('questions.form.mcq.add_option')
-            </button>
+            @include('partials.question-answers', [
+                'field' => 'options_ar', 'correctField' => 'correct_index', 'options' => $mcqOptions, 'correct' => $mcqCorrect,
+            ])
         </div>
 
         <!-- True / false -->
@@ -331,8 +241,6 @@ document.addEventListener('DOMContentLoaded', function () {
     var pill  = document.getElementById('qtype-pill');
     var panes = document.querySelectorAll('.answer-pane');
     var typeLabels = @json(__('questions.types'));
-    var lblOption = @json(__('questions.form.mcq.option_n'));
-    var lblCorrect = @json(__('questions.form.mcq.correct'));
     var lblLeft = @json(__('questions.form.matching.left'));
     var lblRight = @json(__('questions.form.matching.right'));
     var lblBlank = @json(__('questions.form.fill_blank.blank_n'));
@@ -356,42 +264,6 @@ document.addEventListener('DOMContentLoaded', function () {
         i.className = iconClass;
         btn.appendChild(i);
         return btn;
-    }
-
-    // MCQ — add / remove options
-    var mcqAdd = document.getElementById('mcq-add');
-    var mcqWrap = document.getElementById('mcq-options');
-    function relabelMcq() {
-        var rows = mcqWrap.querySelectorAll('[data-opt-row]');
-        rows.forEach(function (row, idx) {
-            row.querySelector('.opt-letter').textContent = String.fromCharCode(65 + idx);
-            var ph = row.querySelector('.opt-input');
-            ph.placeholder = lblOption + ' ' + (idx + 1);
-            var radio = row.querySelector('input[type=radio]');
-            if (radio) radio.value = idx;
-        });
-    }
-    if (mcqAdd) {
-        mcqAdd.addEventListener('click', function () {
-            var rows = mcqWrap.querySelectorAll('[data-opt-row]');
-            var idx = rows.length;
-            var tpl = document.createElement('div');
-            tpl.className = 'answer-row';
-            tpl.setAttribute('data-opt-row', '');
-            var letter = document.createElement('div');
-            letter.className = 'opt-letter';
-            letter.textContent = String.fromCharCode(65 + idx);
-            var input = document.createElement('input');
-            input.type = 'text'; input.name = 'options_ar[]'; input.className = 'form-control opt-input';
-            input.placeholder = lblOption + ' ' + (idx + 1);
-            var lbl = document.createElement('label'); lbl.className = 'correct-wrap';
-            var radio = document.createElement('input'); radio.type='radio'; radio.name='correct_index'; radio.value=idx;
-            lbl.appendChild(radio);
-            lbl.appendChild(document.createTextNode(' ' + lblCorrect));
-            var rm = makeIconBtn('la la-times');
-            tpl.appendChild(letter); tpl.appendChild(input); tpl.appendChild(lbl); tpl.appendChild(rm);
-            mcqWrap.appendChild(tpl);
-        });
     }
 
     // Matching — add / remove pairs
@@ -440,13 +312,14 @@ document.addEventListener('DOMContentLoaded', function () {
     document.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-remove]');
         if (!btn) return;
-        var row = btn.closest('[data-opt-row], [data-pair-row], [data-blank-row]');
+        var row = btn.closest('[data-pair-row], [data-blank-row]');
         if (!row) return;
         var parent = row.parentNode;
         row.remove();
-        if (parent && parent.id === 'mcq-options') relabelMcq();
         if (parent && parent.id === 'blanks-rows') relabelBlanks();
     });
 });
 </script>
 @endpush
+
+@include('partials.question-editor', ['uploadUrl' => route('admin.question-banks.questions.images.store', $bank->id)])
