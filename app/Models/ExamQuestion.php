@@ -84,7 +84,16 @@ class ExamQuestion extends Model
             return $correct !== null && self::truthValue($answer) === $correct;
         }
 
-        return strtolower(trim($answer)) === strtolower(trim($this->correct_answer));
+        $correct = trim((string) $this->correct_answer);
+        $fold = fn ($text) => strtolower(trim((string) $text));
+
+        // Letter case decides only between options that differ by nothing else («Polish» / «polish»).
+        $alike = array_filter($this->getOptionsArray(), fn ($option) => $fold($option) === $fold($correct));
+        if (in_array($correct, $alike = array_map('trim', $alike), true) && count(array_unique($alike)) > 1) {
+            return trim($answer) === $correct;
+        }
+
+        return $fold($answer) === $fold($correct);
     }
 
     /** Read any stored or submitted form of a true/false answer; null when it is neither. */

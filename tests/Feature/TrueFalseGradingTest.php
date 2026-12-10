@@ -64,7 +64,7 @@ class TrueFalseGradingTest extends TestCase
     private function press(ExamQuestion $question, string $label): void
     {
         $html = $this->actingAs($this->student)->get(route('student.exams.show', $this->exam))->assertOk()->getContent();
-        $this->assertSame(1, preg_match('/id="q'.$question->id.'_\w+" value="([^"]+)">\s*<label[^>]*>'.$label.'</u', $html, $match));
+        $this->assertSame(1, preg_match('/id="q'.$question->id.'_\w+"\s+value="([^"]+)">\s*<label[^>]*>'.$label.'</u', $html, $match));
         $this->post(route('student.exams.submit', $this->exam), ['answers' => [$question->id => $match[1]]])->assertRedirect();
     }
 
@@ -125,6 +125,24 @@ class TrueFalseGradingTest extends TestCase
         foreach (['short_answer', 'essay'] as $type) {
             $this->assertFalse((new ExamQuestion(['type' => $type, 'correct_answer' => 'صح']))->checkAnswer('صح'));
         }
+    }
+
+    public function test_letter_case_decides_only_between_options_that_differ_by_nothing_else(): void
+    {
+        $grade = fn (array $options, string $correct) => array_map(
+            (new ExamQuestion(['type' => 'multiple_choice', 'options' => $options, 'correct_answer' => $correct]))->checkAnswer(...), $options);
+
+        $this->assertSame([false, true, false], $grade(['Tt', ' TT ', 'tt'], 'TT'));
+        // No competing option: case and outer spaces of the stored answer do not matter.
+        $this->assertSame([true, false], $grade(['Paris ', 'London'], ' paris'));
+        // The stored answer is neither of the two: both stay accepted, as before.
+        $this->assertSame([true, true, false], $grade(['Us', 'US', 'UK'], 'us'));
+        $this->assertSame([true, true], $grade(['same', 'same '], 'same'));
+
+        $question = $this->addQuestion('multiple_choice', 'My birthday is in January', ['My birthday is in january', 'My birthday is in January']);
+        $attempt = $this->attempt();
+        $this->press($question, 'My birthday is in january');
+        $this->assertSame([false, '0.00'], array_values($attempt->answers()->sole()->only(['is_correct', 'marks_obtained'])));
     }
 
     public function test_opening_pages_or_ending_by_exit_keeps_past_marks_and_a_resubmission_is_graded(): void
