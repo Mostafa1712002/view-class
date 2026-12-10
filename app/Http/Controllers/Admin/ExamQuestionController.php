@@ -223,19 +223,74 @@ class ExamQuestionController extends Controller implements HasMiddleware
         $weeksByTerm = $fixed ? collect() : StudyWeek::whereIn('academic_term_id', $banks->pluck('semester_id')->filter()->unique())
             ->orderBy('sort_order')->get(['id', 'academic_term_id', 'name'])->groupBy('academic_term_id');
         $weekColumn = $fixed ? 'week_number' : 'week_id';
-        $weekCounts = BankQuestion::query()
+        // [bank id => rows of week, level (0 = none) and total]
+        $levelCounts = BankQuestion::query()
             ->whereIn('question_bank_id', $banks->modelKeys())
             ->where('status', BankQuestion::STATUS_APPROVED)
-            ->whereNotNull($weekColumn)
-            ->select('question_bank_id', $weekColumn)->selectRaw('COUNT(*) as total')
-            ->groupBy('question_bank_id', $weekColumn)
-            ->get()->groupBy('question_bank_id')
-            ->map(fn ($counts) => $counts->pluck('total', $weekColumn));
+            ->selectRaw("question_bank_id, {$weekColumn} as week, COALESCE(difficulty, 0) as level, COUNT(*) as total")
+            ->groupBy('question_bank_id', 'week', 'level')
+            ->toBase()->get()->groupBy('question_bank_id');
 
         $exam->load($fixed ? ['subject:id,name'] : ['subject:id,name', 'term:id,name']);
         $routePrefix = $this->routePrefix();
 
-        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'fixedWeeks', 'weeksByTerm', 'weekCounts', 'routePrefix', 'ownerLocked'));
+        return view('admin.exams.questions.bank-picker', compact('exam', 'banks', 'fixedWeeks', 'weeksByTerm', 'levelCounts', 'routePrefix', 'ownerLocked'));
+    }
+
+    /** One page of a bank's approved questions (all weeks or one) for choosing by hand. */
+    public function bankQuestions(Request $request, Exam $exam)
+    {
+        $data = $request->validate(['bank_id' => ['required', 'integer'], 'week' => ['nullable', 'integer']]);
+        $bank = $this->matchingBanks($exam)->findOrFail($data['bank_id']);
+        abort_unless((new AwwalPlusAccess)->canUseBank($request->user(), $bank, $this->resolveExamSchool($exam)), 403, __('question_banks.access_not_granted'));
+
+        $weekColumn = FixedTermWeek::enabled() ? 'week_number' : 'week_id';
+        $questions = $bank->questions()
+            ->where('status', BankQuestion::STATUS_APPROVED)
+            ->when($data['week'] ?? null, fn ($q, $week) => $q->where($weekColumn, $week))
+            ->with(['skill', 'lesson', 'passage'])
+            ->orderBy('id')->paginate(50)->withQueryString();
+        $usedIds = $this->usedBankQuestionIds($exam);
+
+        return view('admin.exams.questions._bank-questions', compact('questions', 'usedIds', 'weekColumn', 'bank'));
+    }
+
+    private function usedBankQuestionIds(Exam $exam): array
+    {
+        return $exam->questions()->whereNotNull('source_bank_question_id')->pluck('source_bank_question_id')->all();
+    }
+
+    /** Copy the questions chosen by hand; ids outside the banks this user may use here are dropped. */
+    private function addChosenFromBank(Request $request, Exam $exam)
+    {
+        $ids = array_unique($request->validate([
+            'question_ids' => ['required', 'array', 'max:200'],
+            'question_ids.*' => ['integer'],
+        ], [
+            'question_ids.required' => 'اختر سؤالًا واحدًا على الأقل.',
+            'question_ids.max' => 'يمكن إضافة 200 سؤال كحد أقصى في المرة الواحدة.',
+        ])['question_ids']);
+
+        $access = new AwwalPlusAccess;
+        $schoolId = $this->resolveExamSchool($exam);
+        $banks = $this->matchingBanks($exam)
+            ->whereIn('id', BankQuestion::whereKey($ids)->select('question_bank_id'))->get()
+            ->filter(fn ($bank) => $access->canUseBank($request->user(), $bank, $schoolId));
+        $chosen = BankQuestion::whereKey($ids)
+            ->whereIn('question_bank_id', $banks->modelKeys())
+            ->where('status', BankQuestion::STATUS_APPROVED)
+            ->whereIn('type', BankQuestion::TYPES)
+            ->whereNotIn('id', $this->usedBankQuestionIds($exam))
+            ->get();
+        if ($chosen->isEmpty()) {
+            return back()->withInput()->withErrors(['question_ids' => 'الأسئلة المختارة غير متاحة أو مضافة إلى الاختبار من قبل.']);
+        }
+
+        $added = $this->copyIntoExam($exam, $chosen->sortBy(fn ($q) => [$q->passage_id ?? PHP_INT_MAX, $q->id])->values());
+        $skipped = count($ids) - $added;
+
+        return redirect()->route($this->routePrefix().'.questions.index', $exam)
+            ->with('success', "تمت إضافة الأسئلة: {$added}.".($skipped ? " الأسئلة التي لم تُضف لأنها غير متاحة أو مضافة إلى الاختبار من قبل: {$skipped}." : ''));
     }
 
     /**
@@ -244,6 +299,10 @@ class ExamQuestionController extends Controller implements HasMiddleware
      */
     public function addFromBank(Request $request, Exam $exam)
     {
+        if ($request->input('mode') === 'manual') {
+            return $this->addChosenFromBank($request, $exam);
+        }
+
         $fixed = FixedTermWeek::enabled();
         $data = $request->validate([
             'bank_ids'   => ['required', 'array', 'min:1'],
@@ -300,7 +359,7 @@ class ExamQuestionController extends Controller implements HasMiddleware
             })
             ->where('status', BankQuestion::STATUS_APPROVED)
             ->whereIn('type', BankQuestion::TYPES)
-            ->whereNotIn('id', $exam->questions()->whereNotNull('source_bank_question_id')->pluck('source_bank_question_id')->all())
+            ->whereNotIn('id', $this->usedBankQuestionIds($exam))
             ->get()
             ->shuffle();
 

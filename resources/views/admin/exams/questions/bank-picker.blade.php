@@ -50,7 +50,34 @@
     .bank-week-table { flex: 1 1 320px; max-width: 100%; margin: 0; }
     .bank-week-table thead th { background: #14233a; color: #fff; text-align: center; border-color: #14233a; }
     .bank-week-table thead tr + tr th { background: #f4f1e8; color: #14233a; border-color: #d9dee7; }
-    .bank-week-table td { text-align: center; }
+    .bank-week-table td { text-align: center; vertical-align: middle; }
+    @media (max-width: 575.98px) {
+        .bank-week-table thead th, .bank-week-table tbody td { padding: .6rem .35rem !important; }
+    }
+    .bank-view-cell { white-space: nowrap; }
+    .bank-pick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    .bank-view-count { font-weight: 700; color: #14233a; margin-right: .4rem; }
+    #bank-questions-modal .modal-dialog { max-width: min(1300px, calc(100vw - 1rem)); margin: .5rem auto; }
+    #bank-questions-modal .modal-content { max-height: calc(100vh - 1rem); max-height: calc(100dvh - 1rem); display: flex; flex-direction: column; overflow: hidden; }
+    #bank-questions-modal .modal-header, #bank-questions-modal .modal-footer { flex: none; }
+    #bank-questions-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+    #bank-questions-modal .modal-header { align-items: center; }
+    #bank-questions-modal .modal-header .close { margin: -1rem auto -1rem -1rem; }
+    .bank-q-table thead th { background: #14233a; color: #fff; white-space: nowrap; position: sticky; top: -1px; z-index: 1; }
+    .bank-q-table .preview-card { position: sticky; right: .75rem; width: min(100%, calc(100vw - 3rem)); }
+    .bank-q-table td { vertical-align: middle; }
+    .bank-q-table .bank-q-text { min-width: 240px; white-space: normal; overflow-wrap: anywhere; }
+    .bank-q-table .bank-q-skill { min-width: 200px; }
+    .bank-q-table label { margin: 0; cursor: pointer; }
+    .bank-q-thumb { max-height: 64px; max-width: 160px; display: block; border-radius: 6px; margin-bottom: .25rem; }
+    .bank-q-table tr.is-used { color: #64748b; background: #f8fafc; }
+    .preview-card { background: #fff; padding: 1rem; border: 1px solid #e2e8f0; border-radius: .6rem; white-space: normal; overflow-wrap: anywhere; }
+    .preview-card .row-meta { display: flex; gap: .9rem; flex-wrap: wrap; margin-bottom: .9rem; font-size: .85rem; color: #475569; }
+    .preview-card .ans-list { margin: 0; padding: 0; list-style: none; }
+    .preview-card .ans-list li { padding: .5rem .75rem; background: #f8fafc; border-radius: .5rem; margin-bottom: .4rem; }
+    .preview-card .ans-list li.correct { background: #dcfce7; color: #166534; font-weight: 600; }
+    .preview-card .pair-row { display: flex; gap: .5rem; align-items: center; margin-bottom: .4rem; }
+    .preview-card .pair-row .col-cell { flex: 1; padding: .5rem .75rem; background: #f8fafc; border-radius: .5rem; }
 </style>
 @endpush
 
@@ -115,8 +142,10 @@
         </div>
     </div>
 
-    <form method="POST" action="{{ route($routePrefix . '.questions.add-from-bank', $exam) }}" id="picker-form">
+    <form method="POST" action="{{ route($routePrefix . '.questions.add-from-bank', $exam) }}" id="picker-form"
+          data-list-url="{{ route($routePrefix . '.questions.bank-questions', $exam) }}">
         @csrf
+        <input type="hidden" name="mode" id="pick-mode" value="{{ old('mode') === 'manual' ? 'manual' : 'random' }}">
 
         <div class="card mb-3">
             <div class="card-body p-0">
@@ -161,11 +190,13 @@
             @php
                 $bankLabel = collect([$bank->name_ar, $bank->gradeLabel(), $bank->termLabel(), $tierLabels[$bank->tier] ?? null, $bank->school?->name])->filter()->implode(' - ');
                 $bankWeeks = $fixedWeeks ?? $weeksByTerm->get($bank->semester_id, collect());
-                $counts = $weekCounts->get($bank->id, collect());
+                $counts = $levelCounts->get($bank->id, collect());
+                $levels = fn ($rows) => json_encode($rows->groupBy('level')->map->sum('total'), JSON_FORCE_OBJECT);
+                $countsByWeek = $counts->groupBy('week');
             @endphp
             <section class="bank-week-section mb-3" id="bank-weeks-{{ $bank->id }}" hidden
                      data-heading="{{ $bankLabel }}"
-                     data-total="{{ $bank->questions_count }}">
+                     data-levels="{{ $levels($counts) }}">
                 <details class="bank-weeks" dir="rtl">
                     <summary>
                         <i class="la la-calendar ml-2" aria-hidden="true"></i>
@@ -178,7 +209,7 @@
                                 @foreach($bankWeeks as $week)
                                     <label class="bank-week-chip">
                                         <input type="checkbox" name="weeks[{{ $bank->id }}][]" value="{{ $week->id }}"
-                                               data-name="{{ $week->name }}" data-count="{{ $counts->get($week->id, 0) }}"
+                                               data-name="{{ $week->name }}" data-levels="{{ $levels($countsByWeek->get($week->id, collect())) }}"
                                                @checked(in_array($week->id, (array) old('weeks.' . $bank->id, [])))>
                                         <i class="la la-calendar" aria-hidden="true"></i> {{ $week->name }}
                                     </label>
@@ -200,10 +231,18 @@
             </section>
         @endforeach
 
+        <div id="bank-pick-bar" class="bank-pick-bar mb-3" hidden>
+            <button type="button" class="btn btn-outline-primary" id="pick-mode-toggle"></button>
+            <small class="text-muted" id="pick-mode-hint"></small>
+        </div>
+
         <div id="bank-week-summary" class="mb-3" hidden></div>
 
         <div class="card">
-            <div class="card-body">
+            <div class="card-body" id="manual-total" hidden>
+                عدد الأسئلة المحددة: <strong id="manual-count">0</strong>
+            </div>
+            <div class="card-body" id="random-fields">
                 <div class="form-row">
                     <div class="col-md-3">
                         <label class="form-label">عدد الأسئلة <span class="text-danger">*</span></label>
@@ -229,6 +268,22 @@
         </div>
     </form>
 </div>
+
+<div class="modal fade" id="bank-questions-modal" tabindex="-1" role="dialog" aria-labelledby="bank-questions-title" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="bank-questions-title"></h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="إغلاق"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body p-0" id="bank-questions-body" aria-live="polite"></div>
+            <div class="modal-footer justify-content-between">
+                <span>عدد الأسئلة المحددة: <strong id="bank-questions-count">0</strong></span>
+                <button type="button" class="btn btn-primary" data-dismiss="modal">تم</button>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -238,16 +293,72 @@
     var bankInputs = Array.from(document.querySelectorAll('.picker-cb:not(:disabled)'));
     var summary = document.getElementById('bank-week-summary');
 
-    function addWeekRow(body, name, count) {
+    var form = document.getElementById('picker-form');
+    var modeInput = document.getElementById('pick-mode');
+    var chosen = new Map(); // question id → {bank, week}; kept while banks and weeks are switched on and off
+    var LEVELS = [['1', 'سهلة'], ['2', 'متوسطة'], ['3', 'صعبة']];
+
+    function manual() { return modeInput.value === 'manual'; }
+    function total(levels) { return Object.values(levels).reduce(function (a, b) { return a + Number(b); }, 0); }
+    function cell(row, text, tag) {
+        var el = document.createElement(tag || 'td');
+        el.textContent = text;
+        row.appendChild(el);
+        return el;
+    }
+    function checkedWeeks(bankId) {
+        return Array.from(document.querySelectorAll('#bank-weeks-' + bankId + ' .bank-week-chip input:checked')).map(function (w) { return w.value; });
+    }
+    /* Chosen questions behind one eye button: a week of a bank, or the whole bank when week is ''. */
+    function chosenIn(bankId, week) {
+        return Array.from(chosen).filter(function (item) {
+            return item[1].bank === bankId && (week === '' || item[1].week === week);
+        }).map(function (item) { return item[0]; });
+    }
+    /* Only what the visible tables show is sent. */
+    function chosenVisible() {
+        return bankInputs.filter(function (bank) { return bank.checked; }).flatMap(function (bank) {
+            var weeks = checkedWeeks(bank.value);
+            return (weeks.length ? weeks : ['']).flatMap(function (week) { return chosenIn(bank.value, week); });
+        });
+    }
+    function updateChosen() {
+        document.querySelectorAll('.bank-view').forEach(function (button) {
+            button.nextElementSibling.textContent = chosenIn(button.dataset.bank, button.dataset.week).length;
+        });
+        document.getElementById('manual-count').textContent = chosenVisible().length;
+    }
+
+    function addWeekRow(body, name, levels, columns, bankId, week, heading) {
         var row = body.insertRow();
-        row.insertCell().textContent = name;
-        row.insertCell().textContent = count;
+        cell(row, name);
+        if (!manual()) {
+            columns.forEach(function (level) { cell(row, levels[level[0]] || 0); });
+            return;
+        }
+        cell(row, total(levels));
+        var view = cell(row, '');
+        view.className = 'bank-view-cell';
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-outline-primary bank-view';
+        button.dataset.bank = bankId;
+        button.dataset.week = week;
+        button.dataset.title = heading + ' - ' + name;
+        button.disabled = total(levels) === 0;
+        button.title = 'عرض الأسئلة';
+        button.setAttribute('aria-label', 'عرض أسئلة ' + name);
+        button.innerHTML = '<i class="la la-eye" aria-hidden="true"></i>';
+        var count = document.createElement('span');
+        count.className = 'bank-view-count';
+        count.title = 'عدد الأسئلة المحددة';
+        view.append(button, count);
     }
 
     function updateWeeks() {
         summary.textContent = '';
         var selectedBanks = bankInputs.filter(function (input) { return input.checked; }).length;
-        summary.hidden = selectedBanks === 0;
+        summary.hidden = document.getElementById('bank-pick-bar').hidden = selectedBanks === 0;
         if (all) {
             all.checked = selectedBanks === bankInputs.length;
             all.indeterminate = selectedBanks > 0 && selectedBanks < bankInputs.length;
@@ -268,24 +379,100 @@
 
             var table = document.createElement('table');
             table.className = 'table table-bordered bank-week-table';
+            var bankLevels = JSON.parse(section.dataset.levels);
+            var columns = bankLevels[0] ? LEVELS.concat([['0', 'بدون مستوى']]) : LEVELS;
             var head = table.createTHead();
-            var heading = document.createElement('th');
-            heading.colSpan = 2;
-            heading.textContent = section.dataset.heading;
-            head.insertRow().appendChild(heading);
+            cell(head.insertRow(), section.dataset.heading, 'th').colSpan = manual() ? 3 : columns.length + 1;
             var cols = head.insertRow();
-            ['الأسابيع', 'عدد الأسئلة'].forEach(function (t) {
-                var th = document.createElement('th'); th.textContent = t; cols.appendChild(th);
-            });
+            (manual() ? ['الأسابيع', 'عدد الأسئلة', 'العرض'] : ['الأسابيع'].concat(columns.map(function (level) { return level[1]; })))
+                .forEach(function (text) { cell(cols, text, 'th'); });
             var body = table.createTBody();
             if (picked.length === 0) {
-                addWeekRow(body, 'كل الأسابيع', section.dataset.total);
+                addWeekRow(body, 'كل الأسابيع', bankLevels, columns, bank.value, '', section.dataset.heading);
             } else {
-                picked.forEach(function (week) { addWeekRow(body, week.dataset.name, week.dataset.count); });
+                picked.forEach(function (week) {
+                    addWeekRow(body, week.dataset.name, JSON.parse(week.dataset.levels), columns, bank.value, week.value, section.dataset.heading);
+                });
             }
             summary.appendChild(table);
         });
+        updateChosen();
     }
+
+    function setMode(mode) {
+        modeInput.value = mode;
+        document.getElementById('random-fields').hidden = manual();
+        document.querySelectorAll('#random-fields input').forEach(function (input) { input.disabled = manual(); });
+        document.getElementById('manual-total').hidden = !manual();
+        document.getElementById('pick-mode-toggle').textContent = manual() ? 'العودة إلى الاختيار العشوائي' : 'اختيار الأسئلة يدويًا';
+        document.getElementById('pick-mode-hint').textContent = manual()
+            ? 'اضغط على زر العين لعرض الأسئلة واختيار ما تريد منها.'
+            : 'تُختار الأسئلة عشوائيًا بحسب العدد والنسب أدناه.';
+        updateWeeks();
+    }
+    document.getElementById('pick-mode-toggle').addEventListener('click', function () { setMode(manual() ? 'random' : 'manual'); });
+
+    /* ── questions window ── */
+    var modal = document.getElementById('bank-questions-modal');
+    var modalBody = document.getElementById('bank-questions-body');
+    var open = null;
+    var pending = null;
+
+    function syncModal() {
+        var boxes = Array.from(modalBody.querySelectorAll('.bank-q-check:not(:disabled)'));
+        boxes.forEach(function (box) { box.checked = chosen.has(box.value); });
+        var page = modalBody.querySelector('.bank-q-all');
+        if (page) {
+            var on = boxes.filter(function (box) { return box.checked; }).length;
+            page.disabled = boxes.length === 0;
+            page.checked = boxes.length > 0 && on === boxes.length;
+            page.indeterminate = on > 0 && on < boxes.length;
+        }
+        document.getElementById('bank-questions-count').textContent = chosenIn(open.bank, open.week).length;
+        updateChosen();
+    }
+    async function load(url) {
+        if (pending) pending.abort();
+        var request = pending = new AbortController();
+        modalBody.innerHTML = '<p class="text-muted text-center py-5 mb-0">جارٍ تحميل الأسئلة...</p>';
+        try {
+            var response = await fetch(url, { signal: request.signal, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!response.ok || response.redirected) throw new Error();
+            var html = await response.text();
+            if (request.signal.aborted) return;
+            modalBody.innerHTML = html;
+            modalBody.scrollTop = 0;
+            syncModal();
+        } catch (error) {
+            if (error.name !== 'AbortError') modalBody.innerHTML = '<p class="text-danger text-center py-5 mb-0">تعذّر تحميل الأسئلة. أغلق النافذة وحاول مرة أخرى.</p>';
+        }
+    }
+    summary.addEventListener('click', function (e) {
+        var button = e.target.closest('.bank-view');
+        if (!button) return;
+        open = { bank: button.dataset.bank, week: button.dataset.week };
+        document.getElementById('bank-questions-title').textContent = button.dataset.title;
+        document.getElementById('bank-questions-count').textContent = chosenIn(open.bank, open.week).length;
+        jQuery(modal).modal('show');
+        load(form.dataset.listUrl + '?' + new URLSearchParams({ bank_id: open.bank, week: open.week }));
+    });
+    modalBody.addEventListener('click', function (e) {
+        var link = e.target.closest('.pagination a');
+        if (link) { e.preventDefault(); load(link.href); return; }
+        var view = e.target.closest('.bank-q-view');
+        if (!view) return;
+        var details = document.getElementById(view.getAttribute('aria-controls'));
+        details.hidden = !details.hidden;
+        view.setAttribute('aria-expanded', String(!details.hidden));
+    });
+    modalBody.addEventListener('change', function (e) {
+        var boxes = e.target.matches('.bank-q-all') ? Array.from(modalBody.querySelectorAll('.bank-q-check:not(:disabled)')) : [e.target];
+        boxes.forEach(function (box) {
+            if (e.target.checked) chosen.set(box.value, { bank: open.bank, week: box.dataset.week });
+            else chosen.delete(box.value);
+        });
+        syncModal();
+    });
 
     if (all) all.addEventListener('change', function () {
         bankInputs.forEach(function (bank) { bank.checked = all.checked; });
@@ -308,7 +495,7 @@
             updateWeeks();
         });
     });
-    updateWeeks();
+    setMode(modeInput.value);
 
     var sumEl = document.getElementById('pct-sum');
     function sum() {
@@ -320,8 +507,23 @@
     }
     document.querySelectorAll('.level-pct').forEach(function (i) { i.addEventListener('input', sum); });
     sum();
-    document.getElementById('picker-form').addEventListener('submit', function (e) {
+    form.addEventListener('submit', function (e) {
         if (!document.querySelector('.picker-cb:checked')) { e.preventDefault(); alert('اختر بنكًا واحدًا على الأقل.'); return; }
+        form.querySelectorAll('input[name="question_ids[]"]').forEach(function (input) { input.remove(); });
+        if (manual()) {
+            var ids = chosenVisible();
+            if (!ids.length || ids.length > 200) {
+                e.preventDefault();
+                alert(ids.length ? 'يمكن إضافة 200 سؤال كحد أقصى في المرة الواحدة.' : 'اختر سؤالًا واحدًا على الأقل.');
+                return;
+            }
+            ids.forEach(function (id) {
+                var input = document.createElement('input');
+                input.type = 'hidden'; input.name = 'question_ids[]'; input.value = id;
+                form.appendChild(input);
+            });
+            return;
+        }
         if (sum() !== 100) { e.preventDefault(); alert('مجموع نسب المستويات يجب أن يساوي 100%.'); }
     });
 })();

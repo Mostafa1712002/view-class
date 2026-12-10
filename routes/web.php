@@ -675,6 +675,7 @@ Route::middleware(['auth', 'role:super-admin,school-admin'])->prefix('admin')->n
     Route::post('online-exams/{exam}/questions/{question}/duplicate', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'duplicate'])->name('exams.questions.duplicate');
     // #217 — Add questions from bank
     Route::get('online-exams/{exam}/questions/from-bank', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'bankPicker'])->name('exams.questions.bank-picker');
+    Route::get('online-exams/{exam}/questions/from-bank/list', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'bankQuestions'])->name('exams.questions.bank-questions');
     Route::post('online-exams/{exam}/questions/from-bank', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'addFromBank'])->name('exams.questions.add-from-bank');
     Route::get('exams', [\App\Http\Controllers\Admin\ExamController::class, 'schedule'])->name('exam-schedule.index')->middleware('role_permission:exams.view');
     // Old /admin/exams/{exam}/... links (bookmarks, history) → the same page under /admin/online-exams.
@@ -953,6 +954,7 @@ Route::middleware(['auth', 'role:super-admin,school-admin,teacher'])->prefix('te
     Route::post('exams/{exam}/questions/{question}/duplicate', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'duplicate'])->name('exams.questions.duplicate');
     // #217 — Add questions from bank (teachers manage their own exams' questions)
     Route::get('exams/{exam}/questions/from-bank', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'bankPicker'])->name('exams.questions.bank-picker');
+    Route::get('exams/{exam}/questions/from-bank/list', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'bankQuestions'])->name('exams.questions.bank-questions');
     Route::post('exams/{exam}/questions/from-bank', [\App\Http\Controllers\Admin\ExamQuestionController::class, 'addFromBank'])->name('exams.questions.add-from-bank');
 
     // Grades for Teachers

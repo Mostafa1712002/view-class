@@ -186,6 +186,65 @@ class ExamBankPickerTest extends AwwalPlusPermissionsTest
         $this->post($route, ['bank_ids' => [$foreign->id], 'count' => 5, 'easy' => 100, 'medium' => 0, 'hard' => 0])->assertSessionHasErrors('bank_ids');
     }
 
+    public function test_questions_can_be_chosen_by_hand_from_allowed_banks_only(): void
+    {
+        [$school, $subject, $term, $class] = $this->setupSchool();
+        $exam = Exam::factory()->create(['subject_id' => $subject->id, 'class_id' => $class->id, 'grade_level' => 3,
+            'semester_id' => $term->id, 'academic_year_id' => $term->academic_year_id]);
+        [$w1, $w2] = collect([1, 2])->map(fn ($n) => StudyWeek::create(['academic_term_id' => $term->id, 'name' => "الأسبوع $n", 'sort_order' => $n, 'start_date' => '2025-09-01', 'end_date' => '2025-09-07']));
+        $bank = $this->makeBank($school, $subject, $term, 'بنك');
+        $this->questions($bank, 1, 52, $w1->id);
+        $this->questions($bank, 3, 2, $w2->id);
+        $mcq = $bank->questions()->create(['type' => 'mcq', 'body_ar' => '<b>كم</b> الناتج؟', 'difficulty' => 2, 'points' => 2.5, 'week_id' => $w2->id, 'status' => 'approved',
+            'answer_data' => ['options' => ['أربعة', 'خمسة'], 'correct' => 1]]);
+        $draft = $bank->questions()->create(['type' => 'essay', 'body_ar' => 'مسودة', 'status' => 'draft', 'week_id' => $w2->id]);
+        $foreign = $this->makeBank(School::factory()->create(), $subject, $term, 'غريب');
+        $otherSubject = $this->makeBank($school, Subject::factory()->create(['school_id' => $school->id, 'name' => 'علوم']), $term, 'علوم');
+        $owner = $this->makeBank($school, $subject, $term, 'الأول بلس', ['is_owner_bank' => true, 'visibility' => 'public', 'school_id' => null]);
+        foreach ([$foreign, $otherSubject, $owner] as $closed) {
+            $this->questions($closed, 1, 1);
+        }
+        $this->actingAs($this->createSchoolAdmin($school));
+        $list = fn (array $query) => $this->get(route('admin.exams.questions.bank-questions', [$exam] + $query));
+
+        $this->get(route('admin.exams.questions.bank-picker', $exam))->assertOk()
+            ->assertSee('data-levels="'.e('{"1":52,"2":1,"3":2}').'"', false)->assertSee('data-levels="'.e('{"2":1,"3":2}').'"', false);
+
+        $list(['bank_id' => $bank->id])->assertOk()->assertViewHas('questions', fn ($page) => $page->total() === 55 && $page->count() === 50);
+        $list(['bank_id' => $bank->id, 'page' => 2])->assertOk()->assertViewHas('questions', fn ($page) => $page->count() === 5);
+        $list(['bank_id' => $bank->id, 'week' => $w2->id])->assertOk()
+            ->assertViewHas('questions', fn ($page) => $page->total() === 3)
+            ->assertSee('<li class="correct">', false)->assertSee('خمسة')->assertSee('2.5')
+            ->assertSee('&lt;b&gt;كم', false)->assertDontSee('<b>كم', false)->assertDontSee('مسودة');
+        $list(['bank_id' => $foreign->id])->assertNotFound();
+        $list(['bank_id' => $otherSubject->id])->assertNotFound();
+        $list(['bank_id' => $owner->id])->assertForbidden();
+
+        $route = route('admin.exams.questions.add-from-bank', $exam);
+        $closedIds = [$draft->id, $foreign->questions()->value('id'), $otherSubject->questions()->value('id'), $owner->questions()->value('id')];
+        $this->post($route, ['mode' => 'manual'])->assertSessionHasErrors('question_ids');
+        $this->post($route, ['mode' => 'manual', 'question_ids' => range(1, 201)])->assertSessionHasErrors('question_ids');
+        $this->post($route, ['mode' => 'manual', 'question_ids' => $closedIds])->assertSessionHasErrors('question_ids');
+        $this->assertSame(0, $exam->questions()->count());
+
+        $easy = $bank->questions()->where('week_id', $w1->id)->value('id');
+        $this->post($route, ['mode' => 'manual', 'bank_ids' => [$foreign->id], 'question_ids' => [$mcq->id, $easy, $mcq->id, ...$closedIds]])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'تمت إضافة الأسئلة: 2.') && str_ends_with($m, ': 4.'));
+        $this->assertEqualsCanonicalizing([$mcq->id, $easy], $exam->questions()->pluck('source_bank_question_id')->all());
+        $this->assertSame('خمسة', $exam->questions()->where('source_bank_question_id', $mcq->id)->value('correct_answer'));
+
+        $this->post($route, ['mode' => 'manual', 'question_ids' => [$mcq->id]])->assertSessionHasErrors('question_ids');
+        $this->assertSame(2, $exam->questions()->count());
+        $list(['bank_id' => $bank->id, 'week' => $w2->id])->assertSee('موجود في الاختبار');
+
+        $this->app['auth']->forgetGuards();
+        $outsider = \App\Models\User::factory()->create(['school_id' => $foreign->school_id]);
+        $outsider->roles()->attach(\App\Models\Role::where('slug', 'school-admin')->value('id'));
+        $this->actingAs($outsider);
+        $list(['bank_id' => $bank->id])->assertForbidden();
+        $this->post($route, ['mode' => 'manual', 'question_ids' => [$easy + 1]])->assertForbidden();
+    }
+
     public function test_level_targets_sum_to_count(): void
     {
         $this->assertSame([1 => 4, 2 => 3, 3 => 3], ExamQuestionController::levelTargets(10, [1 => 40, 2 => 30, 3 => 30]));
