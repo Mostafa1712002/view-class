@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureExamAccess;
 use App\Models\Exam;
 use App\Models\GradeReport;
 use App\Models\Notification;
@@ -19,12 +20,13 @@ use App\Models\Section;
 use App\Models\User;
 use App\Support\FixedTermWeek;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-class ExamController extends Controller
+class ExamController extends Controller implements HasMiddleware
 {
     use HasSchoolScope, ResolvesTeacherStudents;
 
@@ -34,19 +36,27 @@ class ExamController extends Controller
         'term_number.in' => 'اختر الفصل الدراسي من القائمة.',
     ];
 
+    public static function middleware(): array
+    {
+        return [EnsureExamAccess::class];
+    }
+
+    private function managesSchoolExams(): bool
+    {
+        return EnsureExamAccess::managesSchool(Auth::user());
+    }
+
+    /** Classes a teacher may pick: those they teach, plus the one the exam already has. Null = no limit. */
+    private function teacherClassIds(?Exam $exam = null): ?array
+    {
+        return $this->managesSchoolExams() ? null : array_filter([...$this->teachingClassIds(Auth::id()), $exam?->class_id]);
+    }
+
     /**
      * Route-name prefix for links/redirects — teacher.exams when reached under
      * /teacher, admin.exams otherwise. Lets the shared exam views work from both
      * route groups without the teacher hitting the admin-only CheckRole gate.
      */
-    /** School admins and staff («موظف») the gate let in see every exam of their school; teachers only their own. */
-    private function managesSchoolExams(): bool
-    {
-        $user = Auth::user();
-
-        return $user->hasAnyRole(['super-admin', 'school-admin']) || \App\Modules\Users\Support\StaffAccess::actsAsSchoolAdmin($user);
-    }
-
     private function routePrefix(): string
     {
         return request()->routeIs('teacher.exams.*') ? 'teacher.exams' : 'admin.exams';
@@ -209,11 +219,12 @@ class ExamController extends Controller
      * Subject / class / academic-year lists of one school — the header's active
      * school, or every school when a super-admin has none selected.
      */
-    private function formOptions(?int $schoolId): array
+    private function formOptions(?int $schoolId, ?array $classIds = null): array
     {
         return [
             Subject::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(),
-            ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))->orderBy('name')->get(),
+            ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))
+                ->when($classIds !== null, fn ($q) => $q->whereKey($classIds))->orderBy('name')->get(),
             // Terms of the school's academic years — same source as the question-bank term select.
             FixedTermWeek::enabled() ? FixedTermWeek::terms() : AcademicTerm::with('academicYear:id,name')
                 ->forSchool($schoolId)
@@ -222,7 +233,7 @@ class ExamController extends Controller
     }
 
     /** Server-side twin of formOptions(): the picked ids must belong to that school. */
-    private function schoolRules(?int $schoolId): array
+    private function schoolRules(?int $schoolId, ?array $classIds = null): array
     {
         if (! $schoolId) {
             return [];
@@ -230,7 +241,8 @@ class ExamController extends Controller
 
         return [
             'subject_id' => ['required', Rule::exists('subjects', 'id')->where('school_id', $schoolId)],
-            'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all())],
+            'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all()),
+                ...($classIds === null ? [] : [Rule::in($classIds)])],
             ...(! FixedTermWeek::enabled() ? [
                 'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id'))],
             ] : []),
@@ -264,7 +276,7 @@ class ExamController extends Controller
      */
     public function create()
     {
-        [$subjects, $classes, $terms] = $this->formOptions($this->scopedSchoolId());
+        [$subjects, $classes, $terms] = $this->formOptions($this->scopedSchoolId(), $this->teacherClassIds());
         $routePrefix = $this->routePrefix();
 
         $studentOptions = $this->studentOptions();
@@ -278,7 +290,7 @@ class ExamController extends Controller
     public function store(Request $request)
     {
         $schoolId = $this->scopedSchoolId();
-        $validated = $request->validate($this->schoolRules($schoolId) + [
+        $validated = $request->validate($this->schoolRules($schoolId, $this->teacherClassIds()) + [
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
@@ -356,7 +368,7 @@ class ExamController extends Controller
      */
     public function edit(Exam $exam)
     {
-        [$subjects, $classes, $terms] = $this->formOptions($this->examSchoolId($exam));
+        [$subjects, $classes, $terms] = $this->formOptions($this->examSchoolId($exam), $this->teacherClassIds($exam));
         $routePrefix = $this->routePrefix();
 
         $studentOptions = $this->studentOptions();
@@ -370,7 +382,7 @@ class ExamController extends Controller
      */
     public function update(Request $request, Exam $exam)
     {
-        $validated = $request->validate($this->schoolRules($this->examSchoolId($exam)) + [
+        $validated = $request->validate($this->schoolRules($this->examSchoolId($exam), $this->teacherClassIds($exam)) + [
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
@@ -450,7 +462,7 @@ class ExamController extends Controller
 
         // Straight on the pivot, like Exam::scopeVisibleToStudent.
         $targets = DB::table('exam_students')->where('exam_id', $exam->id)->pluck('student_id');
-        $students = $this->classStudentsQuery($exam->class_id, null)
+        $students = $this->classStudentsQuery($exam->class_id, $exam->schoolId())
             ->when($targets->isNotEmpty(), fn ($q) => $q->whereKey($targets))
             ->get(['users.id']);
 
@@ -518,11 +530,9 @@ class ExamController extends Controller
     private function gradeReportsForExam(Exam $exam)
     {
         $schoolId = $this->scopedSchoolId();
-        // Exams have no school_id; the class's school is authoritative.
-        $examSchoolId = $exam->classRoom?->section?->school_id
-            ?? $exam->academicYear?->school_id ?? $exam->teacher?->school_id;
+        $examSchoolId = $exam->schoolId();
         abort_if($examSchoolId === null, 404);
-        abort_if($schoolId !== null && (int) $examSchoolId !== $schoolId, 404);
+        abort_if($schoolId !== null && $examSchoolId !== $schoolId, 404);
 
         $query = GradeReport::where('school_id', $examSchoolId);
         if (! $this->managesSchoolExams()) {
@@ -578,26 +588,13 @@ class ExamController extends Controller
      * tab-exit limit, so the student can resume / retake. Clears the lock and
      * resets the exit counter; the student's saved answers are preserved.
      *
-     * Gated by the `exams.edit` permission (admins + teachers). Teachers may
-     * only re-open attempts belonging to their own exams — mirrors how every
-     * other exam action is scoped (super-admin / school-admin pass through,
-     * otherwise teacher_id must match the authed user).
+     * Gated by the `exams.edit` permission (admins + teachers); who may touch
+     * this exam and attempt is checked by EnsureExamAccess.
      */
     public function reopenAttempt(Exam $exam, StudentExam $studentExam)
     {
         if (! Auth::user()->canDo('exams.edit')) {
             abort(403, 'ليس لديك صلاحية إعادة فتح الاختبار.');
-        }
-
-        // The studentExam must actually belong to this exam.
-        if ($studentExam->exam_id !== $exam->id) {
-            abort(404);
-        }
-
-        // Ownership: non-admins may only manage their own exams.
-        if (! $this->managesSchoolExams()
-            && $exam->teacher_id !== Auth::id()) {
-            abort(403, 'هذا الاختبار لا يخصك.');
         }
 
         $studentExam->forceFill([

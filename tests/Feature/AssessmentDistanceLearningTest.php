@@ -89,10 +89,10 @@ class AssessmentDistanceLearningTest extends TestCase
     {
         [$exam, , $report, $column] = $this->examFixture();
         $this->actingAs($this->createSchoolAdmin());
-        $this->get(route('admin.exams.results', $exam))->assertNotFound();
+        $this->get(route('admin.exams.results', $exam))->assertForbidden();
         $this->post(route('admin.exams.push-to-grade-report', $exam), [
             'grade_report_id' => $report->id, 'grade_report_column_id' => $column->id,
-        ])->assertNotFound();
+        ])->assertForbidden();
         $this->assertDatabaseCount('student_grade_values', 0);
     }
 

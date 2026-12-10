@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureExamAccess;
 use App\Models\BankQuestion;
 use App\Models\Exam;
 use App\Models\ExamQuestion;
@@ -13,12 +14,18 @@ use App\Modules\QuestionBanks\Support\AwwalPlusAccess;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use App\Support\FixedTermWeek;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
 
-class ExamQuestionController extends Controller
+class ExamQuestionController extends Controller implements HasMiddleware
 {
     use HasSchoolScope;
 
     public function __construct(private QuestionBankRepository $banks) {}
+
+    public static function middleware(): array
+    {
+        return [EnsureExamAccess::class];
+    }
 
     /**
      * Route-name prefix for links/redirects — teacher.exams when reached under
@@ -160,7 +167,7 @@ class ExamQuestionController extends Controller
         ]);
 
         foreach ($request->questions as $index => $questionId) {
-            ExamQuestion::where('id', $questionId)->update(['order' => $index + 1]);
+            $exam->questions()->whereKey($questionId)->update(['order' => $index + 1]);
         }
 
         return response()->json(['success' => true]);

@@ -87,6 +87,14 @@ class Exam extends Model
         return $this->belongsTo(ClassRoom::class, 'class_id');
     }
 
+    /** Exams have no school_id; the class's school is authoritative. */
+    public function schoolId(): ?int
+    {
+        $id = $this->classRoom?->section?->school_id ?? $this->academicYear?->school_id ?? $this->teacher?->school_id;
+
+        return $id === null ? null : (int) $id;
+    }
+
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);
