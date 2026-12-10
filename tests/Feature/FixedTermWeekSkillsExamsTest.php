@@ -193,7 +193,7 @@ class FixedTermWeekSkillsExamsTest extends TestCase
 
         $this->get(route('admin.exams.questions.bank-picker', $exam))->assertOk()
             ->assertSee('بنك مطابق')->assertSee('<small class="text-muted d-block">الثالث الابتدائي · الفصل الأول</small>', false)->assertSee('بنك عام')->assertDontSee('بنك فصل مختلف')
-            ->assertSee('الأسبوع 19')->assertViewHas('weekCounts', fn ($counts) => (int) $counts[$matched->id][3] === 1);
+            ->assertSee('الأسبوع 19')->assertViewHas('levelCounts', fn ($counts) => (int) $counts[$matched->id]->where('week', 3)->where('level', 1)->sum('total') === 1);
         $pick = route('admin.exams.questions.add-from-bank', $exam);
         $counts = ['count' => 10, 'easy' => 100, 'medium' => 0, 'hard' => 0];
         $this->post($pick, $counts + ['bank_ids' => [$matched->id], 'weeks' => [$matched->id => [20]]])
