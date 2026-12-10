@@ -104,21 +104,26 @@ class ExamAccessTest extends TestCase
         $this->assertSame(1, Notification::count());
     }
 
-    public function test_a_teacher_picks_only_classes_they_teach_or_the_one_the_exam_has(): void
+    public function test_a_teacher_without_assigned_classes_picks_any_class_of_their_school_only(): void
     {
         $other = $this->classIn($this->school);
-        $this->actingAs($this->owner);
-        $this->get(route('teacher.exams.create'))->assertOk()
-            ->assertViewHas('classes', fn ($classes) => $classes->modelKeys() === [$this->class->id]);
-        $this->post(route('teacher.exams.store'), $this->payload(['class_id' => $other->id]))->assertSessionHasErrors('class_id');
-        $this->put(route('teacher.exams.update', $this->exam), $this->payload(['class_id' => $other->id]))->assertSessionHasErrors('class_id');
-        $this->post(route('teacher.exams.store'), $this->payload())->assertSessionHasNoErrors();
-        $this->assertSame(2, Exam::count());
-
+        $foreign = $this->classIn(School::factory()->create());
         DB::table('class_teacher')->delete();
-        $this->put(route('teacher.exams.update', $this->exam), $this->payload(['title' => 'Kept class']))->assertSessionHasNoErrors();
-        $this->assertSame('Kept class', $this->exam->fresh()->title);
-        $this->get(route('teacher.exams.create'))->assertOk()->assertSee('لا توجد صفوف مسندة إليك');
+        $this->actingAs($this->owner);
+
+        foreach ([route('teacher.exams.create'), route('teacher.exams.edit', $this->exam)] as $url) {
+            $this->get($url)->assertOk()->assertViewHas('classes',
+                fn ($classes) => $classes->pluck('id')->sort()->values()->all() === [$this->class->id, $other->id]);
+        }
+        $this->post(route('teacher.exams.store'), $this->payload(['class_id' => $foreign->id]))->assertSessionHasErrors('class_id');
+        $this->put(route('teacher.exams.update', $this->exam), $this->payload(['class_id' => $foreign->id]))->assertSessionHasErrors('class_id');
+        $this->assertSame(1, Exam::count());
+
+        $this->post(route('teacher.exams.store'), $this->payload(['class_id' => $other->id]))->assertSessionHasNoErrors();
+        $this->assertSame(1, Exam::where('class_id', $other->id)->where('teacher_id', $this->owner->id)->count());
+
+        $colleagues = $this->examFor($this->member('teacher', $this->school), $this->class);
+        $this->put(route('teacher.exams.update', $colleagues), $this->payload())->assertForbidden();
     }
 
     public function test_a_question_of_another_exam_cannot_be_reached_through_an_own_exam(): void

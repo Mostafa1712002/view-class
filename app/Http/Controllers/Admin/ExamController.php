@@ -47,12 +47,6 @@ class ExamController extends Controller implements HasMiddleware
         return EnsureExamAccess::managesSchool(Auth::user());
     }
 
-    /** Classes a teacher may pick: those they teach, plus the one the exam already has. Null = no limit. */
-    private function teacherClassIds(?Exam $exam = null): ?array
-    {
-        return $this->managesSchoolExams() ? null : array_filter([...$this->teachingClassIds(Auth::id()), $exam?->class_id]);
-    }
-
     /**
      * Route-name prefix for links/redirects — teacher.exams when reached under
      * /teacher, admin.exams otherwise. Lets the shared exam views work from both
@@ -220,12 +214,11 @@ class ExamController extends Controller implements HasMiddleware
      * Subject / class / academic-year lists of one school — the header's active
      * school, or every school when a super-admin has none selected.
      */
-    private function formOptions(?int $schoolId, ?array $classIds = null): array
+    private function formOptions(?int $schoolId): array
     {
         return [
             Subject::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->orderBy('name')->get(),
-            ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))
-                ->when($classIds !== null, fn ($q) => $q->whereKey($classIds))->orderBy('name')->get(),
+            ClassRoom::when($schoolId, fn ($q) => $q->whereHas('section', fn ($s) => $s->where('school_id', $schoolId)))->orderBy('name')->get(),
             // Terms of the school's academic years — same source as the question-bank term select.
             FixedTermWeek::enabled() ? FixedTermWeek::terms() : AcademicTerm::with('academicYear:id,name')
                 ->forSchool($schoolId)
@@ -234,7 +227,7 @@ class ExamController extends Controller implements HasMiddleware
     }
 
     /** Server-side twin of formOptions(): the picked ids must belong to that school. */
-    private function schoolRules(?int $schoolId, ?array $classIds = null): array
+    private function schoolRules(?int $schoolId): array
     {
         if (! $schoolId) {
             return [];
@@ -242,8 +235,7 @@ class ExamController extends Controller implements HasMiddleware
 
         return [
             'subject_id' => ['required', Rule::exists('subjects', 'id')->where('school_id', $schoolId)],
-            'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all()),
-                ...($classIds === null ? [] : [Rule::in($classIds)])],
+            'class_id' => ['required', Rule::exists('classes', 'id')->whereIn('section_id', Section::where('school_id', $schoolId)->pluck('id')->all())],
             ...(! FixedTermWeek::enabled() ? [
                 'semester_id' => ['required', Rule::exists('academic_terms', 'id')->whereIn('academic_year_id', AcademicYear::ownedBySchoolOrPlatform($schoolId)->select('id'))],
             ] : []),
@@ -277,7 +269,7 @@ class ExamController extends Controller implements HasMiddleware
      */
     public function create()
     {
-        [$subjects, $classes, $terms] = $this->formOptions($this->scopedSchoolId(), $this->teacherClassIds());
+        [$subjects, $classes, $terms] = $this->formOptions($this->scopedSchoolId());
         $routePrefix = $this->routePrefix();
 
         $studentOptions = $this->studentOptions();
@@ -291,7 +283,7 @@ class ExamController extends Controller implements HasMiddleware
     public function store(Request $request)
     {
         $schoolId = $this->scopedSchoolId();
-        $validated = $request->validate($this->schoolRules($schoolId, $this->teacherClassIds()) + [
+        $validated = $request->validate($this->schoolRules($schoolId) + [
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',
@@ -369,7 +361,7 @@ class ExamController extends Controller implements HasMiddleware
      */
     public function edit(Exam $exam)
     {
-        [$subjects, $classes, $terms] = $this->formOptions($this->examSchoolId($exam), $this->teacherClassIds($exam));
+        [$subjects, $classes, $terms] = $this->formOptions($this->examSchoolId($exam));
         $routePrefix = $this->routePrefix();
 
         $studentOptions = $this->studentOptions();
@@ -383,7 +375,7 @@ class ExamController extends Controller implements HasMiddleware
      */
     public function update(Request $request, Exam $exam)
     {
-        $validated = $request->validate($this->schoolRules($this->examSchoolId($exam), $this->teacherClassIds($exam)) + [
+        $validated = $request->validate($this->schoolRules($this->examSchoolId($exam)) + [
             'title' => 'required|string|max:255',
             'subject_id' => 'required|exists:subjects,id',
             'class_id' => 'required|exists:classes,id',

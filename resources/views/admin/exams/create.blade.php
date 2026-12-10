@@ -79,9 +79,6 @@
                                         </option>
                                     @endforeach
                                 </select>
-                                @if($classes->isEmpty() && $routePrefix === 'teacher.exams')
-                                    <small class="text-muted">لا توجد صفوف مسندة إليك. تواصل مع إدارة المدرسة لإسنادها.</small>
-                                @endif
                                 @error('class_id')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
