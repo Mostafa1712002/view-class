@@ -124,8 +124,8 @@ class QuestionWeekSkillTest extends AwwalPlusPermissionsTest
             $workbook = IOFactory::load($path);
             $sheet = $workbook->getActiveSheet();
             $this->assertSame([
-                'question_type', 'question_text',
-                'option_a', 'option_b', 'option_c', 'option_d', 'correct_answer', 'difficulty', 'explanation', 'week', 'skill',
+                'نوع السؤال *', 'نص السؤال *', 'الخيار أ **', 'الخيار ب **', 'الخيار ج', 'الخيار د',
+                'الخيار هـ', 'الإجابة الصحيحة **', 'مستوى السؤال', 'الأسبوع', 'المهارة',
             ], $sheet->toArray()[0]);
             $sheet->fromArray([
                 ['essay', 'نص عربي', null, null, null, null, null, null, null, $week->name, $skill->name],
@@ -141,9 +141,16 @@ class QuestionWeekSkillTest extends AwwalPlusPermissionsTest
         }
 
         $rows = collect($preview->viewData('rows'))->keyBy('rowNumber');
-        $textError = __('questions.errors.body_ar_required');
+        $textError = __('question_import.validation.required', [
+            'column' => 'نص السؤال',
+            'accepted' => __('question_import.validation.accepted.text'),
+        ]);
         $this->assertSame(['valid', 'invalid', 'invalid'], $rows->pluck('status')->all());
-        $this->assertSame([__('questions.errors.skill_week_mismatch')], $rows[3]['errors']);
+        $this->assertSame([__('question_import.validation.not_accepted', [
+            'column' => 'المهارة',
+            'value' => $skill->name,
+            'accepted' => __('question_import.validation.accepted.skill'),
+        ])], $rows[3]['errors']);
         $this->assertSame([$textError], $rows[4]['errors']);
 
         $this->post(route($routes.'execute', [$bank, $preview->viewData('batch')->id]))

@@ -10,8 +10,10 @@ use App\Modules\QuestionBanks\Actions\ImportQuestionsAction;
 use App\Modules\QuestionBanks\Actions\ParseQuestionsExcel;
 use App\Modules\QuestionBanks\Repositories\Contracts\QuestionBankRepository;
 use App\Modules\QuestionBanks\Controllers\Concerns\AuthorizesAwwalPlus;
+use App\Modules\QuestionBanks\Support\QuestionBankClassification;
 use App\Modules\Users\Controllers\Concerns\HasSchoolScope;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Arr;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -50,14 +52,16 @@ class QuestionImportController extends Controller
             ->limit(20)
             ->get();
 
-        return view('admin.question-banks.import.form', compact('bank', 'history'));
+        $firstWeek = (new QuestionBankClassification($bank, $this->activeSchoolId()))->weeks()->first()?->name ?? '—';
+
+        return view('admin.question-banks.import.form', compact('bank', 'history', 'firstWeek'));
     }
 
     /** Streams the generated xlsx template. */
     public function template(int $bankId, GenerateQuestionImportTemplate $generator): \Symfony\Component\HttpFoundation\BinaryFileResponse
     {
         $bank    = $this->resolveBank($bankId);
-        $tmpPath = $generator->execute($bank);
+        $tmpPath = $generator->execute($bank, $this->activeSchoolId());
 
         return response()->download($tmpPath, 'question_bank_import_template.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -92,7 +96,13 @@ class QuestionImportController extends Controller
         } catch (\Throwable $e) {
             $batch->update(['status' => 'failed']);
 
-            return back()->withErrors(['file' => $e->getMessage()])->withInput();
+            // Our own messages are written for the school; library errors are not.
+            $ours = in_array($e::class, [\RuntimeException::class, \InvalidArgumentException::class], true);
+            if (! $ours) {
+                report($e);
+            }
+
+            return back()->withErrors(['file' => $ours ? $e->getMessage() : __('question_import.errors.parse_failed')])->withInput();
         }
 
         if (empty($rows)) {
@@ -145,13 +155,17 @@ class QuestionImportController extends Controller
             return redirect()->route('admin.question-banks.questions.import.form', $bankId);
         }
 
-        $errors = QuestionImportError::where('import_batch_id', $batch->id)
-            ->orderBy('row_number')
-            ->get();
+        $errors = $batch->status === 'previewed'
+            ? collect($batch->preview_data ?? [])->where('status', 'invalid')->map(fn ($row) => [
+                'row_number' => $row['rowNumber'],
+                'errors' => $row['errors'],
+                'raw' => Arr::except($row, ['answer_data', 'errors', 'status']),
+            ])->sortBy('row_number')
+            : QuestionImportError::where('import_batch_id', $batch->id)->orderBy('row_number')->get();
 
         $filename = 'question-import-errors-' . $batch->id . '.csv';
 
-        return response()->streamDownload(function () use ($errors, $batch) {
+        return response()->streamDownload(function () use ($errors) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel
             $safe = fn ($v) => $this->csvSafe($v);
@@ -159,13 +173,13 @@ class QuestionImportController extends Controller
                 __('question_import.result.col_row'),
                 __('question_import.result.col_errors'),
                 __('question_import.result.col_raw'),
-            ]));
+            ]), escape: '');
             foreach ($errors as $err) {
                 fputcsv($out, array_map($safe, [
-                    $err->row_number,
-                    implode(' | ', $err->errors ?? []),
-                    json_encode($err->raw ?? [], JSON_UNESCAPED_UNICODE),
-                ]));
+                    $err['row_number'],
+                    implode(' | ', $err['errors'] ?? []),
+                    json_encode($err['raw'] ?? [], JSON_UNESCAPED_UNICODE),
+                ]), escape: '');
             }
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);

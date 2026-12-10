@@ -206,15 +206,17 @@ class QuestionImportTest extends TestCase
         $legacyFile = tempnam(sys_get_temp_dir(), 'legacy_qb_');
         try {
             $workbook = IOFactory::load($template);
-            $this->assertSame(['Questions', 'Instructions', 'Allowed Values'], $workbook->getSheetNames());
-            $sheet = $workbook->getSheetByName('Questions');
+            $this->assertSame(['الأسئلة', 'التعليمات', 'أمثلة', 'القوائم'], $workbook->getSheetNames());
+            $sheet = $workbook->getSheetByName('الأسئلة');
             $this->assertSame([
-                'question_type', 'question_text', 'option_a', 'option_b', 'option_c', 'option_d',
-                'correct_answer', 'difficulty', 'explanation', 'week', 'skill',
+                'نوع السؤال *', 'نص السؤال *', 'الخيار أ **', 'الخيار ب **', 'الخيار ج', 'الخيار د',
+                'الخيار هـ', 'الإجابة الصحيحة **', 'مستوى السؤال', 'الأسبوع', 'المهارة',
             ], $sheet->rangeToArray('A1:K1')[0]);
             $parser = app(ParseBankQuestionsExcel::class);
             $sample = $parser->execute(new UploadedFile($template, 'questions.xlsx', null, null, true), $bank);
-            $this->assertSame('valid', $sample[0]['status']);
+            $this->assertSame([], $sample);
+
+            $sheet->setTitle('Questions');
 
             $sheet->fromArray([
                 ['question_code', 'question_type', 'question_content_type', 'question_text', 'option_a', 'option_b',

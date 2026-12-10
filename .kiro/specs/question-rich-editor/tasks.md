@@ -5,3 +5,4 @@
 - [x] 3. Formula buttons
 - [x] 4. Browser check, desktop and phone
 - [x] 5. Deploy demo, then rawaniedu
+- [x] 6. Arabic Excel template (lists, examples sheet, instructions), strict row errors in the preview; old English-header files still import

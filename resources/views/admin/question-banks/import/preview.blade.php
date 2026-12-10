@@ -74,6 +74,7 @@
                             <th>@lang('question_import.preview.col_status')</th>
                             <th>@lang('question_import.preview.col_type')</th>
                             <th>@lang('question_import.preview.col_text')</th>
+                            <th>{{ __('question_import.preview.col_answer') }}</th>
                             <th>@lang('questions.filters.week')</th>
                             <th>@lang('questions.filters.skill')</th>
                             <th>@lang('question_import.preview.col_difficulty')</th>
@@ -82,7 +83,20 @@
                     </thead>
                     <tbody>
                         @foreach ($rows as $r)
-                            @php $st = $r['status'] ?? 'valid'; @endphp
+                            @php
+                                $st = $r['status'] ?? 'valid';
+                                $type = $r['question_type'] ?? '';
+                                $typeLabels = __('questions.types');
+                                $answer = $st === 'valid' ? ($r['answer_data'] ?? []) : [];
+                                $answerLines = match ($type) {
+                                    'mcq' => [$answer['options'][$answer['correct'] ?? -1] ?? ''],
+                                    'true_false' => [isset($answer['correct']) ? __('questions.form.true_false.' . $answer['correct']) : ''],
+                                    'matching' => array_map(fn ($pair) => $pair['left'] . ' ↔ ' . $pair['right'], $answer['pairs'] ?? []),
+                                    'fill_blank' => [implode(' | ', $answer['blanks'] ?? [])],
+                                    'short', 'essay' => [Str::limit($answer['model_answer'] ?? '', 80, '…')],
+                                    default => [],
+                                };
+                            @endphp
                             <tr @if($st === 'invalid') style="background:#fef2f2;" @endif>
                                 <td>{{ $r['rowNumber'] ?? '' }}</td>
                                 <td>
@@ -90,17 +104,20 @@
                                         @lang('question_import.preview.status.' . $st)
                                     </span>
                                 </td>
-                                <td>{{ $r['question_type'] ?? '' }}</td>
-                                <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                    {{ Str::limit($r['question_text'] ?? '—', 60) }}
+                                <td>{{ $typeLabels[$type] ?? $type }}</td>
+                                <td style="min-width:12rem; max-width:25rem; white-space:pre-wrap; overflow-wrap:anywhere;">{{ $r['question_text'] ?? '—' }}</td>
+                                <td style="min-width:8rem; white-space:normal; overflow-wrap:anywhere;">
+                                    @foreach ($answerLines as $line)
+                                        <div>{{ $line }}</div>
+                                    @endforeach
                                 </td>
                                 <td>{{ $r['week'] ?? '—' }}</td>
                                 <td>{{ $r['skill'] ?? '—' }}</td>
-                                <td>{{ $r['difficulty_raw'] ?? '' }}</td>
-                                <td class="text-danger small">
-                                    @if(!empty($r['errors']))
-                                        {{ implode(' | ', (array)$r['errors']) }}
-                                    @endif
+                                <td>{{ $st === 'valid' ? __('questions.difficulty.' . $r['difficulty']) : ($r['difficulty_raw'] ?? '') }}</td>
+                                <td class="text-danger small" style="min-width:18rem; white-space:normal; overflow-wrap:anywhere;">
+                                    @foreach ($r['errors'] ?? [] as $error)
+                                        <div>{{ $error }}</div>
+                                    @endforeach
                                 </td>
                             </tr>
                         @endforeach
